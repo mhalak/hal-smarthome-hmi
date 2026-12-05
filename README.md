@@ -1,5 +1,14 @@
 # SmartHome UI
 
+A wall-mounted touch HMI for a smart home, plus a matching Home Assistant frontend. It shows climate and energy at a glance, built around floor plans and room zones.
+
+**Target hardware:** [Waveshare ESP32-S3-Touch-LCD-7](https://docs.waveshare.com/ESP32-S3-Touch-LCD-7) (800 × 480 capacitive touch display, ESP32-S3), firmware on ESP-IDF with LVGL 9. The Home Assistant part is a custom dashboard card.
+
+> [!WARNING]
+> **Draft repository.** This project is in active early development and it is not yet clear exactly what stage it is in. Expect incomplete features, breaking changes and unfinished documentation. Nothing here is a release, and nothing here is safe to flash to or deploy on real equipment without your own review.
+>
+> Once the project reaches a functional state, this repository will get official documentation. If the project looks interesting to you, watch or star the repository to stay in the loop.
+
 One repository, one main branch, two independently built, versioned and deployed products.
 
 - [HMI](hmi/README.md): physical HMI; approved layouts and requirements preserved under hmi/docs/ and hmi/assets/.
