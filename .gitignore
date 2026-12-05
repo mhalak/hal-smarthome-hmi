@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+build/
+.pytest_cache/
+.idea/
+.vscode/
+.DS_Store
+# Private site profile (see examples/site/README.md)
+/site/

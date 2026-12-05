@@ -1,0 +1,24 @@
+menu "SmartHome HMI"
+config HMI_DEVELOPMENT_SIMULATOR
+    bool "Enable bench-only Energy simulator"
+    default n
+    help
+        Display deterministic synthetic energy scenarios with a prominent
+        SIMULATION - NOT LIVE label. Never enable for a production rollout.
+config HMI_AUTO_INTERVAL_S
+    int "AUTO page interval (seconds)"
+    range 1 3600
+    default 30
+
+config HMI_MANUAL_TIMEOUT_S
+    int "MANUAL inactivity timeout (seconds)"
+    range 1 86400
+    default 600
+config HMI_ENABLE_VRF
+    bool "Enable VRF overview in information rotation"
+    default y if HMI_DEVELOPMENT_SIMULATOR
+    default n
+    help
+        Keep disabled on production installations until the VRF equipment
+        has been commissioned and its telemetry verified.
+endmenu

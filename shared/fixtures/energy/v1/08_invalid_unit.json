@@ -1,0 +1,53 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "08_invalid_unit",
+  "description": "Unit kW is rejected: the contract carries W only.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": {
+    "contract": "smarthome.energy.snapshot/1",
+    "sent_at": "2026-12-04T12:00:00Z",
+    "measurements": {
+      "pv_power": {
+        "value": 1.2,
+        "unit": "kW",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "grid_power": {
+        "value": 100,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "house_power": {
+        "value": 1300,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      }
+    }
+  },
+  "expect": {
+    "pv": {
+      "state": "invalid",
+      "value_w": null
+    },
+    "grid": {
+      "state": "valid",
+      "value_w": 100
+    },
+    "house": {
+      "state": "valid",
+      "value_w": 1300,
+      "source": "measured"
+    },
+    "flow": {
+      "grid": "import"
+    }
+  }
+}

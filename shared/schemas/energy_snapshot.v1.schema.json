@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "smarthome.energy.snapshot/1",
+  "title": "SmartHome read-only energy snapshot v1",
+  "description": "Transport-independent. Power in W; grid positive = import, negative = export; PV and house >= 0. Staleness and derivation are consumer rules (see hmi/docs/architecture/energy-data-contract.md).",
+  "type": "object",
+  "required": ["contract", "sent_at", "measurements"],
+  "additionalProperties": false,
+  "properties": {
+    "contract": { "const": "smarthome.energy.snapshot/1" },
+    "sent_at": { "type": "string", "format": "date-time" },
+    "measurements": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "pv_power": { "$ref": "#/$defs/measurement" },
+        "grid_power": { "$ref": "#/$defs/measurement" },
+        "house_power": { "$ref": "#/$defs/measurement" }
+      }
+    }
+  },
+  "$defs": {
+    "measurement": {
+      "type": "object",
+      "required": ["value", "unit", "sampled_at", "quality"],
+      "additionalProperties": false,
+      "properties": {
+        "value": { "type": ["number", "null"] },
+        "unit": { "type": "string" },
+        "sampled_at": { "type": ["string", "null"], "format": "date-time" },
+        "quality": { "enum": ["good", "unavailable", "bad"] }
+      }
+    }
+  }
+}

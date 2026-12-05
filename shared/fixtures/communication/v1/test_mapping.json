@@ -1,0 +1,18 @@
+{
+  "contract": "smarthome.communication.mapping/1",
+  "name": "test-synthetic",
+  "purpose": "Synthetic mapping for host tests only. Topics, slave address and addresses are NOT a production assignment.",
+  "version": 1,
+  "mqtt": {"heartbeat_topic": "test/telemetry/heartbeat"},
+  "modbus_rtu": {"slave_address": 17, "bank_base": 100, "commit_offset": 10},
+  "signals": [
+    {"id": "pv_power", "group": "energy", "type": "s32", "decimals": 0, "min": 0, "max": 1000000,
+     "mqtt_topic": "test/telemetry/pv_power", "reg_offset": 3, "word_order": "high_first", "validity_bit": 0, "max_age_ms": 0},
+    {"id": "grid_power", "group": "energy", "type": "s32", "decimals": 0, "min": -1000000, "max": 1000000,
+     "mqtt_topic": "test/telemetry/grid_power", "reg_offset": 5, "word_order": "high_first", "validity_bit": 1, "max_age_ms": 0},
+    {"id": "house_power", "group": "energy", "type": "s32", "decimals": 0, "min": 0, "max": 1000000,
+     "mqtt_topic": "test/telemetry/house_power", "reg_offset": 7, "word_order": "low_first", "validity_bit": 2, "max_age_ms": 0},
+    {"id": "tank_level_pct", "group": "water", "type": "u16", "decimals": 1, "min": 0, "max": 100,
+     "mqtt_topic": "test/telemetry/tank_level_pct", "reg_offset": 9, "word_order": "high_first", "validity_bit": 3, "max_age_ms": 0}
+  ]
+}

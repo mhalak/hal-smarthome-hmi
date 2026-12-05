@@ -1,0 +1,39 @@
+menu "SmartHome communication"
+config HMI_COMM_ENABLE
+    bool "Start the live-data communication service"
+    default n
+    help
+        Starts the CommunicationAdapter and the selected transport driver at boot.
+        Disabled by default: with it off no UART, Wi-Fi or storage access happens.
+        Even when enabled, the service stays silent until the installation is
+        assigned in the NVS namespace "comm" (see
+        hmi/docs/architecture/communication-adapter.md). Receiving telemetry only;
+        nothing here can command equipment.
+
+config HMI_COMM_UART_PORT
+    int "RS485 UART port number"
+    range 1 2
+    default 1
+    help
+        UART0 is the console on this board and is not offered. The service also
+        refuses a port that already has a driver installed.
+
+config HMI_COMM_UART_TX
+    int "RS485 TX GPIO (-1 = unassigned)"
+    range -1 48
+    default -1
+    help
+        Board wiring has not been verified. -1 keeps the Modbus RTU transport
+        from starting. The service refuses duplicated pins and pins used by the
+        display, touch, I2C, flash/PSRAM, USB, strapping or the console.
+
+config HMI_COMM_UART_RX
+    int "RS485 RX GPIO (-1 = unassigned)"
+    range -1 48
+    default -1
+
+config HMI_COMM_UART_DE
+    int "RS485 driver-enable (DE/RE) GPIO (-1 = unassigned)"
+    range -1 48
+    default -1
+endmenu

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 300" role="group" aria-label="Floor plan"><g transform="translate(0 0)">
+<path id="zone.first.bedroom_1" d="M20 20 H200 V180 H20 Z" fill="#202B37" stroke="#536575" stroke-width="1.5" stroke-linejoin="round" tabindex="0" role="button" class="zone" aria-label="Bedroom 1"/>
+<text x="110.0" y="94.0" text-anchor="middle" fill="#D8E2EA" font-size="14" font-weight="500" pointer-events="none" class="room-label">Bedroom 1</text>
+<text id="temp.first.bedroom_1" x="110.0" y="118.0" text-anchor="middle" fill="#A4B3C1" font-size="20" font-weight="700" pointer-events="none" class="room-temp">—</text>
+<path id="zone.first.bedroom_2" d="M200 20 H380 V180 H200 Z" fill="#202B37" stroke="#536575" stroke-width="1.5" stroke-linejoin="round" tabindex="0" role="button" class="zone" aria-label="Bedroom 2"/>
+<text x="290.0" y="94.0" text-anchor="middle" fill="#D8E2EA" font-size="14" font-weight="500" pointer-events="none" class="room-label">Bedroom 2</text>
+<text id="temp.first.bedroom_2" x="290.0" y="118.0" text-anchor="middle" fill="#A4B3C1" font-size="20" font-weight="700" pointer-events="none" class="room-temp">—</text>
+<path id="zone.first.bathroom" d="M20 180 H380 V280 H20 Z" fill="#202B37" stroke="#536575" stroke-width="1.5" stroke-linejoin="round" tabindex="0" role="button" class="zone" aria-label="Bathroom"/>
+<text x="200.0" y="224.0" text-anchor="middle" fill="#D8E2EA" font-size="14" font-weight="500" pointer-events="none" class="room-label">Bathroom</text>
+<text id="temp.first.bathroom" x="200.0" y="248.0" text-anchor="middle" fill="#A4B3C1" font-size="20" font-weight="700" pointer-events="none" class="room-temp">—</text>
+</g>
+</svg>

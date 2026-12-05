@@ -1,0 +1,23 @@
+name: HMI reference CI
+on:
+  pull_request:
+    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', '.github/workflows/ci-hmi.yml']
+  push:
+    branches: [main]
+    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', '.github/workflows/ci-hmi.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  hmi-reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python tools/validate_hmi.py
+      - run: python tools/check_architecture.py
+      - run: python tools/check_interface_catalog.py
+      - run: python -m unittest discover -s hmi/tests/unit -v
+      - run: python tools/energy_contract.py

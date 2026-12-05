@@ -1,0 +1,95 @@
+{
+  "name": "heartbeat_expiry_without_snapshot",
+  "description": "No snapshot is taken during the outage: a late heartbeat must not hide that the timeout had already expired, and must not revive the old values.",
+  "config": {
+    "heartbeat_timeout_ms": 10000
+  },
+  "timeline": [
+    {
+      "t_ms": 1000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "1"
+        },
+        {
+          "topic": "test/telemetry/pv_power",
+          "payload": "3200"
+        },
+        {
+          "topic": "test/telemetry/grid_power",
+          "payload": "-1500"
+        },
+        {
+          "topic": "test/telemetry/house_power",
+          "payload": "1700"
+        },
+        {
+          "topic": "test/telemetry/tank_level_pct",
+          "payload": "75.5"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 16,
+          "address": 100,
+          "registers": [
+            1,
+            1,
+            15,
+            0,
+            3200,
+            65535,
+            64036,
+            1700,
+            0,
+            755,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 12001,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "2"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 6,
+          "address": 101,
+          "registers": [
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 12001,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "stale",
+            "value": null
+          },
+          "grid_power": {
+            "state": "stale",
+            "value": null
+          },
+          "house_power": {
+            "state": "stale",
+            "value": null
+          },
+          "tank_level_pct": {
+            "state": "stale",
+            "value": null
+          }
+        }
+      }
+    }
+  ]
+}

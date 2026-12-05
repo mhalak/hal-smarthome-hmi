@@ -1,0 +1,189 @@
+{
+  "name": "import_export_zero",
+  "description": "Valid import, export and an exact zero are reported as values; unchanged signals stay valid while only the heartbeat arrives.",
+  "config": {
+    "heartbeat_timeout_ms": 10000
+  },
+  "timeline": [
+    {
+      "t_ms": 1000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "1"
+        },
+        {
+          "topic": "test/telemetry/pv_power",
+          "payload": "3200"
+        },
+        {
+          "topic": "test/telemetry/grid_power",
+          "payload": "-1500"
+        },
+        {
+          "topic": "test/telemetry/house_power",
+          "payload": "1700"
+        },
+        {
+          "topic": "test/telemetry/tank_level_pct",
+          "payload": "75.5"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 16,
+          "address": 100,
+          "registers": [
+            1,
+            1,
+            15,
+            0,
+            3200,
+            65535,
+            64036,
+            1700,
+            0,
+            755,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 1000,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "valid",
+            "value": 3200
+          },
+          "grid_power": {
+            "state": "valid",
+            "value": -1500
+          },
+          "house_power": {
+            "state": "valid",
+            "value": 1700
+          },
+          "tank_level_pct": {
+            "state": "valid",
+            "value": 75.5
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 2000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "2"
+        },
+        {
+          "topic": "test/telemetry/grid_power",
+          "payload": "0"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 16,
+          "address": 100,
+          "registers": [
+            2,
+            2,
+            15,
+            0,
+            3200,
+            0,
+            0,
+            1700,
+            0,
+            755,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 2000,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "valid",
+            "value": 3200
+          },
+          "grid_power": {
+            "state": "valid",
+            "value": 0
+          },
+          "house_power": {
+            "state": "valid",
+            "value": 1700
+          },
+          "tank_level_pct": {
+            "state": "valid",
+            "value": 75.5
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 3000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "3"
+        },
+        {
+          "topic": "test/telemetry/grid_power",
+          "payload": "250"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 16,
+          "address": 100,
+          "registers": [
+            3,
+            3,
+            15,
+            0,
+            3200,
+            0,
+            250,
+            1700,
+            0,
+            755,
+            3
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 3000,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "valid",
+            "value": 3200
+          },
+          "grid_power": {
+            "state": "valid",
+            "value": 250
+          },
+          "house_power": {
+            "state": "valid",
+            "value": 1700
+          },
+          "tank_level_pct": {
+            "state": "valid",
+            "value": 75.5
+          }
+        }
+      }
+    }
+  ]
+}

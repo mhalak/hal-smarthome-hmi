@@ -1,0 +1,53 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "01_import",
+  "description": "Grid import: positive grid power, house measured.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": {
+    "contract": "smarthome.energy.snapshot/1",
+    "sent_at": "2026-12-04T12:00:00Z",
+    "measurements": {
+      "pv_power": {
+        "value": 1200,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "grid_power": {
+        "value": 800,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "house_power": {
+        "value": 2000,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      }
+    }
+  },
+  "expect": {
+    "pv": {
+      "state": "valid",
+      "value_w": 1200
+    },
+    "grid": {
+      "state": "valid",
+      "value_w": 800
+    },
+    "house": {
+      "state": "valid",
+      "value_w": 2000,
+      "source": "measured"
+    },
+    "flow": {
+      "grid": "import"
+    }
+  }
+}

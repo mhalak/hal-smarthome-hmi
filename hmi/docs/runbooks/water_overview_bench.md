@@ -1,0 +1,13 @@
+# Water & Maintenance bench acceptance
+
+Candidate is read-only and follows the accepted V3 structure, not pixel-perfect artwork. Production starts with unknown data; bench scenarios are synthetic and visibly labeled.
+
+- Navigate Energy -> Water -> Diagnostics and back; AUTO cycles the three registered views. Open Water settings and cancel to the originating view.
+- Verify pipeline order: valve, meter, Filter 1, Filter 2, Filter 3, softener, house. Tap every node; details identify the asset and display available readings. No control, service reset or write is issued. Back returns to overview; manual navigation, settings or AUTO timeout close details.
+- Bench Next case cycles flow 4.80 L/min, dry sensors and verified-open valve; zero flow with command-only closed valve, mixed dry/unknown/wet sensors and an incomplete filter criterion; then entirely missing data. Flow arrows only when a valid positive measurement exists. Zero is not missing.
+- Verify visible WET summary even when Laundry is off-screen; scroll to inspect every sensor. No missing sensor is represented as dry.
+- Check normal / warning at 80% / critical at 95% / overdue at 100%; host tests cover exact thresholds, missing enabled criteria, invalid flow and commanded-only valve. Unknown criterion cannot produce normal; known exceeded limit remains a lower-bound warning with incomplete marker.
+- Check individual filter detail, full cartridge label, service date, enabled criteria, usage/limits and read-only log. Production must not show sample data. No service-recording button or valve actuation exists.
+- Record screenshots, touch/scroll, typography/clipping, exact candidate SHA and artifact digest.
+
+Pending: actual telemetry mappings, stable filter IDs, upstream time/volume ratio semantics (max rule is provisional), real maintenance history, durable service protocol, filter settings, and final icon artwork. Existing independent SmartHome water protection is not changed.

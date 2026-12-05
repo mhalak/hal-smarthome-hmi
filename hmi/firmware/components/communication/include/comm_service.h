@@ -1,0 +1,29 @@
+#ifndef SMARTHOME_COMM_SERVICE_H
+#define SMARTHOME_COMM_SERVICE_H
+
+/* ESP-IDF service around the CommunicationAdapter: loads settings from NVS, starts the
+ * one configured transport driver and exposes the canonical data. Compiled into every
+ * firmware build, but it does nothing unless CONFIG_HMI_COMM_ENABLE is set AND the
+ * installation is assigned in storage. It only receives telemetry. */
+#include <stddef.h>
+
+#include "communication_types.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* COMM_OK when running; COMM_ERR_DISABLED when not enabled in the build; otherwise the
+ * reason it stayed off (e.g. COMM_ERR_UNASSIGNED_RTU). Never fatal to the caller.
+ * reserved_gpios lists the pins the application already uses (display, touch, I2C, ...); the
+ * RS485 pins must not be any of them. */
+comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count);
+bool comm_service_running(void);
+/* Thread safe. Without a running service every signal is missing. */
+void comm_service_snapshot(comm_live_data_t *out);
+void comm_service_diagnostics(comm_diagnostics_t *out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

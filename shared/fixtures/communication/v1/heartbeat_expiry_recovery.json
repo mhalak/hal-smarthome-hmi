@@ -1,0 +1,211 @@
+{
+  "name": "heartbeat_expiry_recovery",
+  "description": "Values turn stale when the heartbeat stops, not when values merely stop changing; a heartbeat alone does not revive them.",
+  "config": {
+    "heartbeat_timeout_ms": 10000
+  },
+  "timeline": [
+    {
+      "t_ms": 1000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "1"
+        },
+        {
+          "topic": "test/telemetry/pv_power",
+          "payload": "3200"
+        },
+        {
+          "topic": "test/telemetry/grid_power",
+          "payload": "-1500"
+        },
+        {
+          "topic": "test/telemetry/house_power",
+          "payload": "1700"
+        },
+        {
+          "topic": "test/telemetry/tank_level_pct",
+          "payload": "75.5"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 16,
+          "address": 100,
+          "registers": [
+            1,
+            1,
+            15,
+            0,
+            3200,
+            65535,
+            64036,
+            1700,
+            0,
+            755,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 11000,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "valid",
+            "value": 3200
+          },
+          "grid_power": {
+            "state": "valid",
+            "value": -1500
+          },
+          "house_power": {
+            "state": "valid",
+            "value": 1700
+          },
+          "tank_level_pct": {
+            "state": "valid",
+            "value": 75.5
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 11001,
+      "expect": {
+        "source": "lost",
+        "signals": {
+          "pv_power": {
+            "state": "stale",
+            "value": null
+          },
+          "grid_power": {
+            "state": "stale",
+            "value": null
+          },
+          "house_power": {
+            "state": "stale",
+            "value": null
+          },
+          "tank_level_pct": {
+            "state": "stale",
+            "value": null
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 12000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "2"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 6,
+          "address": 101,
+          "registers": [
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 12000,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "stale",
+            "value": null
+          },
+          "grid_power": {
+            "state": "stale",
+            "value": null
+          },
+          "house_power": {
+            "state": "stale",
+            "value": null
+          },
+          "tank_level_pct": {
+            "state": "stale",
+            "value": null
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 13000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "3"
+        },
+        {
+          "topic": "test/telemetry/pv_power",
+          "payload": "3300"
+        },
+        {
+          "topic": "test/telemetry/grid_power",
+          "payload": "-1400"
+        },
+        {
+          "topic": "test/telemetry/house_power",
+          "payload": "1900"
+        },
+        {
+          "topic": "test/telemetry/tank_level_pct",
+          "payload": "75.5"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 16,
+          "address": 100,
+          "registers": [
+            2,
+            3,
+            15,
+            0,
+            3300,
+            65535,
+            64136,
+            1900,
+            0,
+            755,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 13000,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "valid",
+            "value": 3300
+          },
+          "grid_power": {
+            "state": "valid",
+            "value": -1400
+          },
+          "house_power": {
+            "state": "valid",
+            "value": 1900
+          },
+          "tank_level_pct": {
+            "state": "valid",
+            "value": 75.5
+          }
+        }
+      }
+    }
+  ]
+}

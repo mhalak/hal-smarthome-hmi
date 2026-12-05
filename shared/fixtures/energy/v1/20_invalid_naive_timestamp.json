@@ -1,0 +1,53 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "20_invalid_naive_timestamp",
+  "description": "Grid sampled_at has no timezone: that reading is invalid; the others stay valid. House is not derived because a measured house value exists.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": {
+    "contract": "smarthome.energy.snapshot/1",
+    "sent_at": "2026-12-04T12:00:00Z",
+    "measurements": {
+      "pv_power": {
+        "value": 1200,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "grid_power": {
+        "value": 300,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58",
+        "quality": "good"
+      },
+      "house_power": {
+        "value": 1500,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      }
+    }
+  },
+  "expect": {
+    "pv": {
+      "state": "valid",
+      "value_w": 1200
+    },
+    "grid": {
+      "state": "invalid",
+      "value_w": null
+    },
+    "house": {
+      "state": "valid",
+      "value_w": 1500,
+      "source": "measured"
+    },
+    "flow": {
+      "grid": "unknown"
+    }
+  }
+}

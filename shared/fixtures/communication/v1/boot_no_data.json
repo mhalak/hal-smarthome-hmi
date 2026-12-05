@@ -1,0 +1,33 @@
+{
+  "name": "boot_no_data",
+  "description": "Before any data every signal is missing and the source has not been seen.",
+  "config": {
+    "heartbeat_timeout_ms": 10000
+  },
+  "timeline": [
+    {
+      "t_ms": 0,
+      "expect": {
+        "source": "no_data",
+        "signals": {
+          "pv_power": {
+            "state": "missing",
+            "value": null
+          },
+          "grid_power": {
+            "state": "missing",
+            "value": null
+          },
+          "house_power": {
+            "state": "missing",
+            "value": null
+          },
+          "tank_level_pct": {
+            "state": "missing",
+            "value": null
+          }
+        }
+      }
+    }
+  ]
+}

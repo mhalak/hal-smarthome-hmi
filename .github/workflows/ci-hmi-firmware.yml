@@ -1,0 +1,118 @@
+name: HMI firmware build
+# Build-only check. No flash, deploy or release automation.
+# Independent of ci-hmi.yml (SVG/reference validation).
+on:
+  pull_request:
+    paths:
+      - 'hmi/firmware/**'
+      - '.github/workflows/ci-hmi-firmware.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'hmi/firmware/**'
+      - '.github/workflows/ci-hmi-firmware.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: hmi-firmware-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [production, bench]
+    timeout-minutes: 30
+    env:
+      # espressif/idf:v5.5.6 multi-arch index digest (verified 2026-12-04).
+      # To bump: pull the new tag, record its digest here and in the PR.
+      IDF_IMAGE: espressif/idf@sha256:bf72fe7a15c22849a9a94147301165a545fb8905d97c176cf748e3e4614cac84
+      FW_DIR: hmi/firmware
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check that a firmware baseline exists
+        id: baseline
+        shell: bash
+        run: |
+          if [ -f "$FW_DIR/CMakeLists.txt" ] && [ -f "$FW_DIR/dependencies.lock" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Firmware build NOT run"
+              echo "\`$FW_DIR/CMakeLists.txt\` and \`dependencies.lock\` are not in this revision."
+              echo "No firmware build evidence exists for it. This is not a green firmware build."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::No firmware baseline in this revision; build skipped (not a pass)."
+          fi
+          if [ "${{ matrix.variant }}" = bench ] && [ ! -f "$FW_DIR/sdkconfig.bench.defaults" ]; then
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "### Bench variant not present in this revision (no sdkconfig.bench.defaults); not built." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Free runner disk space
+        if: steps.baseline.outputs.present == 'true'
+        shell: bash
+        run: |
+          # The ESP-IDF image plus managed components exceed the default free space.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup
+          df -h /
+      - name: Build ESP32-S3 firmware
+        if: steps.baseline.outputs.present == 'true'
+        shell: bash
+        run: |
+          # Runs as root (the image writes under /opt/esp); ownership of the
+          # workspace is handed back to the runner user at the end.
+          docker run --rm -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
+            -e HMI_VARIANT="${{ matrix.variant }}" -v "$GITHUB_WORKSPACE:/project" -w /project "$IDF_IMAGE" \
+            bash -ec '
+              trap "chown -R $HOST_UID:$HOST_GID /project" EXIT
+              git config --global --add safe.directory /project
+              . "$IDF_PATH/export.sh"
+              idf.py --version
+              # Locked managed components are resolved from dependencies.lock.
+              defaults=sdkconfig.defaults
+              if [ "$HMI_VARIANT" = bench ]; then defaults="$defaults;sdkconfig.bench.defaults"; fi
+              idf.py -C hmi/firmware -D SDKCONFIG_DEFAULTS="$defaults" set-target esp32s3
+              idf.py -C hmi/firmware -D SDKCONFIG_DEFAULTS="$defaults" build
+              if [ "$HMI_VARIANT" = bench ]; then grep -qx "CONFIG_HMI_DEVELOPMENT_SIMULATOR=y" hmi/firmware/sdkconfig; else ! grep -qx "CONFIG_HMI_DEVELOPMENT_SIMULATOR=y" hmi/firmware/sdkconfig; fi
+              git -C "$IDF_PATH" describe --tags > hmi/firmware/build/idf_version.txt
+            '
+      - name: Verify the dependency lock did not drift
+        if: steps.baseline.outputs.present == 'true'
+        shell: bash
+        run: |
+          git diff --exit-code -- "$FW_DIR/dependencies.lock" \
+            || { echo "::error::dependencies.lock changed during the build; commit the intended lock."; exit 1; }
+      - name: Report firmware digest
+        if: steps.baseline.outputs.present == 'true'
+        shell: bash
+        run: |
+          cd "$FW_DIR/build"
+          APP=$(ls *.bin | grep -v -e bootloader -e partition | head -n1)
+          {
+            echo "### Firmware build"
+            echo "- Commit: \`$GITHUB_SHA\`"
+            echo "- ESP-IDF: \`$(cat idf_version.txt)\`"
+            echo "- Target: esp32s3"
+            echo "- Image: \`$IDF_IMAGE\`"
+            echo ""
+            echo '```'
+            sha256sum "$APP" bootloader/bootloader.bin partition_table/partition-table.bin
+            stat -c '%n %s bytes' "$APP"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Upload build artifacts for review
+        if: steps.baseline.outputs.present == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: hmi-firmware-${{ matrix.variant }}-${{ github.sha }}
+          path: |
+            hmi/firmware/build/*.bin
+            hmi/firmware/build/bootloader/bootloader.bin
+            hmi/firmware/build/partition_table/partition-table.bin
+            hmi/firmware/build/flash_args
+            hmi/firmware/build/project_description.json
+          retention-days: 14
+          if-no-files-found: error

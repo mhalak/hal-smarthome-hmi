@@ -1,0 +1,75 @@
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <math.h>
+
+typedef enum { WATER_MISSING=0,WATER_VALID,WATER_STALE,WATER_INVALID } water_quality_t;
+typedef struct { water_quality_t state;double value; } water_reading_t;
+typedef enum { WATER_LEAK_UNKNOWN=0,WATER_DRY,WATER_WET } water_leak_state_t;
+typedef struct { const char *name;water_leak_state_t state; } water_leak_t;
+typedef enum { WATER_VALVE_UNKNOWN=0,WATER_VALVE_OPEN,WATER_VALVE_CLOSED,
+    WATER_VALVE_COMMAND_OPEN,WATER_VALVE_COMMAND_CLOSED } water_valve_t;
+typedef enum { WATER_FILTER_UNKNOWN=0,WATER_FILTER_NORMAL,WATER_FILTER_WARNING,
+    WATER_FILTER_CRITICAL,WATER_FILTER_OVERDUE } water_filter_state_t;
+typedef struct {
+    const char *cartridge,*last_service;
+    bool volume_enabled,time_enabled;
+    water_reading_t volume_percent,time_percent;
+    water_reading_t volume_l,volume_limit_l,age_days,age_limit_days;
+} water_filter_t;
+typedef struct { const char *date,*description; } water_service_t;
+typedef struct {
+    water_reading_t flow_lpm,total_m3,month_m3;
+    water_valve_t valve;
+    const char *softener_status;
+    water_filter_t filters[3];
+    const water_leak_t *leaks;
+    size_t leak_count;
+    const water_service_t *services;
+    size_t service_count;
+    bool simulated;
+} water_display_data_t;
+
+static inline bool water_reading_valid(water_reading_t r)
+{
+    return r.state==WATER_VALID && isfinite(r.value) && r.value>=0;
+}
+static inline water_leak_state_t water_leak_summary(const water_leak_t *leaks,size_t count)
+{
+    if(!leaks||!count)return WATER_LEAK_UNKNOWN;
+    bool all_dry=true;
+    for(size_t i=0;i<count;i++){
+        if(leaks[i].state==WATER_WET)return WATER_WET;
+        if(leaks[i].state!=WATER_DRY)all_dry=false;
+    }
+    return all_dry?WATER_DRY:WATER_LEAK_UNKNOWN;
+}
+static inline bool water_valve_feedback(water_valve_t v)
+{
+    return v==WATER_VALVE_OPEN||v==WATER_VALVE_CLOSED;
+}
+static inline bool water_filter_incomplete(const water_filter_t *f)
+{
+    return !f || (!f->volume_enabled&&!f->time_enabled) ||
+        (f->volume_enabled&&!water_reading_valid(f->volume_percent)) ||
+        (f->time_enabled&&!water_reading_valid(f->time_percent));
+}
+/* Proposed max rule, applied only to upstream-supplied life ratios.
+ * An observed warning is a lower bound when another criterion is unknown. */
+static inline double water_filter_percent(const water_filter_t *f)
+{
+    if(!f)return -1;
+    double p=-1;
+    if(f->volume_enabled&&water_reading_valid(f->volume_percent))p=f->volume_percent.value;
+    if(f->time_enabled&&water_reading_valid(f->time_percent)&&f->time_percent.value>p)p=f->time_percent.value;
+    return p;
+}
+static inline water_filter_state_t water_filter_state(const water_filter_t *f)
+{
+    const double p=water_filter_percent(f);
+    if(p>=100)return WATER_FILTER_OVERDUE;
+    if(p>=95)return WATER_FILTER_CRITICAL;
+    if(p>=80)return WATER_FILTER_WARNING;
+    if(p<0||water_filter_incomplete(f))return WATER_FILTER_UNKNOWN;
+    return WATER_FILTER_NORMAL;
+}

@@ -1,0 +1,40 @@
+name: HA CI
+on:
+  pull_request:
+    paths: ['ha/**', 'shared/**', 'site/**', 'examples/**', 'tools/build_ha.py', 'tools/site_profile.py', '.github/workflows/ci-ha.yml']
+  push:
+    branches: [main]
+    paths: ['ha/**', 'shared/**', 'site/**', 'examples/**', 'tools/build_ha.py', 'tools/site_profile.py', '.github/workflows/ci-ha.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ha:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      # Default profile: site/ when the checkout has one (private repository), otherwise the synthetic examples/site.
+      - run: python tools/build_ha.py
+      - run: node --check dist/ha/www/smarthome-climate.js
+      - run: python -m unittest discover -s ha/tests -v
+      - run: node --test ha/tests/*.test.cjs
+      # The product must always build and pass its generic tests against the synthetic example profile.
+      - run: python tools/build_ha.py --site examples/site
+        env: {SMARTHOME_SITE_DIR: examples/site}
+      - run: python -m unittest discover -s ha/tests -v
+        env: {SMARTHOME_SITE_DIR: examples/site}
+      - run: node --test ha/tests/*.test.cjs
+        env: {SMARTHOME_SITE_DIR: examples/site}
+      # Tests of a private site profile exist only in the private repository.
+      - run: |
+          if [ -d site/tests ]; then
+            python tools/build_ha.py --site site
+            python -m unittest discover -s site/tests -v
+            node --test site/tests/*.test.cjs
+          fi

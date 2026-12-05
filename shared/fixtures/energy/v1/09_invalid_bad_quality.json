@@ -1,0 +1,53 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "09_invalid_bad_quality",
+  "description": "Producer marks the house reading bad.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": {
+    "contract": "smarthome.energy.snapshot/1",
+    "sent_at": "2026-12-04T12:00:00Z",
+    "measurements": {
+      "pv_power": {
+        "value": 1000,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "grid_power": {
+        "value": 0,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "house_power": {
+        "value": 1000,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "bad"
+      }
+    }
+  },
+  "expect": {
+    "pv": {
+      "state": "valid",
+      "value_w": 1000
+    },
+    "grid": {
+      "state": "valid",
+      "value_w": 0
+    },
+    "house": {
+      "state": "invalid",
+      "value_w": null,
+      "source": "none"
+    },
+    "flow": {
+      "grid": "zero"
+    }
+  }
+}

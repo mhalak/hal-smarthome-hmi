@@ -1,0 +1,1046 @@
+{
+  "version": 1,
+  "description": "Machine-readable component interface catalog (#75). Checked against component-interfaces.md, the headers and the tests by tools/check_interface_catalog.py.",
+  "unclaimed_public_headers": [
+    {
+      "header": "communication/include/communication_gmr.h",
+      "reason": "internal bootstrap and mapping helper of the communication component"
+    },
+    {
+      "header": "communication/include/communication_settings.h",
+      "reason": "communication settings; belongs to I-CONFIG once typed staged updates exist"
+    },
+    {
+      "header": "communication/include/communication_types.h",
+      "reason": "shared communication value types"
+    },
+    {
+      "header": "communication/include/communication_wire.h",
+      "reason": "wire codec shared by transports"
+    },
+    {
+      "header": "gmr/include/gmr.h",
+      "reason": "compatibility umbrella of the three role headers"
+    },
+    {
+      "header": "gmr/include/gmr_types.h",
+      "reason": "shared GMR value types"
+    }
+  ],
+  "interfaces": [
+    {
+      "id": "I-DASHBOARD",
+      "provider": "application dashboards",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "#51",
+      "headers": [
+        "application/gui_framework/hmi_dashboard.h"
+      ],
+      "operations": [
+        {
+          "name": "hmi_dashboard_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dashboard_register",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dashboard_show",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dashboard_hide",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dashboard_update",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dashboard_state",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dashboard_start",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dashboard_dismiss_details",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "dashboard_set_gmr_source",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_dashboard_lifecycle.py",
+        "hmi/tests/unit/test_energy_overview.py",
+        "hmi/tests/unit/test_water_overview.py",
+        "hmi/tests/unit/test_vrf_overview.py",
+        "hmi/tests/unit/test_cabinet_overview.py"
+      ]
+    },
+    {
+      "id": "I-GUI",
+      "provider": "GUI framework",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [
+        "application/gui_framework/product_ui.h"
+      ],
+      "operations": [
+        {
+          "name": "product_ui_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "product_ui_note_input",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "product_ui_show_settings",
+          "state": "PLANNED"
+        },
+        {
+          "name": "product_ui_prepare_bench",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "id": "I-NAVIGATION",
+      "provider": "navigation",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [
+        "application/navigation/hmi_navigation.h"
+      ],
+      "operations": [
+        {
+          "name": "hmi_nav_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_nav_note_input",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_nav_move",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_nav_observe_activity",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_nav_tick",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_nav_set_mode",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_hmi_navigation.py"
+      ]
+    },
+    {
+      "id": "I-GMR-EXPLORER",
+      "provider": "read-only GMR Explorer (application)",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [
+        "application/gui_framework/gmr_explorer_model.h",
+        "application/gui_framework/gmr_explorer_view.h"
+      ],
+      "operations": [
+        {
+          "name": "gmr_explorer_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_explorer_query",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_explorer_refresh",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_explorer_next",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_explorer_previous",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_explorer_view_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_explorer_view_update",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_explorer_view_close_details",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_explorer_set_value",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_gmr_explorer.py"
+      ],
+      "note": "read-only; embedded in the Diagnostics lifecycle, not yet a registered common dashboard"
+    },
+    {
+      "id": "I-CLIMATE",
+      "provider": "climate view models",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [],
+      "operations": [],
+      "tests": [
+        "hmi/tests/unit/test_hvac_overview.py"
+      ],
+      "note": "hvac_view_model.h and indoor_zone_view.h are application-private; no public operation is claimed yet"
+    },
+    {
+      "id": "I-GMR-DATA",
+      "provider": "GMR data port",
+      "status": "IMPLEMENTED",
+      "owner": "maintainers",
+      "issue": "#51",
+      "headers": [
+        "gmr/include/gmr_data.h"
+      ],
+      "operations": [
+        {
+          "name": "gmr_global",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_read",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_read_batch",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_write",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_write_batch",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_read_batch_fenced",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_write_batch_fenced",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_read_logical",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_write_logical",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_changes_since",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_gmr.py",
+        "hmi/tests/unit/test_gmr_interfaces.py"
+      ],
+      "integration": "PARTIAL"
+    },
+    {
+      "id": "I-GMR-REGISTRY",
+      "provider": "GMR registry port",
+      "status": "IMPLEMENTED",
+      "owner": "maintainers",
+      "issue": "#53",
+      "headers": [
+        "gmr/include/gmr_registry.h"
+      ],
+      "operations": [
+        {
+          "name": "gmr_find",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_describe",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_search",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_find_by_modbus",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_versions",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_directory_page",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_gmr.py",
+        "hmi/tests/unit/test_gmr_directory.py",
+        "hmi/tests/unit/test_gmr_interfaces.py"
+      ]
+    },
+    {
+      "id": "I-GMR-MANAGEMENT",
+      "provider": "GMR management port",
+      "status": "IMPLEMENTED",
+      "owner": "maintainers",
+      "issue": "#53",
+      "headers": [
+        "gmr/include/gmr_management.h"
+      ],
+      "operations": [
+        {
+          "name": "gmr_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_destroy",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_storage_bytes",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_register",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_expire",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_replace_dynamic",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_validate_dynamic",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_prepare_dynamic",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_commit_dynamic",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_abort_dynamic",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_gmr.py",
+        "hmi/tests/unit/test_gmr_membership.py",
+        "hmi/tests/unit/test_gmr_structural_transaction.py",
+        "hmi/tests/unit/test_gmr_interfaces.py"
+      ],
+      "integration": "PARTIAL"
+    },
+    {
+      "id": "I-DIRECTORY",
+      "provider": "address directory and ledger",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#53",
+      "headers": [
+        "gmr/include/gmr_ledger.h",
+        "gmr/include/gmr_record.h"
+      ],
+      "operations": [
+        {
+          "name": "gmr_ledger_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_destroy",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_revision",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_apply",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_find",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_used",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_at",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_encoded_size",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_encode",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_ledger_decode",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_record_encode",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_record_decode",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "directory_find_by_topic",
+          "state": "PLANNED"
+        },
+        {
+          "name": "directory_activate_persistent",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_gmr_ledger.py",
+        "hmi/tests/unit/test_gmr_record.py",
+        "hmi/tests/unit/test_gmr_directory.py"
+      ]
+    },
+    {
+      "id": "I-COLLECTION",
+      "provider": "collection planning and staging",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#53",
+      "headers": [
+        "gmr/include/gmr_collections.h"
+      ],
+      "operations": [
+        {
+          "name": "gmr_collection_plan",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_collection_stage",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_collection_check_reservation",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_collection_restore",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "collection_query_instances",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_gmr_collection_plan.py",
+        "hmi/tests/unit/test_gmr_collection_staging.py"
+      ]
+    },
+    {
+      "id": "I-COMM",
+      "provider": "communication adapter and service",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#54",
+      "headers": [
+        "communication/include/comm_service.h",
+        "communication/include/communication_adapter_c.h",
+        "communication/include/communication_adapter.h",
+        "communication/include/communication_manifest_handoff.h"
+      ],
+      "operations": [
+        {
+          "name": "comm_service_start",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_service_running",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_service_snapshot",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_service_diagnostics",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_start",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_stop",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_tick",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_running",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_snapshot",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_diagnostics",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_service_stop",
+          "state": "PLANNED"
+        },
+        {
+          "name": "set_manifest_authority",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "set_manifest_active_revision",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "claim_manifest",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "finish_manifest",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_communication_adapter.py"
+      ]
+    },
+    {
+      "id": "I-RTU",
+      "provider": "Modbus RTU transport",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#54",
+      "headers": [
+        "communication/include/communication_rtu_framer.h",
+        "communication/include/communication_adapter_c.h"
+      ],
+      "operations": [
+        {
+          "name": "comm_rtu_reserved_spans",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_rtu_framer_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_rtu_framer_push",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_rtu_framer_mark_bad",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_rtu_framer_boundary",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_on_rtu_frame",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_set_rtu_directory_base",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_communication_adapter.py"
+      ],
+      "note": "Mapped FC03/04/06/16 and the read-only directory window (#87) are exercised by the communication C++ cases"
+    },
+    {
+      "id": "I-MQTT",
+      "provider": "MQTT transport",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#54",
+      "headers": [
+        "communication/include/communication_mqtt_session.h",
+        "communication/include/communication_adapter_c.h"
+      ],
+      "operations": [
+        {
+          "name": "comm_mqtt_session_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_mqtt_session_begin",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_mqtt_session_end",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_mqtt_session_on_suback",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_mqtt_session_fragment",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_mqtt_reconnect_delay_ms",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_on_mqtt_message",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_on_mqtt_connection",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_set_named_mqtt_prefix",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_take_mqtt_reply",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_mqtt_authenticate_session",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_communication_adapter.py"
+      ],
+      "note": "Named read/state/set/ack and the directory (#89) are exercised by the communication C++ cases"
+    },
+    {
+      "id": "I-SYSTEM",
+      "provider": "System Manager",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#73",
+      "headers": [
+        "platform_services/system_manager/system_manager.h"
+      ],
+      "operations": [
+        {
+          "name": "system_manager_start",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "system_manager_stop",
+          "state": "PLANNED"
+        },
+        {
+          "name": "system_manager_state",
+          "state": "PLANNED"
+        },
+        {
+          "name": "system_manager_component_status",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [],
+      "note": "Startup orchestration and periodic status publication through I-DIAG; runtime stop deferred."
+    },
+    {
+      "id": "I-CONFIG",
+      "provider": "configuration",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [
+        "platform_services/configuration/hmi_settings_store.h",
+        "platform_services/configuration/hmi_settings_model.h",
+        "platform_services/configuration/hmi_gmr_config.h",
+        "platform_services/configuration/hmi_record_store.h",
+        "platform_services/configuration/hmi_climate_schema.h",
+        "platform_services/configuration/hmi_climate_bench.h",
+        "platform_services/configuration/hmi_manifest_wire.h"
+      ],
+      "operations": [
+        {
+          "name": "hmi_settings_load",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_settings_save",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_settings_begin",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_settings_apply",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_settings_discard",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_gmr_config_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_gmr_config_apply",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_record_store_reconcile",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "config_commit_staged",
+          "state": "PLANNED"
+        },
+        {
+          "name": "hmi_climate_schema",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_climate_bench_boot",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_gmr_config_query",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_manifest_wire_apply",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_hmi_settings.py",
+        "hmi/tests/unit/test_hmi_record_store.py",
+        "hmi/tests/unit/test_gmr_config_activation.py",
+        "hmi/tests/unit/test_climate_boot.py",
+        "hmi/tests/unit/test_gmr_collection_query.py",
+        "hmi/tests/unit/test_manifest_wire.py"
+      ]
+    },
+    {
+      "id": "I-DIAG",
+      "provider": "diagnostics",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#73",
+      "headers": [
+        "platform_services/diagnostics/include/diagnostics_manager.h"
+      ],
+      "operations": [
+        {
+          "name": "diagnostics_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_destroy",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_global",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_report",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_clear",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_query_active",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_publish_status",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_snapshot",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_diagnostics_manager.py",
+        "hmi/tests/unit/test_diagnostics_status_model.py"
+      ],
+      "note": "Bounded active errors and copied component/heap/communication status; read-only GUI health view consumes the snapshot. Physical timing and resource validation pending."
+    },
+    {
+      "id": "I-HISTORY",
+      "provider": "history",
+      "status": "PROPOSED",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [],
+      "operations": [
+        {
+          "name": "history_register",
+          "state": "PLANNED"
+        },
+        {
+          "name": "history_append",
+          "state": "PLANNED"
+        },
+        {
+          "name": "history_query",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [],
+      "note": "placeholder only; platform_services/history is not compiled"
+    },
+    {
+      "id": "I-LVGL",
+      "provider": "LVGL (external)",
+      "status": "IMPLEMENTED",
+      "owner": "external",
+      "issue": "#63",
+      "headers": [],
+      "operations": [],
+      "tests": [],
+      "note": "vendor API; no wrapper"
+    },
+    {
+      "id": "I-GRAPHICS",
+      "provider": "graphics",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#74",
+      "headers": [
+        "graphics/include/graphics_port.h"
+      ],
+      "operations": [
+        {
+          "name": "graphics_start",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_graphics_lifecycle.py"
+      ],
+      "note": "Startup and creation lock owned by graphics. Runtime stop/restart and direct lock API deferred; LVGL owns render/input."
+    },
+    {
+      "id": "I-DISPLAY",
+      "provider": "display",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "unresolved",
+      "headers": [
+        "bsp/display_touch/waveshare_rgb_lcd_port.h",
+        "bsp/display_touch/hmi_board_pins.h"
+      ],
+      "operations": [
+        {
+          "name": "waveshare_esp32_s3_rgb_lcd_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "waveshare_rgb_lcd_backlight_on",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "display_flush",
+          "state": "PLANNED"
+        },
+        {
+          "name": "hmi_board_reserved_gpios",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "id": "I-TOUCH",
+      "provider": "touch",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "unresolved",
+      "headers": [],
+      "operations": [
+        {
+          "name": "touch_read",
+          "state": "PLANNED"
+        },
+        {
+          "name": "touch_is_pressed",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [],
+      "note": "combined with display in the Waveshare port"
+    },
+    {
+      "id": "I-RS485",
+      "provider": "RS-485 board port",
+      "status": "PARTIAL",
+      "owner": "maintainers",
+      "issue": "#54",
+      "headers": [
+        "communication/include/communication_uart.h"
+      ],
+      "operations": [
+        {
+          "name": "comm_uart_open",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_gpio_reserved",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "rs485_close",
+          "state": "PLANNED"
+        },
+        {
+          "name": "rs485_read",
+          "state": "PLANNED"
+        },
+        {
+          "name": "rs485_write",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_communication_adapter.py"
+      ]
+    },
+    {
+      "id": "I-NETWORK",
+      "provider": "network",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [],
+      "operations": [
+        {
+          "name": "network_init",
+          "state": "PLANNED"
+        },
+        {
+          "name": "network_connect",
+          "state": "PLANNED"
+        },
+        {
+          "name": "network_link_status",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": []
+    },
+    {
+      "id": "I-STORAGE",
+      "provider": "storage port",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [
+        "bsp/storage/hmi_storage_port.h"
+      ],
+      "operations": [
+        {
+          "name": "hmi_storage_read",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_storage_commit",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_storage_nvs",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_platform_ports.py"
+      ]
+    },
+    {
+      "id": "I-TIME",
+      "provider": "time port",
+      "status": "PARTIAL",
+      "owner": "unresolved",
+      "issue": "unresolved",
+      "headers": [
+        "bsp/time/hmi_time_port.h"
+      ],
+      "operations": [
+        {
+          "name": "hmi_time_read",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_time_esp",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "time_utc_valid",
+          "state": "PLANNED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_platform_ports.py"
+      ]
+    }
+  ]
+}

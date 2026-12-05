@@ -1,0 +1,678 @@
+{
+ "version": 1,
+ "description": "Staged manifest delivery v1 (#71): wire framing sessions, frame rejections and the manifest body grammar. Communication frames and delivers OPAQUE bytes; configuration decodes the body against the trusted schema. Production addresses, topics and credentials are not part of this fixture.",
+ "principal": 11,
+ "limits": {
+  "max_manifest_bytes": 2048,
+  "max_chunk_bytes": 24,
+  "max_frame_bytes": 96
+ },
+ "sessions": [
+  {
+   "name": "delivery: begin, three in-order chunks, commit, owner confirms activation",
+   "revision_floor": 0,
+   "body": "S;climate.zones;1\nI;kitchen;Kitchen\nI;bedroom;Bedroom;floor=1\n",
+   "steps": [
+    {
+     "topic": "begin",
+     "payload": "v1;7;5;62;c452c570",
+     "reply": "v1;7;begin;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;7;0;533b636c696d6174652e7a6f6e65733b310a493b6b697463",
+     "reply": "v1;7;chunk;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;7;24;68656e3b4b69746368656e0a493b626564726f6f6d3b4265",
+     "reply": "v1;7;chunk;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;7;48;64726f6f6d3b666c6f6f723d310a",
+     "reply": "v1;7;chunk;ok"
+    },
+    {
+     "topic": "commit",
+     "payload": "v1;7",
+     "reply": "v1;7;commit;ok"
+    },
+    {
+     "owner": 0,
+     "reply": "v1;7;applied;ok",
+     "activated": true
+    }
+   ]
+  },
+  {
+   "name": "the owner reports a failed activation: no applied, floor unchanged",
+   "revision_floor": 0,
+   "body": "S;climate.zones;1\nI;kitchen;Kitchen\nI;bedroom;Bedroom;floor=1\n",
+   "steps": [
+    {
+     "topic": "begin",
+     "payload": "v1;8;5;62;c452c570",
+     "reply": "v1;8;begin;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;8;0;533b636c696d6174652e7a6f6e65733b310a493b6b697463",
+     "reply": "v1;8;chunk;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;8;24;68656e3b4b69746368656e0a493b626564726f6f6d3b4265",
+     "reply": "v1;8;chunk;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;8;48;64726f6f6d3b666c6f6f723d310a",
+     "reply": "v1;8;chunk;ok"
+    },
+    {
+     "topic": "commit",
+     "payload": "v1;8",
+     "reply": "v1;8;commit;ok"
+    },
+    {
+     "owner": 3,
+     "reply": "v1;8;applied;err;apply_failed",
+     "activated": true
+    },
+    {
+     "topic": "begin",
+     "payload": "v1;9;5;62;c452c570",
+     "reply": "v1;9;begin;ok"
+    }
+   ]
+  },
+  {
+   "name": "re-delivery, gaps and conflicts are reported without changing the session",
+   "revision_floor": 0,
+   "body": "S;climate.zones;1\nI;kitchen;Kitchen\nI;bedroom;Bedroom;floor=1\n",
+   "steps": [
+    {
+     "topic": "begin",
+     "payload": "v1;11;5;62;c452c570",
+     "reply": "v1;11;begin;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;11;24;68656e3b4b69746368656e0a493b626564726f6f6d3b4265",
+     "reply": "v1;11;chunk;err;gap"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;11;0;533b636c696d6174652e7a6f6e65733b310a493b6b697463",
+     "reply": "v1;11;chunk;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;11;0;533b636c696d6174652e7a6f6e65733b310a493b6b697463",
+     "reply": "v1;11;chunk;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;11;0;523b636c696d6174652e7a6f6e65733b310a493b6b697463",
+     "reply": "v1;11;chunk;err;conflict"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;11;20;68656e3b4b69746368656e0a493b626564726f6f6d3b4265",
+     "reply": "v1;11;chunk;err;overlap"
+    },
+    {
+     "topic": "commit",
+     "payload": "v1;11",
+     "reply": "v1;11;commit;err;incomplete"
+    },
+    {
+     "topic": "abort",
+     "payload": "v1;11",
+     "reply": "v1;11;abort;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;11;24;68656e3b4b69746368656e0a493b626564726f6f6d3b4265",
+     "reply": "v1;11;chunk;err;no_session"
+    }
+   ]
+  },
+  {
+   "name": "stale revision and a busy session",
+   "revision_floor": 5,
+   "body": "S;climate.zones;1\nI;kitchen;Kitchen\nI;bedroom;Bedroom;floor=1\n",
+   "steps": [
+    {
+     "topic": "begin",
+     "payload": "v1;12;5;62;c452c570",
+     "reply": "v1;12;begin;err;stale"
+    },
+    {
+     "topic": "begin",
+     "payload": "v1;12;6;62;c452c570",
+     "reply": "v1;12;begin;ok"
+    },
+    {
+     "topic": "begin",
+     "payload": "v1;13;7;62;c452c570",
+     "reply": "v1;13;begin;err;busy"
+    },
+    {
+     "topic": "commit",
+     "payload": "v1;99",
+     "reply": "v1;99;commit;err;wrong_session"
+    }
+   ]
+  },
+  {
+   "name": "integrity: a wrong CRC ends the session",
+   "revision_floor": 0,
+   "body": "S;climate.zones;1\nI;kitchen;Kitchen\nI;bedroom;Bedroom;floor=1\n",
+   "steps": [
+    {
+     "topic": "begin",
+     "payload": "v1;14;5;62;c452c571",
+     "reply": "v1;14;begin;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;14;0;533b636c696d6174652e7a6f6e65733b310a493b6b697463",
+     "reply": "v1;14;chunk;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;14;24;68656e3b4b69746368656e0a493b626564726f6f6d3b4265",
+     "reply": "v1;14;chunk;ok"
+    },
+    {
+     "topic": "chunk",
+     "payload": "v1;14;48;64726f6f6d3b666c6f6f723d310a",
+     "reply": "v1;14;chunk;ok"
+    },
+    {
+     "topic": "commit",
+     "payload": "v1;14",
+     "reply": "v1;14;commit;err;crc"
+    },
+    {
+     "topic": "commit",
+     "payload": "v1;14",
+     "reply": "v1;14;commit;err;no_session"
+    }
+   ]
+  }
+ ],
+ "frame_rejections": [
+  {
+   "topic": "begin",
+   "case": "non-hex lowercase letter as first CRC nibble",
+   "payload": "v1;7;5;62;v0000000",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "non-hex lowercase letter inside the CRC",
+   "payload": "v1;7;5;62;0000v000",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "non-hex lowercase letter as last CRC nibble",
+   "payload": "v1;7;5;62;c452c57v",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "non-hex CRC nibble must be rejected before it is used",
+   "payload": "v1;1;2;10;v0000000",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "version other than v1",
+   "payload": "v2;7;5;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "missing field",
+   "payload": "v1;7;5;62",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "extra field",
+   "payload": "v1;7;5;62;c452c570;x",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "empty field",
+   "payload": "v1;7;;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "trailing delimiter",
+   "payload": "v1;7;5;62;c452c570;",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "session id not a number",
+   "payload": "v1;x;5;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "session id zero",
+   "payload": "v1;0;5;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "session id with a leading zero",
+   "payload": "v1;07;5;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "session id with a sign",
+   "payload": "v1;+7;5;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "session id above 32 bits",
+   "payload": "v1;4294967297;5;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "revision zero",
+   "payload": "v1;7;0;62;c452c570",
+   "session_open": false,
+   "reply": "v1;7;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "revision above 64 bits",
+   "payload": "v1;7;18446744073709551616;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "total zero",
+   "payload": "v1;7;5;0;c452c570",
+   "session_open": false,
+   "reply": "v1;7;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "total above the limit",
+   "payload": "v1;7;5;2049;c452c570",
+   "session_open": false,
+   "reply": "v1;7;begin;err;range"
+  },
+  {
+   "topic": "begin",
+   "case": "crc in upper case",
+   "payload": "v1;7;5;62;C452C57A",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "crc too short",
+   "payload": "v1;7;5;62;c452c57",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "crc not hex",
+   "payload": "v1;7;5;62;c452c57g",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "whitespace",
+   "payload": "v1; 7;5;62;c452c570",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "payload longer than a frame",
+   "payload": "v1;7;5;9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "empty payload",
+   "payload": "",
+   "session_open": false,
+   "reply": "v1;0;begin;err;bad_request"
+  },
+  {
+   "topic": "chunk",
+   "case": "odd number of hex digits",
+   "payload": "v1;7;0;abc",
+   "session_open": true,
+   "reply": "v1;0;chunk;err;bad_request"
+  },
+  {
+   "topic": "chunk",
+   "case": "hex in upper case",
+   "payload": "v1;7;0;533B636C696D6174652E7A6F6E65733B310A493B6B697463",
+   "session_open": true,
+   "reply": "v1;0;chunk;err;bad_request"
+  },
+  {
+   "topic": "chunk",
+   "case": "not hex",
+   "payload": "v1;7;0;zz",
+   "session_open": true,
+   "reply": "v1;0;chunk;err;bad_request"
+  },
+  {
+   "topic": "chunk",
+   "case": "empty data",
+   "payload": "v1;7;0;",
+   "session_open": true,
+   "reply": "v1;0;chunk;err;bad_request"
+  },
+  {
+   "topic": "chunk",
+   "case": "more than the chunk limit (25 bytes)",
+   "payload": "v1;7;0;ababababababababababababababababababababababababab",
+   "session_open": true,
+   "reply": "v1;7;chunk;err;range"
+  },
+  {
+   "topic": "chunk",
+   "case": "offset not a number",
+   "payload": "v1;7;x;ab",
+   "session_open": true,
+   "reply": "v1;0;chunk;err;bad_request"
+  },
+  {
+   "topic": "chunk",
+   "case": "negative offset",
+   "payload": "v1;7;-1;ab",
+   "session_open": true,
+   "reply": "v1;0;chunk;err;bad_request"
+  },
+  {
+   "topic": "chunk",
+   "case": "extra field",
+   "payload": "v1;7;0;ab;00",
+   "session_open": true,
+   "reply": "v1;0;chunk;err;bad_request"
+  },
+  {
+   "topic": "commit",
+   "case": "extra field",
+   "payload": "v1;7;x",
+   "session_open": true,
+   "reply": "v1;0;commit;err;bad_request"
+  },
+  {
+   "topic": "commit",
+   "case": "missing session",
+   "payload": "v1",
+   "session_open": true,
+   "reply": "v1;0;commit;err;bad_request"
+  },
+  {
+   "topic": "abort",
+   "case": "extra field",
+   "payload": "v1;7;x",
+   "session_open": true,
+   "reply": "v1;0;abort;err;bad_request"
+  },
+  {
+   "topic": "abort",
+   "case": "session id zero",
+   "payload": "v1;0",
+   "session_open": true,
+   "reply": "v1;0;abort;err;bad_request"
+  },
+  {
+   "topic": "begin",
+   "case": "seven fields",
+   "payload": "v1;7;5;62;c452c570;x;y",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "eight fields",
+   "payload": "v1;7;5;62;c452c570;x;y;z",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "version field 11",
+   "payload": "11;7;5;62;c452c570",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "version field a1",
+   "payload": "a1;7;5;62;c452c570",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "session id letter",
+   "payload": "v1;a;5;62;c452c570",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "revision letter",
+   "payload": "v1;7;a;62;c452c570",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "total letter",
+   "payload": "v1;7;5;v;c452c570",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "crc nine hex digits",
+   "payload": "v1;7;5;62;c452c5700",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "crc with the letter v",
+   "payload": "v1;7;5;62;vvvvvvvv",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "total with seven digits (above the limit)",
+   "payload": "v1;7;5;9999999;c452c570",
+   "reply": "v1;7;begin;err;range",
+   "session_open": false
+  },
+  {
+   "topic": "begin",
+   "case": "total with eight digits",
+   "payload": "v1;7;5;99999999;c452c570",
+   "reply": "v1;0;begin;err;bad_request",
+   "session_open": false
+  },
+  {
+   "topic": "chunk",
+   "case": "hex with the letter v",
+   "payload": "v1;7;0;vv",
+   "reply": "v1;0;chunk;err;bad_request",
+   "session_open": true
+  },
+  {
+   "topic": "chunk",
+   "case": "offset letter",
+   "payload": "v1;7;a;ab",
+   "reply": "v1;0;chunk;err;bad_request",
+   "session_open": true
+  },
+  {
+   "topic": "chunk",
+   "case": "frame of 97 bytes",
+   "payload": "v1;7;0;ababababababababababababababababababababababababababababababababababababababababababababab",
+   "reply": "v1;0;chunk;err;bad_request",
+   "session_open": true
+  }
+ ],
+ "body_grammar": {
+  "records": "S;<schema_id>;<version> LF | I;<instance_id>;<label>[;<meta_id>=<value>]... LF",
+  "valid": [
+   {
+    "name": "schema with instances and metadata",
+    "text": "S;climate.zones;1\nI;kitchen;Kitchen\nI;bedroom;Bedroom;floor=1\n"
+   },
+   {
+    "name": "two schemas",
+    "text": "S;climate.zones;1\nI;kitchen;Kitchen\nS;energy.meters;2\nI;main;Main meter;phase=3;site=north\n"
+   },
+   {
+    "name": "schema without instances (empty collection)",
+    "text": "S;climate.zones;1\n"
+   },
+   {
+    "name": "UTF-8 label",
+    "text": "S;climate.zones;1\nI;hall;Hodnik čšž\n"
+   }
+  ],
+  "invalid": [
+   {
+    "name": "empty body",
+    "text": ""
+   },
+   {
+    "name": "no final LF",
+    "text": "S;climate.zones;1"
+   },
+   {
+    "name": "CR LF line ends",
+    "text": "S;climate.zones;1\r\n"
+   },
+   {
+    "name": "blank line",
+    "text": "S;climate.zones;1\n\nI;x;X\n"
+   },
+   {
+    "name": "instance before any schema",
+    "text": "I;kitchen;Kitchen\n"
+   },
+   {
+    "name": "unknown record type",
+    "text": "X;a;b\n"
+   },
+   {
+    "name": "schema id with a leading underscore (reserved)",
+    "text": "S;_mgmt.zones;1\n"
+   },
+   {
+    "name": "schema segment with a leading underscore",
+    "text": "S;climate._zones;1\n"
+   },
+   {
+    "name": "schema id in upper case",
+    "text": "S;Climate.zones;1\n"
+   },
+   {
+    "name": "schema id with an empty segment",
+    "text": "S;climate..zones;1\n"
+   },
+   {
+    "name": "version zero",
+    "text": "S;climate.zones;0\n"
+   },
+   {
+    "name": "version with a leading zero",
+    "text": "S;climate.zones;01\n"
+   },
+   {
+    "name": "version not a number",
+    "text": "S;climate.zones;x\n"
+   },
+   {
+    "name": "schema with an extra field",
+    "text": "S;climate.zones;1;x\n"
+   },
+   {
+    "name": "instance id with a dot",
+    "text": "I;a.b;X\n"
+   },
+   {
+    "name": "empty label",
+    "text": "S;climate.zones;1\nI;kitchen;\n"
+   },
+   {
+    "name": "label containing the delimiter (reads as a malformed metadata field)",
+    "text": "S;climate.zones;1\nI;kitchen;Kit;chen\n"
+   },
+   {
+    "name": "metadata without a value",
+    "text": "S;climate.zones;1\nI;kitchen;Kitchen;floor=\n"
+   },
+   {
+    "name": "metadata without an equals sign",
+    "text": "S;climate.zones;1\nI;kitchen;Kitchen;floor\n"
+   },
+   {
+    "name": "metadata value containing an equals sign",
+    "text": "S;climate.zones;1\nI;kitchen;Kitchen;floor=a=b\n"
+   },
+   {
+    "name": "metadata id in upper case",
+    "text": "S;climate.zones;1\nI;kitchen;Kitchen;Floor=1\n"
+   },
+   {
+    "name": "trailing delimiter",
+    "text": "S;climate.zones;1\nI;kitchen;Kitchen;\n"
+   },
+   {
+    "name": "tab in a label",
+    "text": "S;climate.zones;1\nI;kitchen;Kit\tchen\n"
+   },
+   {
+    "name": "NUL byte",
+    "text": "S;climate.zones;1\nI;kitchen;Kit\u0000chen\n"
+   }
+  ]
+ }
+}

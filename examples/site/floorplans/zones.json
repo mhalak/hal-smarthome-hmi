@@ -1,0 +1,39 @@
+{
+  "ground": {
+    "label": "Ground floor",
+    "svg": "ground.svg",
+    "zones": [
+      {
+        "id": "ground.living",
+        "name": "Living room",
+        "short": "Living"
+      },
+      {
+        "id": "ground.kitchen",
+        "name": "Kitchen"
+      },
+      {
+        "id": "ground.hall",
+        "name": "Hall"
+      }
+    ]
+  },
+  "first": {
+    "label": "First floor",
+    "svg": "first.svg",
+    "zones": [
+      {
+        "id": "first.bedroom_1",
+        "name": "Bedroom 1"
+      },
+      {
+        "id": "first.bedroom_2",
+        "name": "Bedroom 2"
+      },
+      {
+        "id": "first.bathroom",
+        "name": "Bathroom"
+      }
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+#pragma once
+#include "lvgl.h"
+#include "energy_view_model.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* Single instance, called with the LVGL adapter lock held. The caller retains
+ * ownership of all data; render copies values into widgets synchronously.
+ */
+void energy_overview_create(lv_obj_t *parent);
+void energy_overview_render(const energy_display_data_t *data);
+#ifdef __cplusplus
+}
+#endif

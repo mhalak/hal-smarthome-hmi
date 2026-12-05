@@ -1,0 +1,30 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "14_no_snapshot",
+  "description": "Nothing received yet, or the feed was lost and the snapshot dropped.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": null,
+  "expect": {
+    "pv": {
+      "state": "missing",
+      "value_w": null
+    },
+    "grid": {
+      "state": "missing",
+      "value_w": null
+    },
+    "house": {
+      "state": "missing",
+      "value_w": null,
+      "source": "none"
+    },
+    "flow": {
+      "grid": "unknown"
+    }
+  }
+}

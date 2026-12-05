@@ -1,0 +1,53 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "19_stale_at_limit_valid",
+  "description": "Sample exactly 30 s old is still valid.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": {
+    "contract": "smarthome.energy.snapshot/1",
+    "sent_at": "2026-12-04T12:00:00Z",
+    "measurements": {
+      "pv_power": {
+        "value": 10,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:30Z",
+        "quality": "good"
+      },
+      "grid_power": {
+        "value": 10,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:30Z",
+        "quality": "good"
+      },
+      "house_power": {
+        "value": 20,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:30Z",
+        "quality": "good"
+      }
+    }
+  },
+  "expect": {
+    "pv": {
+      "state": "valid",
+      "value_w": 10
+    },
+    "grid": {
+      "state": "valid",
+      "value_w": 10
+    },
+    "house": {
+      "state": "valid",
+      "value_w": 20,
+      "source": "measured"
+    },
+    "flow": {
+      "grid": "import"
+    }
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "description": "Where each contract measurement comes from. Placeholders: every hardware field stays null until verified on site. Never fill in a guessed value. See hmi/docs/architecture/energy-source-mapping.md.",
+  "consumer_defaults": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "sources": {
+    "pv_power": {
+      "status": "unknown",
+      "needed": "Inverter make/model; whether PV power is read on the AC output or DC side; the register, gateway point or HA entity that exposes it; unit/scaling; update interval.",
+      "path": null,
+      "device": null,
+      "source_id": null,
+      "native_unit": null,
+      "scale_to_w": null,
+      "native_sign": null,
+      "boundary": null,
+      "cadence_s": null,
+      "verified_by": null,
+      "verified_on": null
+    },
+    "grid_power": {
+      "status": "unknown",
+      "needed": "Which meter sits at the grid connection point (TAC4300CT is a candidate, unconfirmed); the register, gateway point or HA entity for signed active power; its native sign (is import positive?) and scaling; update interval; who owns the RS485 bus.",
+      "path": null,
+      "device": null,
+      "source_id": null,
+      "native_unit": null,
+      "scale_to_w": null,
+      "native_sign": null,
+      "boundary": null,
+      "cadence_s": null,
+      "verified_by": null,
+      "verified_on": null
+    },
+    "house_power": {
+      "status": "unknown",
+      "needed": "Whether a whole-house load meter exists. If not, leave unknown: the consumer derives house = PV + grid when both share the AC-side boundary and no battery is present.",
+      "path": null,
+      "device": null,
+      "source_id": null,
+      "native_unit": null,
+      "scale_to_w": null,
+      "native_sign": null,
+      "boundary": null,
+      "cadence_s": null,
+      "verified_by": null,
+      "verified_on": null
+    }
+  }
+}

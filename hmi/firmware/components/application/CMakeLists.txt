@@ -1,0 +1,17 @@
+set(app_sources
+    "gui_framework/product_ui.c" "gui_framework/hmi_dashboard.c" "gui_framework/gmr_explorer_model.c" "gui_framework/gmr_explorer_view.c"
+    "diagnostics/diagnostics_status_model.c"
+    "energy/energy_overview.c" "energy/energy_live.c" "energy/energy_gmr.c"
+    "water/water_overview.c" "heating/heating_overview.c"
+    "vrf/vrf_overview.c" "cabinet/cabinet_overview.c"
+    "climate_shared/indoor_zone_view.c" "climate_shared/climate_gmr.c"
+)
+if(CONFIG_HMI_DEVELOPMENT_SIMULATOR)
+    list(APPEND app_sources "energy/energy_bench_scenarios.c" "energy/energy_gmr_bench.c" "climate_shared/climate_gmr_bench.c")
+endif()
+idf_component_register(
+    SRCS ${app_sources}
+    INCLUDE_DIRS "gui_framework"
+    PRIV_INCLUDE_DIRS "diagnostics" "energy" "water" "heating" "vrf" "cabinet" "climate_shared" "navigation"
+    PRIV_REQUIRES lvgl__lvgl configuration gmr diagnostics
+)

@@ -1,0 +1,30 @@
+# Shared climate GMR consumer — #72 / #53
+
+The common climate reader queries copied climate.zones v1 instance metadata
+and resolves the canonical temperature descriptor for every active zone.
+All temperatures are read in one structural-revision-fenced GMR batch.
+No inventory or room IDs are compiled into the consumer. It preserves
+stable ID, label and floor metadata from the confirmed manifest, validates
+F32 C descriptors, and maps missing/stale/invalid/valid zero explicitly.
+A structural conflict or unsupported schema/capacity clears the visible
+snapshot rather than mixing revisions or displaying a partial inventory.
+The caller owns reusable buffers and must not copy the snapshot by value,
+because its view pointers refer only to its own identity storage.
+
+Capacity: 32 zones, consistent with the default 128-slot registry and four
+fields per zone. The synthetic bench reservation currently permits eight
+ever-allocated four-field zones, including tombstones. Larger production
+inventories require reviewed resource and registry configuration changes.
+
+Bench-only publisher enumerates the same active inventory, writes synthetic
+temperature/humidity/observed setpoint/valve feedback atomically via
+GMR_SIMULATOR, with the same structural fence. No hardcoded instance list
+in the publisher, no actuation, no production linkage. Values are synthetic,
+not real household measurements. Host test uses actual configuration manager,
+GMR and fake durable store, including arbitrary new zone, rename, old identity
+removal, missing/stale/invalid/zero, and denied transport writes in bench.
+
+This increment supplies the portable shared reader and publisher; the next
+GUI/composition-root increment will replace Heating's old synthetic zone
+arrays and refresh the common screen/summary using these APIs. No physical
+deployment or production commissioning.

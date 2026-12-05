@@ -1,0 +1,47 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "13_skew_blocks_derivation",
+  "description": "PV and grid samples 20 s apart (limit 5 s): no derived house load.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": {
+    "contract": "smarthome.energy.snapshot/1",
+    "sent_at": "2026-12-04T12:00:00Z",
+    "measurements": {
+      "pv_power": {
+        "value": 5000,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:40Z",
+        "quality": "good"
+      },
+      "grid_power": {
+        "value": -1000,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:59Z",
+        "quality": "good"
+      }
+    }
+  },
+  "expect": {
+    "pv": {
+      "state": "valid",
+      "value_w": 5000
+    },
+    "grid": {
+      "state": "valid",
+      "value_w": -1000
+    },
+    "house": {
+      "state": "missing",
+      "value_w": null,
+      "source": "none"
+    },
+    "flow": {
+      "grid": "export"
+    }
+  }
+}

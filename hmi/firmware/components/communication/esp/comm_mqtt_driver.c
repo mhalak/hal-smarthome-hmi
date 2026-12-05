@@ -1,0 +1,246 @@
+/* Wi-Fi + MQTT transport driver for the CommunicationAdapter (#50).
+ *
+ * This file is glue: it forwards client events to comm_mqtt_session (subscription plan,
+ * session generations, fragment reassembly, all host tested) and the results to the
+ * adapter. It only receives telemetry: nothing is published and nothing can command
+ * equipment. Wi-Fi credentials are kept in RAM only (WIFI_STORAGE_RAM) and are never
+ * logged. No automatic failover: this driver exists only when the MQTT transport is the
+ * configured one, and the UART is never touched. */
+#include <stdio.h>
+#include <string.h>
+
+#include "esp_event.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_netif.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "mqtt_client.h"
+
+#ifdef CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+#include "esp_crt_bundle.h"
+#endif
+
+#include "communication_adapter_c.h"
+#include "comm_service_internal.h"
+
+static const char *TAG = "comm_mqtt";
+
+static const comm_settings_t *s_settings;
+static comm_mqtt_session_t s_session;           /* guarded by comm_service_lock() */
+static esp_mqtt_client_handle_t s_client;
+static esp_timer_handle_t s_wifi_retry;
+static uint32_t s_wifi_attempt;
+static char s_client_id[COMM_CLIENT_ID_MAX + 1];
+static esp_netif_t *s_netif;
+static bool s_wifi_inited, s_handlers;
+
+void comm_mqtt_driver_stats(comm_mqtt_session_stats_t *out) { *out = s_session.stats; }
+
+/* The network or broker connection is gone: the session ends and the adapter is told. */
+static void session_lost(void)
+{
+    comm_service_lock();
+    comm_mqtt_session_end(&s_session);
+    comm_adapter_on_mqtt_connection(comm_service_now_ms(), false);
+    comm_service_unlock();
+}
+
+static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg;
+    (void)base;
+    esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
+    switch ((esp_mqtt_event_id_t)id) {
+    case MQTT_EVENT_CONNECTED: {
+        comm_service_lock();
+        comm_mqtt_session_begin(&s_session);
+        const int n = comm_mqtt_session_topic_count(&s_session);
+        comm_service_unlock();
+        for (int i = 0; i < n; i++) {
+            /* QoS 0: telemetry is replaced by the next value, and the heartbeat decides freshness. */
+            const int msg_id = esp_mqtt_client_subscribe_single(ev->client, comm_mqtt_session_topic(&s_session, i), 0);
+            comm_service_lock();
+            comm_mqtt_session_subscribe_sent(&s_session, i, msg_id);
+            comm_service_unlock();
+        }
+        break;
+    }
+    case MQTT_EVENT_SUBSCRIBED: {
+        /* Return code 0x80 is a refusal. If this client version does not deliver the return
+         * codes, a refusal goes unnoticed here and shows as a silent topic: stale, never wrong. */
+        const bool granted = !(ev->data_len > 0 && ev->data && (uint8_t)ev->data[0] == 0x80);
+        comm_service_lock();
+        const comm_mqtt_sub_state_t st = comm_mqtt_session_on_suback(&s_session, ev->msg_id, granted);
+        if (st == COMM_MQTT_SUB_READY) comm_adapter_on_mqtt_connection(comm_service_now_ms(), true);
+        comm_service_unlock();
+        if (st == COMM_MQTT_SUB_FAILED) ESP_LOGW(TAG, "a subscription was refused; session not used");
+        break;
+    }
+    case MQTT_EVENT_DATA: {
+        comm_mqtt_reply_t reply;
+        bool have_reply = false;
+        uint32_t reply_generation = 0;
+        comm_service_lock();
+        comm_mqtt_message_t msg;
+        if (comm_mqtt_session_fragment(&s_session, ev->topic, (size_t)ev->topic_len, (const uint8_t *)ev->data,
+                                       (size_t)ev->data_len, (size_t)ev->current_data_offset,
+                                       (size_t)ev->total_data_len, ev->retain, &msg) == COMM_MQTT_FRAG_MESSAGE) {
+            comm_adapter_on_mqtt_message(comm_service_now_ms(), msg.topic, msg.payload, msg.length, msg.retained);
+            have_reply = comm_adapter_take_mqtt_reply(&reply);
+            reply_generation = comm_mqtt_session_generation(&s_session);   /* same lock as the request */
+        }
+        comm_service_unlock();
+        /* Named-operation reply: QoS 0, never retained, sent right away (not stored), so a reply can
+         * never be delivered into a later session. */
+        if (have_reply) {
+            /* Fence: only into the session the request came from. A new session begins in MQTT_EVENT_CONNECTED on
+             * this same client task, after this handler returns, so a reply cannot cross into it; an end of session
+             * seen from the Wi-Fi side in between drops the reply here. */
+            comm_service_lock();
+            const bool still = comm_mqtt_session_reply_valid(&s_session, reply_generation);
+            comm_service_unlock();
+            if (!still) break;
+            if (esp_mqtt_client_publish(ev->client, reply.topic, reply.payload, (int)reply.length, 0, 0) < 0)
+                ESP_LOGW(TAG, "a named-operation reply could not be sent");
+        }
+        break;
+    }
+    case MQTT_EVENT_DISCONNECTED:
+        session_lost();
+        break;
+    case MQTT_EVENT_ERROR:
+        ESP_LOGW(TAG, "client error (type %d)", ev->error_handle ? (int)ev->error_handle->error_type : -1);
+        break;
+    default:
+        break;
+    }
+}
+
+static bool mqtt_create(void)
+{
+    const comm_network_t *net = &s_settings->net;
+    if (net->mqtt_client_id[0]) {
+        snprintf(s_client_id, sizeof s_client_id, "%s", net->mqtt_client_id);
+    } else {
+        uint8_t mac[6] = {0};
+        esp_read_mac(mac, ESP_MAC_WIFI_STA);
+        snprintf(s_client_id, sizeof s_client_id, "hmi-%02x%02x%02x", mac[3], mac[4], mac[5]);
+    }
+    esp_mqtt_client_config_t cfg = {0};
+    cfg.broker.address.uri = net->mqtt_uri;
+    cfg.credentials.client_id = s_client_id;
+    if (net->mqtt_user[0]) {
+        cfg.credentials.username = net->mqtt_user;
+        if (net->mqtt_pass[0]) cfg.credentials.authentication.password = net->mqtt_pass;
+    }
+    cfg.session.keepalive = 30;
+    cfg.session.disable_clean_session = false;      /* every session starts clean and subscribes again */
+    cfg.network.reconnect_timeout_ms = 5000;
+    cfg.buffer.size = 1024;                         /* larger payloads arrive as fragments */
+    if (!strncmp(net->mqtt_uri, "mqtts://", 8)) {
+#ifdef CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
+        cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
+#else
+        ESP_LOGW(TAG, "mqtts needs the certificate bundle; not started");
+        return false;
+#endif
+    }
+    s_client = esp_mqtt_client_init(&cfg);
+    if (!s_client) return false;
+    if (esp_mqtt_client_register_event(s_client, ESP_EVENT_ANY_ID, mqtt_event, NULL) != ESP_OK ||
+        esp_mqtt_client_start(s_client) != ESP_OK) {
+        esp_mqtt_client_destroy(s_client);
+        s_client = NULL;
+        return false;
+    }
+    return true;
+}
+
+static void wifi_retry_cb(void *arg)
+{
+    (void)arg;
+    esp_wifi_connect();
+}
+
+static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    (void)arg;
+    (void)data;
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+        esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        session_lost();                              /* the broker connection cannot outlive the link */
+        esp_timer_stop(s_wifi_retry);
+        esp_timer_start_once(s_wifi_retry, (uint64_t)comm_mqtt_reconnect_delay_ms(s_wifi_attempt++) * 1000ull);
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        s_wifi_attempt = 0;
+        if (!s_client && !mqtt_create()) ESP_LOGW(TAG, "MQTT client not started");
+    }
+}
+
+comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
+{
+    if (s_settings) return COMM_OK;
+    if (comm_network_validate(&settings->net) != COMM_OK) return COMM_ERR_NETWORK;
+    s_settings = settings;
+    comm_service_lock();
+    comm_mqtt_session_init(&s_session, &settings->mapping, settings->named_prefix);
+    comm_service_unlock();
+
+    const esp_timer_create_args_t timer = {.callback = wifi_retry_cb, .name = "comm_wifi"};
+    if (esp_timer_create(&timer, &s_wifi_retry) != ESP_OK) goto fail;
+    if (esp_netif_init() != ESP_OK) goto fail;
+    {
+        const esp_err_t loop = esp_event_loop_create_default();
+        if (loop != ESP_OK && loop != ESP_ERR_INVALID_STATE) goto fail;   /* already created by the application */
+    }
+    s_netif = esp_netif_create_default_wifi_sta();
+    if (!s_netif) goto fail;
+    {
+        wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+        if (esp_wifi_init(&init) != ESP_OK) goto fail;
+        s_wifi_inited = true;
+    }
+    if (esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK) goto fail;       /* credentials are not copied to flash */
+    if (esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL) != ESP_OK) goto fail;
+    s_handlers = true;
+    if (esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL) != ESP_OK) goto fail;
+    {
+        wifi_config_t wc;
+        memset(&wc, 0, sizeof wc);
+        memcpy(wc.sta.ssid, settings->net.wifi_ssid, strlen(settings->net.wifi_ssid));
+        memcpy(wc.sta.password, settings->net.wifi_pass, strlen(settings->net.wifi_pass));
+        wc.sta.threshold.authmode = settings->net.wifi_pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        wc.sta.pmf_cfg.capable = true;
+        wc.sta.pmf_cfg.required = false;
+        if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK ||
+            esp_wifi_start() != ESP_OK) goto fail;
+    }
+    ESP_LOGI(TAG, "Wi-Fi started; waiting for the network");
+    return COMM_OK;
+
+fail:
+    /* Undo only what this function created, so a failed start leaves nothing running. */
+    ESP_LOGW(TAG, "Wi-Fi could not be started");
+    if (s_handlers) {
+        esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event);
+        esp_event_handler_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event);
+        s_handlers = false;
+    }
+    if (s_wifi_inited) {
+        esp_wifi_stop();
+        esp_wifi_deinit();
+        s_wifi_inited = false;
+    }
+    if (s_netif) {
+        esp_netif_destroy_default_wifi(s_netif);
+        s_netif = NULL;
+    }
+    if (s_wifi_retry) {
+        esp_timer_delete(s_wifi_retry);
+        s_wifi_retry = NULL;
+    }
+    s_settings = NULL;
+    return COMM_ERR_DRIVER;
+}

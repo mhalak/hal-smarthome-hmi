@@ -1,0 +1,53 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "18_measured_preferred",
+  "description": "House is measured by its own meter; it differs from PV + grid and is shown as measured.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": {
+    "contract": "smarthome.energy.snapshot/1",
+    "sent_at": "2026-12-04T12:00:00Z",
+    "measurements": {
+      "pv_power": {
+        "value": 5000,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "grid_power": {
+        "value": -1000,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "house_power": {
+        "value": 3500,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      }
+    }
+  },
+  "expect": {
+    "pv": {
+      "state": "valid",
+      "value_w": 5000
+    },
+    "grid": {
+      "state": "valid",
+      "value_w": -1000
+    },
+    "house": {
+      "state": "valid",
+      "value_w": 3500,
+      "source": "measured"
+    },
+    "flow": {
+      "grid": "export"
+    }
+  }
+}

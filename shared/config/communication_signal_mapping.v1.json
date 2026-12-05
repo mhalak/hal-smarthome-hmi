@@ -1,0 +1,74 @@
+{
+  "contract": "smarthome.communication.mapping/1",
+  "version": 1,
+  "status": "proposal-unassigned",
+  "description": "Proposed canonical signals and HMI telemetry-bank layout. Layout offsets are relative to an HMI-owned bank and are a design proposal, not equipment registers. Every transport assignment stays null until verified on site; never fill in a guessed value. The adapter refuses to start a transport whose assignment is null.",
+  "name": "production-unassigned",
+  "mqtt": {
+    "heartbeat_topic": null,
+    "verified_by": null
+  },
+  "modbus_rtu": {
+    "slave_address": null,
+    "bank_base": null,
+    "commit_offset": 10,
+    "verified_by": null,
+    "bank_layout": {
+      "0": "sequence_begin",
+      "1": "heartbeat",
+      "2": "validity_bitmask",
+      "3..9": "signal data (mapping order)",
+      "10": "sequence_commit"
+    }
+  },
+  "signals": [
+    {
+      "id": "pv_power",
+      "group": "energy",
+      "type": "s32",
+      "decimals": 0,
+      "min": 0,
+      "max": 1000000,
+      "mqtt_topic": null,
+      "reg_offset": 3,
+      "word_order": "high_first",
+      "validity_bit": 0,
+      "max_age_ms": 0,
+      "source_ref": "hmi/docs/architecture/energy-source-mapping.md",
+      "verified_by": null,
+      "verified_on": null
+    },
+    {
+      "id": "grid_power",
+      "group": "energy",
+      "type": "s32",
+      "decimals": 0,
+      "min": -1000000,
+      "max": 1000000,
+      "mqtt_topic": null,
+      "reg_offset": 5,
+      "word_order": "high_first",
+      "validity_bit": 1,
+      "max_age_ms": 0,
+      "source_ref": "hmi/docs/architecture/energy-source-mapping.md",
+      "verified_by": null,
+      "verified_on": null
+    },
+    {
+      "id": "house_power",
+      "group": "energy",
+      "type": "s32",
+      "decimals": 0,
+      "min": 0,
+      "max": 1000000,
+      "mqtt_topic": null,
+      "reg_offset": 7,
+      "word_order": "high_first",
+      "validity_bit": 2,
+      "max_age_ms": 0,
+      "source_ref": "hmi/docs/architecture/energy-source-mapping.md",
+      "verified_by": null,
+      "verified_on": null
+    }
+  ]
+}

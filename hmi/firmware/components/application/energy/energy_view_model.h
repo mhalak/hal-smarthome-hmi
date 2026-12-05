@@ -1,0 +1,75 @@
+#pragma once
+#include <stdbool.h>
+#include <stddef.h>
+#include <math.h>
+#include <stdio.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum { ENERGY_HISTORY_HOURS=24 };
+typedef enum {
+    ENERGY_DISPLAY_MISSING=0, ENERGY_DISPLAY_VALID,
+    ENERGY_DISPLAY_STALE, ENERGY_DISPLAY_INVALID
+} energy_display_state_t;
+typedef struct { energy_display_state_t state; double watts; } energy_display_reading_t;
+typedef enum { ENERGY_DIR_UNKNOWN=0, ENERGY_DIR_IMPORT, ENERGY_DIR_EXPORT,
+               ENERGY_DIR_ZERO } energy_grid_direction_t;
+typedef struct {
+    const char *name;
+    energy_display_reading_t power;
+} energy_display_consumer_t;
+typedef struct {
+    energy_display_reading_t pv,house,grid;
+} energy_display_hour_t;
+/* Borrowed arrays are consumed synchronously by the LVGL view. History
+ * slots are hourly buckets in oldest-to-newest order; missing slots remain gaps.
+ * No transport IDs, register offsets, or topic names belong here.
+ */
+typedef struct {
+    energy_display_reading_t pv,house,grid;
+    const energy_display_consumer_t *consumers;
+    size_t consumer_count;
+    const energy_display_hour_t *history;
+    size_t history_count;
+    bool simulated;
+    /* True only when monitored loads are verified non-overlapping subsets
+     * of the measured house total, on the same measurement boundary. */
+    bool consumer_boundaries_verified;
+} energy_display_data_t;
+
+static inline bool energy_display_valid(energy_display_reading_t r)
+{
+    return r.state==ENERGY_DISPLAY_VALID && isfinite(r.watts) &&
+           fabs(r.watts)<=2000000.0;
+}
+static inline void energy_format_power(char *out,size_t len,energy_display_reading_t r)
+{
+    if (!energy_display_valid(r)) (void)snprintf(out,len,"-- kW");
+    else (void)snprintf(out,len,"%.2f kW",r.watts==0.0 ? 0.0 : r.watts/1000.0);
+}
+static inline energy_grid_direction_t energy_grid_direction(energy_display_reading_t r)
+{
+    if (!energy_display_valid(r)) return ENERGY_DIR_UNKNOWN;
+    return r.watts>0 ? ENERGY_DIR_IMPORT : r.watts<0 ? ENERGY_DIR_EXPORT : ENERGY_DIR_ZERO;
+}
+static inline int energy_history_limit(const energy_display_data_t *d)
+{
+    double max=1000;
+    if (d->history) {
+        size_t n=d->history_count<ENERGY_HISTORY_HOURS ? d->history_count : (size_t)ENERGY_HISTORY_HOURS;
+        for(size_t i=0;i<n;i++){
+            const energy_display_hour_t h=d->history[i];
+            const energy_display_reading_t values[]={h.pv,h.house,h.grid};
+            for(size_t j=0;j<3;j++)
+                if(energy_display_valid(values[j]) && fabs(values[j].watts)>max)
+                    max=fabs(values[j].watts);
+        }
+    }
+    return (int)(ceil(max/1000.0)*1000.0);
+}
+
+#ifdef __cplusplus
+}
+#endif

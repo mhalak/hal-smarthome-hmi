@@ -1,0 +1,182 @@
+{
+  "version": 1,
+  "description": "Approved V4 dependency rules enforced by tools/check_architecture.py (#75). Source: hmi/docs/architecture/layered-software-architecture.md and hmi/firmware/components/README.md. Component names are the ESP-IDF component directory names.",
+  "groups": {
+    "graphics": [
+      "lvgl__lvgl",
+      "espressif__esp_lvgl_adapter",
+      "graphics"
+    ],
+    "board": [
+      "esp_lcd",
+      "esp_driver_i2c",
+      "esp_driver_gpio",
+      "espressif__esp_lcd_touch_gt911"
+    ],
+    "transport_drivers": [
+      "esp_driver_uart",
+      "esp_wifi",
+      "esp_netif",
+      "esp_event",
+      "mqtt",
+      "esp-tls"
+    ],
+    "platform_storage": [
+      "nvs_flash"
+    ]
+  },
+  "vendor_headers": [
+    {
+      "pattern": "^lvgl(/.*)?\\.h$",
+      "component": "lvgl__lvgl"
+    },
+    {
+      "pattern": "^esp_lv_adapter(_.*)?\\.h$",
+      "component": "espressif__esp_lvgl_adapter"
+    },
+    {
+      "pattern": "^esp_lcd(_.*)?\\.h$|^esp_lcd/.*",
+      "component": "esp_lcd"
+    },
+    {
+      "pattern": "^esp_lcd_touch(_.*)?\\.h$",
+      "component": "espressif__esp_lcd_touch_gt911"
+    },
+    {
+      "pattern": "^driver/(i2c|i2c_master)\\.h$",
+      "component": "esp_driver_i2c"
+    },
+    {
+      "pattern": "^driver/gpio\\.h$",
+      "component": "esp_driver_gpio"
+    },
+    {
+      "pattern": "^driver/uart\\.h$",
+      "component": "esp_driver_uart"
+    },
+    {
+      "pattern": "^esp_wifi(_.*)?\\.h$",
+      "component": "esp_wifi"
+    },
+    {
+      "pattern": "^esp_netif(_.*)?\\.h$",
+      "component": "esp_netif"
+    },
+    {
+      "pattern": "^esp_event(_.*)?\\.h$",
+      "component": "esp_event"
+    },
+    {
+      "pattern": "^mqtt_client\\.h$",
+      "component": "mqtt"
+    },
+    {
+      "pattern": "^esp_crt_bundle\\.h$|^esp_tls(_.*)?\\.h$",
+      "component": "esp-tls"
+    },
+    {
+      "pattern": "^nvs(_flash)?\\.h$",
+      "component": "nvs_flash"
+    }
+  ],
+  "composition_roots": [
+    "system_manager"
+  ],
+  "forbidden": [
+    {
+      "from": "gmr",
+      "to": [
+        "communication",
+        "application",
+        "configuration",
+        "system_manager",
+        "bsp",
+        "group:graphics",
+        "group:board",
+        "group:transport_drivers",
+        "group:platform_storage"
+      ],
+      "reason": "GMR is the transport-independent data service; its portable core has no communication, GUI, BSP or board dependency",
+      "ref": "V4 dependency rules: Communication calls the GMR API; GMR does not call communication or LVGL; portable core has no board dependency"
+    },
+    {
+      "from": "application",
+      "to": [
+        "communication",
+        "bsp",
+        "system_manager",
+        "group:transport_drivers",
+        "group:board"
+      ],
+      "reason": "applications use GMR and platform service APIs; no transport or board access, no protocol addresses or topics",
+      "ref": "V4 dependency rules: Applications use GMR and platform service APIs"
+    },
+    {
+      "from": "communication",
+      "to": [
+        "application",
+        "configuration",
+        "system_manager",
+        "bsp",
+        "group:graphics",
+        "group:board"
+      ],
+      "reason": "transport code is independent of GUI, application and platform services; GUI and touch do not pass through the communication stack",
+      "ref": "V4 dependency rules: GUI rendering and touch events do not pass through GMR or CommunicationAdapter"
+    },
+    {
+      "from": "configuration",
+      "to": [
+        "communication",
+        "application",
+        "system_manager",
+        "group:graphics",
+        "group:transport_drivers"
+      ],
+      "reason": "platform services reach storage independently of the communication stack",
+      "ref": "V4 dependency rules: platform services do not route local configuration persistence through the communication stack"
+    },
+    {
+      "from": "bsp",
+      "to": [
+        "gmr",
+        "communication",
+        "application",
+        "configuration",
+        "system_manager"
+      ],
+      "reason": "BSP sits below every service and knows nothing about data, transport or application",
+      "ref": "V4 layers: Hardware Abstraction / BSP"
+    },
+    {
+      "from": "main",
+      "to": [
+        "gmr",
+        "communication",
+        "application",
+        "configuration",
+        "bsp",
+        "group:graphics"
+      ],
+      "reason": "the entry point only delegates to the System Manager",
+      "ref": "components/README.md: Entry point delegates to System Manager"
+    },
+    {
+      "from": "diagnostics",
+      "to": [
+        "application",
+        "communication",
+        "configuration",
+        "system_manager",
+        "gmr",
+        "bsp",
+        "group:graphics",
+        "group:board",
+        "group:transport_drivers",
+        "group:platform_storage"
+      ],
+      "reason": "Diagnostics copies neutral status and active errors; providers report through its narrow service API.",
+      "ref": "V4 platform services / #73"
+    }
+  ]
+}

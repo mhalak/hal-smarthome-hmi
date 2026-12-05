@@ -1,0 +1,191 @@
+#include "communication_rtu.h"
+
+#include <string.h>
+
+namespace smarthome {
+namespace detail {
+namespace {
+enum { kFcReadHolding = 3, kFcReadInput = 4, kFcWriteSingle = 6, kFcWriteMultiple = 16 };
+enum { kIllegalFunction = 1, kIllegalAddress = 2, kIllegalValue = 3, kServerFailure = 4 };
+enum { kMaxWriteRegs = COMM_MAX_BANK_REGS };
+
+uint16_t be16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
+
+size_t seal(uint8_t *buf, size_t n) { return modbus_seal(buf, n); }
+
+size_t exception(uint8_t *buf, uint8_t slave, uint8_t fc, uint8_t code, comm_diagnostics_t &diag)
+{
+    return modbus_exception(buf, slave, fc, code, diag);
+}
+}  // namespace
+
+uint16_t modbus_crc16(const uint8_t *data, size_t length)
+{
+    uint16_t crc = 0xFFFF;
+    for (size_t i = 0; i < length; i++) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; b++) crc = (crc & 1) ? (uint16_t)((crc >> 1) ^ 0xA001) : (uint16_t)(crc >> 1);
+    }
+    return crc;
+}
+
+void RtuBackend::init(const comm_mapping_t *mapping, int32_t dir_base, uint32_t capacity)
+{
+    map_ = mapping;
+    directory_.init(dir_base, capacity);
+    memset(shadow_, 0, sizeof shadow_);
+    written_ = 0;
+    last_heartbeat_ = last_commit_ = 0;
+    loss_epoch_ = 0;
+    heartbeat_known_ = committed_before_ = pending_commit_ = false;
+    /* Registers every transaction must write (the heartbeat register is separate). */
+    required_ = (1ull << 0) | (1ull << 2) | (1ull << mapping->rtu_commit_offset);
+    for (int i = 0; i < mapping->signal_count; i++) {
+        const comm_signal_def_t &s = mapping->signals[i];
+        required_ |= 1ull << s.reg_offset;
+        if (s.type == COMM_SIGNAL_S32 || s.type == COMM_SIGNAL_U32) required_ |= 1ull << (s.reg_offset + 1);
+    }
+}
+
+void RtuBackend::try_commit(Core &core, comm_diagnostics_t &diag, uint64_t now_ms)
+{
+    const uint16_t begin = shadow_[0], commit = shadow_[map_->rtu_commit_offset];
+    if (begin == 0 || begin != commit || (written_ & required_) != required_) {
+        diag.rtu_incoherent_commits++;
+        diag.updates_rejected++;
+        return;
+    }
+    if (committed_before_) {
+        const int16_t ahead = (int16_t)(uint16_t)(commit - last_commit_);
+        if (ahead == 0) { diag.rtu_duplicate_commits++; return; }
+        if (ahead < 0) { diag.rtu_old_sequences++; diag.updates_rejected++; return; }
+    }
+    for (int i = 0; i < core.count(); i++) {
+        const comm_signal_def_t &d = core.def(i);
+        if (!(shadow_[2] & (1u << d.validity_bit))) { core.report(i, COMM_STATE_MISSING, 0.0, now_ms); continue; }
+        int64_t raw;
+        const uint16_t w0 = shadow_[d.reg_offset];
+        if (d.type == COMM_SIGNAL_S32 || d.type == COMM_SIGNAL_U32) {
+            const uint16_t w1 = shadow_[d.reg_offset + 1];
+            const uint32_t u = d.word_order == COMM_WORD_HIGH_FIRST ? ((uint32_t)w0 << 16) | w1
+                                                                     : ((uint32_t)w1 << 16) | w0;
+            raw = d.type == COMM_SIGNAL_S32 ? (int64_t)(int32_t)u : (int64_t)u;
+        } else {
+            raw = d.type == COMM_SIGNAL_S16 ? (int64_t)(int16_t)w0 : (int64_t)w0;
+        }
+        double v;
+        const comm_signal_state_t st = decode_raw(d, raw, &v);
+        core.report(i, st, v, now_ms);
+    }
+    /* The sequence advances only after the registry accepted the batch (see on_frame). */
+    pending_commit_ = true;
+    pending_sequence_ = commit;
+}
+
+uint8_t RtuBackend::write_registers(Core &core, comm_diagnostics_t &diag, uint64_t now_ms,
+                                    uint16_t address, const uint16_t *values, int count)
+{
+    const int base = map_->rtu_bank_base, last = map_->rtu_commit_offset;
+    const int first = (int)address - base;
+    if (first <= 0 && 0 < first + count) written_ = 0;   /* a write of register 0 opens a new transaction */
+    for (int i = 0; i < count; i++) {
+        shadow_[first + i] = values[i];
+        written_ |= 1ull << (first + i);
+    }
+    if (first <= 1 && 1 < first + count) {
+        const uint16_t hb = shadow_[1];
+        if (!heartbeat_known_ || hb != last_heartbeat_) {
+            heartbeat_known_ = true;
+            last_heartbeat_ = hb;
+            core.heartbeat(now_ms);
+            diag.heartbeats++;
+        } else {
+            diag.heartbeat_repeats++;
+        }
+    }
+    if (first <= last && last < first + count) try_commit(core, diag, now_ms);
+    return 0;
+}
+
+size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint8_t *f,
+                            size_t n, uint8_t *resp, size_t cap)
+{
+    if (!f || n < 4) { diag.rtu_bad_frames++; return 0; }
+    const uint16_t crc = (uint16_t)(f[n - 2] | (f[n - 1] << 8));
+    if (modbus_crc16(f, n - 2) != crc) { diag.rtu_crc_errors++; return 0; }
+    const uint8_t slave = f[0], fc = f[1];
+    if (slave == 0) return 0;                       /* broadcast is never answered or applied */
+    if (slave != map_->rtu_slave_address) { diag.rtu_other_slave++; return 0; }
+    if (!resp || cap < 8) { diag.rtu_bad_frames++; return 0; } /* cannot answer, so do not apply */
+    if (loss_epoch_ != core.loss_epoch()) {          /* new session after a loss: forget sequence history */
+        loss_epoch_ = core.loss_epoch();
+        committed_before_ = false;
+        written_ = 0;
+    }
+
+    const int window_first = map_->rtu_bank_base, window_last = map_->rtu_bank_base + map_->rtu_commit_offset;
+    uint16_t values[kMaxWriteRegs];
+    uint16_t address, count;
+    if (fc == kFcReadHolding || fc == kFcReadInput) {
+        if (n != 8) { diag.rtu_bad_frames++; return 0; }
+        address = be16(f + 2); count = be16(f + 4);
+        if (count >= 1 && (int)address <= window_last && (int)address + count - 1 >= window_first) {
+            diag.rtu_access_denied++;                       /* the bank holds no readable values */
+            return exception(resp, slave, fc, kIllegalAddress, diag);
+        }
+        diag.rtu_frames_ok++;
+        if (directory_.touches(address, count))             /* read-only registry directory (#71) */
+            return directory_.read(core, diag, now_ms, slave, fc, address, count, resp, cap);
+        return mapped_.read(core, diag, now_ms, slave, fc, address, count, resp, cap);
+    }
+    if (fc == kFcWriteSingle) {
+        if (n != 8) { diag.rtu_bad_frames++; return 0; }
+        address = be16(f + 2); values[0] = be16(f + 4); count = 1;
+    } else if (fc == kFcWriteMultiple) {
+        if (n < 9) { diag.rtu_bad_frames++; return 0; }
+        address = be16(f + 2); count = be16(f + 4);
+        if (count < 1 || count > kMaxWriteRegs || f[6] != 2 * count || n != (size_t)9 + f[6])
+            return exception(resp, slave, fc, kIllegalValue, diag);
+        for (int i = 0; i < count; i++) values[i] = be16(f + 7 + 2 * i);
+    } else {
+        return exception(resp, slave, fc, kIllegalFunction, diag);
+    }
+    if (directory_.touches(address, count)) {                /* the directory window is never writable */
+        diag.rtu_access_denied++;
+        return exception(resp, slave, fc, kIllegalAddress, diag);
+    }
+    const bool inside = (int)address >= window_first && (int)address + count - 1 <= window_last;
+    const bool touches = (int)address <= window_last && (int)address + count - 1 >= window_first;
+    if (!inside && touches) {                               /* straddling the bank is never a mapped write */
+        diag.rtu_access_denied++;
+        return exception(resp, slave, fc, kIllegalAddress, diag);
+    }
+    if (!inside) {
+        diag.rtu_frames_ok++;
+        const size_t refused = mapped_.write(core, diag, now_ms, slave, fc, address, values, count, resp, cap);
+        if (refused) return refused;
+        memcpy(resp, f, 6);                                 /* both write functions echo address + value/quantity */
+        return seal(resp, 6);
+    }
+    diag.rtu_frames_ok++;
+    pending_commit_ = false;
+    write_registers(core, diag, now_ms, address, values, count);
+    /* Registry acceptance is part of the transaction: a refused batch is answered with a Modbus
+     * server failure, the sequence does not advance, and the same commit can be sent again. */
+    if (!core.flush(now_ms)) {
+        pending_commit_ = false;
+        diag.updates_rejected++;
+        return exception(resp, slave, fc, kServerFailure, diag);
+    }
+    if (pending_commit_) {
+        pending_commit_ = false;
+        committed_before_ = true;
+        last_commit_ = pending_sequence_;
+        diag.updates_accepted++;
+    }
+    memcpy(resp, f, 6);                             /* both write functions echo address + value/quantity */
+    return seal(resp, 6);
+}
+
+}  // namespace detail
+}  // namespace smarthome

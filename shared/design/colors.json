@@ -1,0 +1,10 @@
+{
+  "background": "#10171F",
+  "header": "#202B37",
+  "surface": "#151E28",
+  "border": "#344251",
+  "solar": "#EDC35B",
+  "house": "#49BDE9",
+  "grid": "#65D2A7",
+  "battery": "#A6A0FA"
+}

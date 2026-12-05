@@ -1,0 +1,52 @@
+{
+  "contract": "smarthome.energy.snapshot/1",
+  "name": "21_invalid_missing_sent_at",
+  "description": "Envelope lacks sent_at: the whole snapshot is rejected, every reading invalid.",
+  "now": "2026-12-04T12:00:00Z",
+  "config": {
+    "stale_after_s": 30,
+    "max_skew_s": 5,
+    "battery": "absent"
+  },
+  "snapshot": {
+    "contract": "smarthome.energy.snapshot/1",
+    "measurements": {
+      "pv_power": {
+        "value": 1200,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "grid_power": {
+        "value": 300,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      },
+      "house_power": {
+        "value": 1500,
+        "unit": "W",
+        "sampled_at": "2026-12-04T11:59:58Z",
+        "quality": "good"
+      }
+    }
+  },
+  "expect": {
+    "pv": {
+      "state": "invalid",
+      "value_w": null
+    },
+    "grid": {
+      "state": "invalid",
+      "value_w": null
+    },
+    "house": {
+      "state": "invalid",
+      "value_w": null,
+      "source": "none"
+    },
+    "flow": {
+      "grid": "unknown"
+    }
+  }
+}

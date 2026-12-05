@@ -1,0 +1,64 @@
+[
+  {
+    "upperExclusive": 8,
+    "label": "<8°",
+    "fill": "#213852",
+    "text": "#93C5FD",
+    "mask": "#2563EB"
+  },
+  {
+    "upperExclusive": 15,
+    "label": "8–15°",
+    "fill": "#234453",
+    "textToken": "house",
+    "maskToken": "house"
+  },
+  {
+    "upperExclusive": 20,
+    "label": "15–20°",
+    "fill": "#204943",
+    "text": "#5EEAD4",
+    "mask": "#14B8A6"
+  },
+  {
+    "upperExclusive": 22,
+    "label": "20–22°",
+    "fill": "#294C3E",
+    "textToken": "grid",
+    "mask": "#36A878"
+  },
+  {
+    "upperExclusive": 24,
+    "label": "22–24°",
+    "fill": "#2D502A",
+    "text": "#A3E879",
+    "mask": "#65D346"
+  },
+  {
+    "upperExclusive": 28,
+    "label": "24–28°",
+    "fill": "#563B2A",
+    "text": "#FB923C",
+    "mask": "#FB923C"
+  },
+  {
+    "upperExclusive": 32,
+    "label": "28–32°",
+    "fill": "#512C30",
+    "text": "#FCA5A5",
+    "mask": "#EF4444"
+  },
+  {
+    "upperExclusive": null,
+    "label": "≥32°",
+    "fill": "#421B29",
+    "text": "#FDA4AF",
+    "mask": "#9F1239"
+  },
+  {
+    "label": "Nema pod.",
+    "fillToken": "header",
+    "text": "#A4B3C1",
+    "mask": "#A4B3C1"
+  }
+]

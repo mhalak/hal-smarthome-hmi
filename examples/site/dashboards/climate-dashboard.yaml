@@ -1,0 +1,31 @@
+title: Climate Lab
+views:
+- title: Climate
+  path: climate
+  icon: mdi:thermometer
+  cards:
+  - type: custom:smarthome-climate-card
+    demo: false
+    zones:
+      ground.living: {source: live, entity: climate.example_living_thermostat}
+      ground.kitchen: {source: live, entity: climate.example_kitchen_thermostat}
+      ground.hall: {source: live, entity: climate.example_hall_thermostat}
+      first.bedroom_1: {source: live, entity: climate.example_bedroom_1_thermostat}
+      first.bedroom_2: {source: live, entity: climate.example_bedroom_2_thermostat}
+      first.bathroom: {source: live, entity: climate.example_bathroom_thermostat}
+    history:
+      valves:
+        climate.example_living_thermostat: {entity: binary_sensor.example_living_thermostat_valve_state}
+        climate.example_kitchen_thermostat: {entity: binary_sensor.example_kitchen_thermostat_valve_state}
+        climate.example_hall_thermostat: {entity: binary_sensor.example_hall_thermostat_valve_state}
+        climate.example_bedroom_1_thermostat: {entity: binary_sensor.example_bedroom_1_thermostat_valve_state}
+        climate.example_bedroom_2_thermostat: {entity: binary_sensor.example_bedroom_2_thermostat_valve_state}
+        climate.example_bathroom_thermostat: {entity: binary_sensor.example_bathroom_thermostat_valve_state}
+    humidity_entities:
+      ground.living: sensor.example_living_thermostat_humidity
+      ground.kitchen: sensor.example_kitchen_thermostat_humidity
+      ground.hall: sensor.example_hall_thermostat_humidity
+      first.bedroom_1: sensor.example_bedroom_1_thermostat_humidity
+      first.bedroom_2: sensor.example_bedroom_2_thermostat_humidity
+      first.bathroom: sensor.example_bathroom_thermostat_humidity
+  type: panel

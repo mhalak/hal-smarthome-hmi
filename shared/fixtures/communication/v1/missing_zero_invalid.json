@@ -1,0 +1,145 @@
+{
+  "name": "missing_zero_invalid",
+  "description": "A valid zero, a missing signal and out-of-range values are distinct states; a later good value recovers each.",
+  "config": {
+    "heartbeat_timeout_ms": 10000
+  },
+  "timeline": [
+    {
+      "t_ms": 1000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "1"
+        },
+        {
+          "topic": "test/telemetry/pv_power",
+          "payload": "0"
+        },
+        {
+          "topic": "test/telemetry/grid_power",
+          "payload": "null"
+        },
+        {
+          "topic": "test/telemetry/house_power",
+          "payload": "2000000"
+        },
+        {
+          "topic": "test/telemetry/tank_level_pct",
+          "payload": "100.5"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 16,
+          "address": 100,
+          "registers": [
+            1,
+            1,
+            13,
+            0,
+            0,
+            0,
+            0,
+            33920,
+            30,
+            1005,
+            1
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 1000,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "valid",
+            "value": 0
+          },
+          "grid_power": {
+            "state": "missing",
+            "value": null
+          },
+          "house_power": {
+            "state": "invalid",
+            "value": null
+          },
+          "tank_level_pct": {
+            "state": "invalid",
+            "value": null
+          }
+        }
+      }
+    },
+    {
+      "t_ms": 2000,
+      "mqtt": [
+        {
+          "topic": "test/telemetry/heartbeat",
+          "payload": "2"
+        },
+        {
+          "topic": "test/telemetry/pv_power",
+          "payload": "-5"
+        },
+        {
+          "topic": "test/telemetry/grid_power",
+          "payload": "-20"
+        },
+        {
+          "topic": "test/telemetry/house_power",
+          "payload": "900"
+        },
+        {
+          "topic": "test/telemetry/tank_level_pct",
+          "payload": "100"
+        }
+      ],
+      "rtu": [
+        {
+          "fc": 16,
+          "address": 100,
+          "registers": [
+            2,
+            2,
+            15,
+            65535,
+            65531,
+            65535,
+            65516,
+            900,
+            0,
+            1000,
+            2
+          ]
+        }
+      ]
+    },
+    {
+      "t_ms": 2000,
+      "expect": {
+        "source": "alive",
+        "signals": {
+          "pv_power": {
+            "state": "invalid",
+            "value": null
+          },
+          "grid_power": {
+            "state": "valid",
+            "value": -20
+          },
+          "house_power": {
+            "state": "valid",
+            "value": 900
+          },
+          "tank_level_pct": {
+            "state": "valid",
+            "value": 100
+          }
+        }
+      }
+    }
+  ]
+}
