@@ -7,10 +7,10 @@ See the [approved architecture](../../docs/architecture/layered-software-archite
 | Application | `application/` (one ESP-IDF component with dashboard, domain, navigation and GUI subdirectories) |
 | Data services | `gmr/` (existing component; directory and collection placeholders are not built) |
 | Communication | `communication/` (existing component; adapter, RTU, MQTT and ESP ports retain their paths) |
-| Platform services | `platform_services/configuration/` and `platform_services/system_manager/` (explicit ESP-IDF components); diagnostics and history placeholders |
+| Platform services | `platform_services/configuration/`, `platform_services/system_manager/`, `platform_services/logger/` and `platform_services/diagnostics/` (explicit ESP-IDF components); history placeholder |
 | Graphics | LVGL / ESP LV Adapter (managed dependencies); `graphics/` reserves the future port |
 | BSP | `bsp/` (existing combined Waveshare display/touch driver; reserved RS485, network, storage and time ports) |
-| Entry point | `../main/main.c` (delegates to System Manager); existing Kconfig and dependency manifest remain in main |
+| Entry point | `../main/main.c` (initializes Logger and Diagnostics, then delegates to System Manager); existing Kconfig and dependency manifest remain in main |
 
 ## Transitional exceptions
 

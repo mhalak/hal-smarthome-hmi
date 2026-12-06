@@ -158,8 +158,8 @@
         "bsp",
         "group:graphics"
       ],
-      "reason": "the entry point only delegates to the System Manager",
-      "ref": "components/README.md: Entry point delegates to System Manager"
+      "reason": "The entry point initializes early Logger and Diagnostics, then delegates to System Manager.",
+      "ref": "Early diagnostics architecture (#56)"
     },
     {
       "from": "diagnostics",
@@ -177,6 +177,24 @@
       ],
       "reason": "Diagnostics copies neutral status and active errors; providers report through its narrow service API.",
       "ref": "V4 platform services / #73"
+    },
+    {
+      "from": "logger",
+      "to": [
+        "diagnostics",
+        "application",
+        "communication",
+        "configuration",
+        "system_manager",
+        "gmr",
+        "bsp",
+        "group:graphics",
+        "group:board",
+        "group:transport_drivers",
+        "group:platform_storage"
+      ],
+      "reason": "Early Logger depends only on the runtime console and monotonic clock, never on services that may need to report startup failures.",
+      "ref": "Early diagnostics architecture (#56)"
     }
   ]
 }

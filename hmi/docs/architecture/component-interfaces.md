@@ -25,6 +25,7 @@ Paths are relative to hmi/firmware/components. Target operations below are conce
 | I-MQTT | communication_mqtt_session.h: topic plan, begin/end, subscription ACK, fragments, reconnect delay; adapter message/connection input | named read/state/set/ack (#70) and the directory page/field protocol (#89) are implemented; remaining: authenticated session and publish semantics #54 | PARTIAL |
 | I-SYSTEM | system_manager.h: system_manager_start | init/stop/state/component_status/version/uptime | PARTIAL |
 | I-CONFIG | hmi_settings_store.h: hmi_settings_load/save | typed staged updates, validate/commit/discard/revision, shared storage | PARTIAL |
+| I-LOGGER | logger.h: init/write/early_init/global; bounded text and timestamp | Target console routing validation; no diagnostic history in Logger | IMPLEMENTED |
 | I-DIAG | bounded central errors and atomic copied status; System Manager publisher | Read-only System health GUI consumes snapshots; physical validation pending | PARTIAL |
 | I-HISTORY | placeholder | register/append/query/statistics/status, retention | PROPOSED |
 | I-LVGL | external LVGL widget/event/render API | use vendor API, no duplicate wrapper | IMPLEMENTED external API |
