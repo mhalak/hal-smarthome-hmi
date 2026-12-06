@@ -143,7 +143,7 @@ static void production_default_is_silent(const comm_mapping_t *m) {
     comm_config_t c = {COMM_TRANSPORT_MQTT, m, 10000, reg};
     CHECK(no_prefix.start(c, 0) == COMM_ERR_SETTING && !no_prefix.running());
 
-    CommunicationAdapter rtu;                                    // RTU has no management ingress yet (PR B)
+    CommunicationAdapter rtu;                                    // RTU without a mailbox base has no management ingress (the mailbox is rtu_mailbox_cases.cpp)
     CHECK(rtu.set_manifest_authority(&h) == COMM_OK);
     comm_config_t rc = {COMM_TRANSPORT_MODBUS_RTU, m, 10000, fx_registry(m)};
     CHECK(rtu.start(rc, 0) == COMM_ERR_SETTING && !rtu.running());

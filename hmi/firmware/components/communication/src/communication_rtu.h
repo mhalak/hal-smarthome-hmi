@@ -27,6 +27,7 @@
  */
 #include "communication_core.h"
 #include "communication_rtu_directory.h"
+#include "communication_rtu_mailbox.h"
 #include "communication_rtu_mapped.h"
 
 namespace smarthome {
@@ -34,9 +35,12 @@ namespace detail {
 
 class RtuBackend {
 public:
-    /* dir_base < 0: no directory window; capacity is the registry's slot count. */
-    void init(const comm_mapping_t *mapping, int32_t dir_base, uint32_t capacity);
-    void check_directory(Core &core, comm_diagnostics_t &diag) { directory_.check_layout(core, diag); }
+    /* dir_base < 0: no directory window; capacity is the registry's slot count. mailbox_base < 0 or a null host: no
+     * manifest mailbox (#22). */
+    void init(const comm_mapping_t *mapping, int32_t dir_base, uint32_t capacity, int32_t mailbox_base = -1,
+              const MailboxHost *mailbox_host = nullptr);
+    void check_directory(Core &core, comm_diagnostics_t &diag) { directory_.check_layout(core, diag); mailbox_.check_layout(core, diag); }
+    MailboxOps &mailbox() { return mailbox_; }
     size_t on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint8_t *frame,
                     size_t length, uint8_t *response, size_t capacity);
 
@@ -54,6 +58,7 @@ private:
     bool heartbeat_known_ = false, committed_before_ = false;
     MappedOps mapped_;
     DirectoryOps directory_;
+    MailboxOps mailbox_;
 };
 
 uint16_t modbus_crc16(const uint8_t *data, size_t length);

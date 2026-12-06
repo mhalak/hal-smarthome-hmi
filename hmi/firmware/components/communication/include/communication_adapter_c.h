@@ -30,6 +30,11 @@ comm_error_t comm_adapter_set_rtu_directory_base(int32_t base);
  * start() enforces exactly this arithmetic, so a configuration this query accepts has no span conflict. */
 comm_error_t comm_rtu_reserved_spans(const comm_mapping_t *mapping, int32_t directory_base, uint32_t registry_capacity,
                                      comm_span_t *out, size_t out_capacity, size_t *count);
+/* Same as comm_rtu_reserved_spans plus the manifest mailbox (#22): 83 words at `mailbox_base` (-1 = none, 0..0xFFFF), kind
+ * COMM_SPAN_RTU_MANIFEST_MAILBOX, at most three spans, sorted by address. Error codes as above. The v1 query is unchanged
+ * and never reports a mailbox. */
+comm_error_t comm_rtu_reserved_spans_v2(const comm_mapping_t *mapping, int32_t directory_base, uint32_t registry_capacity,
+                                        int32_t mailbox_base, comm_span_t *out, size_t out_capacity, size_t *count);
 /* After comm_adapter_on_mqtt_message(): the reply that message produced, if any. */
 bool comm_adapter_take_mqtt_reply(comm_mqtt_reply_t *out);
 size_t comm_adapter_on_rtu_frame(uint64_t now_ms, const uint8_t *frame, size_t length,

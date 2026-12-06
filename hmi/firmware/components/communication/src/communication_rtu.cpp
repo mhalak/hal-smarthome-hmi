@@ -29,10 +29,12 @@ uint16_t modbus_crc16(const uint8_t *data, size_t length)
     return crc;
 }
 
-void RtuBackend::init(const comm_mapping_t *mapping, int32_t dir_base, uint32_t capacity)
+void RtuBackend::init(const comm_mapping_t *mapping, int32_t dir_base, uint32_t capacity, int32_t mailbox_base,
+                      const MailboxHost *mailbox_host)
 {
     map_ = mapping;
     directory_.init(dir_base, capacity);
+    mailbox_.init(mailbox_base, mailbox_host);
     memset(shadow_, 0, sizeof shadow_);
     written_ = 0;
     last_heartbeat_ = last_commit_ = 0;
@@ -136,6 +138,8 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
         diag.rtu_frames_ok++;
         if (directory_.touches(address, count))             /* read-only registry directory (#71) */
             return directory_.read(core, diag, now_ms, slave, fc, address, count, resp, cap);
+        if (mailbox_.touches(address, count))               /* manifest mailbox reply window (#22): default deny */
+            return mailbox_.read(core, diag, slave, fc, address, count, resp, cap);
         return mapped_.read(core, diag, now_ms, slave, fc, address, count, resp, cap);
     }
     if (fc == kFcWriteSingle) {
@@ -153,6 +157,12 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
     if (directory_.touches(address, count)) {                /* the directory window is never writable */
         diag.rtu_access_denied++;
         return exception(resp, slave, fc, kIllegalAddress, diag);
+    }
+    if (mailbox_.touches(address, count)) {                  /* the manifest mailbox takes exactly one request write (#22) */
+        const size_t refused = mailbox_.write(core, diag, now_ms, slave, fc, address, values, count, resp, cap);
+        if (refused) return refused;
+        memcpy(resp, f, 6);
+        return seal(resp, 6);
     }
     const bool inside = (int)address >= window_first && (int)address + count - 1 <= window_last;
     const bool touches = (int)address <= window_last && (int)address + count - 1 >= window_first;

@@ -578,6 +578,10 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "comm_rtu_reserved_spans_v2",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "comm_rtu_framer_init",
           "state": "IMPLEMENTED"
         },
@@ -605,7 +609,7 @@
       "tests": [
         "hmi/tests/unit/test_communication_adapter.py"
       ],
-      "note": "Mapped FC03/04/06/16 and the read-only directory window (#87) are exercised by the communication C++ cases"
+      "note": "Mapped FC03/04/06/16, the read-only directory window (#87) and the manifest mailbox (#22) are exercised by the communication C++ cases"
     },
     {
       "id": "I-MQTT",
