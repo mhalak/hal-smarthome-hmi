@@ -253,7 +253,10 @@ test('with an alignment the image may be replaced or cleared; without one the le
  // image-less legacy regions: clearing is a no-op, the first image is accepted
  const bare=e.create({geometry_version:1,surfaces:{'ha:f1':{regions:{t:{fill_rule:'evenodd',rings:[[[0,0],[0.5,0],[0.5,0.5]]]}}}}},zones);
  assert.equal(e.reduce(bare,{type:'clear_image',surface:'ha:f1'}).error,null);
- assert.equal(e.reduce(bare,IMG(800,600)).error,null);
+ const attach=e.reduce(bare,IMG(800,600));
+ assert.equal(attach.error,'reference_required','an image cannot invent the reference of legacy regions');assert.deepEqual(e.toStored(attach),e.toStored(bare));
+ const reimported=run(bare,{type:'import_regions',surface:'ha:f1',svg:SQ},IMG(800,600));
+ assert.equal(storedOf(reimported).image.width,800,'re-importing establishes the reference, then any image is cropped to it');
  assert.equal(e.reduce(fresh(),{type:'clear_image',surface:'ha:f1'}).error,null);
  assert.equal(e.reduce(withImg(),{type:'clear_image',surface:'ha:f1'}).error,null,'no regions: clearing is fine');
  assert.equal(e.reduce(withImg(),IMG(500,500)).error,null,'no regions: any image is fine');

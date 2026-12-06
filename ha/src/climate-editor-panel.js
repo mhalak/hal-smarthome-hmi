@@ -26,6 +26,7 @@ const MESSAGES={
  invalid_import:'The imported regions are not valid.',
  aspect_mismatch:'The aspect ratio does not match the surface image.',
  image_in_use:'Remove the regions before clearing the image: they are shaped to its aspect ratio.',
+ reference_required:'These regions have no known reference canvas: import the mask file again before setting an image.',
  no_reference:'Import a mask file first: its viewBox fixes the reference canvas the image is aligned to.',
  invalid_alignment:'The alignment is not valid: zoom is 1 to 8, pan is 0 to 1.',
  not_bound:'The region is not bound to a target.',

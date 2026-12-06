@@ -89,7 +89,8 @@ The SVG viewBox is the fixed reference canvas; the surface image may have any ra
   `invalid_alignment` for bad values, `no_reference` when the surface has no alignment yet (import a mask file first).
 - With an alignment `set_image` accepts any valid image and `clear_image` is allowed; the reference canvas is retained.
 - Legacy surfaces with regions but no alignment keep the old protection: `set_image` must match the current image ratio
-  (`aspect_mismatch`) and `clear_image` is `image_in_use`. Image-less legacy regions accept their first image.
+  (`aspect_mismatch`) and `clear_image` is `image_in_use`. Image-less legacy regions have no known reference: `set_image` is `reference_required` (nothing changes) until the mask file is
+  imported again, which establishes the alignment; an image never invents the reference.
 - All edits are single undoable steps and nothing changes on a rejection.
 
 ## Editor panel model (`ha/src/climate-editor-panel.js`, #32/#33)

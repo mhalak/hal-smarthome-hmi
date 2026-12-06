@@ -69,6 +69,8 @@ const ACTIONS={
   // With an alignment the reference canvas is fixed and any image ratio is cropped to cover it. Without one (legacy data)
   // the regions were validated against the current image's aspect ratio: a replacement must keep it (same 1% tolerance).
   const cur=normalized(s,a.surface);
+  // Legacy regions without image or alignment have no known reference: re-import the SVG instead of inventing one.
+  if(!cur.alignment&&!cur.image&&hasRegions(cur))return fail(s,'reference_required');
   if(!cur.alignment&&cur.image&&hasRegions(cur)&&!P.aspectMatches({view:{width:cur.image.width,height:cur.image.height}},r.surface.image))return fail(s,'aspect_mismatch');
   const raw=clone(s.raw);rawSurface(raw,a.surface).image=r.surface.image;return commit(s,raw);
  },
