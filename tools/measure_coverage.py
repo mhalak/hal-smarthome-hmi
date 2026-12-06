@@ -10,6 +10,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 METRICS = ("line", "branch", "function")
+MIN_LINE_PERCENT = 90
 
 
 def run(args, env=None):
@@ -43,6 +44,16 @@ def native_counts(files):
                 sum(f[f"{m}_total"] for f in files)) for m in METRICS}
 
 
+def check_line_threshold(scopes):
+    """Fail each scope independently, without rounding or missing denominators."""
+    failures = []
+    for name, (covered, total) in scopes.items():
+        if not 0 <= covered <= total or not total or 100 * covered < MIN_LINE_PERCENT * total:
+            failures.append(f"{name}: {percentage(covered, total)} ({covered}/{total}) "
+                            f"does not meet {MIN_LINE_PERCENT}% line coverage")
+    return failures
+
+
 def summary(output):
     native = json.loads((output / "native-summary.json").read_text())
     python = json.loads((output / "python.json").read_text())["totals"]
@@ -71,6 +82,14 @@ def summary(output):
             "branch": (record.get("BRH", 0), record.get("BRF", 0)),
             "function": (record.get("FNH", 0), record.get("FNF", 0)),
         }))
+    scopes = {
+        "HMI C/C++": native_counts(files)["line"],
+        "Python": (python["covered_lines"], python["num_statements"]),
+        **{name: (record["LH"], record["LF"]) for name, record in js.items()},
+    }
+    failures = check_line_threshold(scopes)
+    rows += ["", f"### Merge gate: {MIN_LINE_PERCENT}% line/statement coverage per scope",
+             "", "FAIL" if failures else "PASS", *[f"- {failure}" for failure in failures]]
     rows += ["", "### Native coverage by component", "",
              "| Component | Lines | Branches | Functions |",
              "| --- | ---: | ---: | ---: |"]
@@ -96,6 +115,7 @@ def summary(output):
     (output / "native-unmeasured.txt").write_text("\n".join(missing) + "\n")
     (output / "summary.md").write_text("\n".join(rows) + "\n")
     print("\n".join(rows), flush=True)
+    return failures
 
 
 def main():
@@ -116,6 +136,12 @@ def main():
     coverage = [sys.executable, "-m", "coverage"]
     for suite in ("hmi/tests/unit", "ha/tests"):
         run(coverage + ["run", "-m", "unittest", "discover", "-s", suite, "-v"], env)
+    # The same executable validators used in HMI CI are part of the Python
+    # scope; count their actual execution and fail if validation fails.
+    for validator in ("validate_hmi.py", "check_architecture.py",
+                      "check_interface_catalog.py", "energy_contract.py"):
+        run(coverage + ["run", "tools/" + validator], env)
+    run(coverage + ["run", "tools/build_ha.py", "--site", "examples/site"], env)
     run(coverage + ["combine"], env)
     run(coverage + ["report"], env)
     run(coverage + ["json", "-o", str(output / "python.json")], env)
@@ -124,14 +150,15 @@ def main():
          "--filter", "hmi/firmware/", "--json-summary", str(output / "native-summary.json"),
          "--cobertura", str(output / "native.xml"), "--txt", str(output / "native.txt"),
          str(profiles)])
-    run([sys.executable, "tools/build_ha.py", "--site", "examples/site"], env)
     run(["node", "--test", "--experimental-test-coverage",
          "--test-coverage-include=dist/ha/www/smarthome-climate.js",
          "--test-coverage-include=ha/src/*.js", "--test-reporter=spec",
          "--test-reporter-destination=stdout", "--test-reporter=lcov",
          f"--test-reporter-destination={output / 'javascript.lcov'}",
          *[str(p.relative_to(ROOT)) for p in sorted((ROOT / "ha/tests").glob("*.test.cjs"))]], env)
-    summary(output)
+    failures = summary(output)
+    if failures:
+        raise SystemExit("Coverage merge gate failed:\n" + "\n".join(failures))
 
 
 if __name__ == "__main__":

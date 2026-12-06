@@ -3,7 +3,11 @@
 The Code coverage workflow uses the existing HMI and HA test suites on every PR
 and main push. It publishes a job summary and a downloadable coverage-report
 artifact (machine-readable JSON/XML/LCOV, native text, and unmeasured file list).
-It does not enforce a numerical threshold until the baseline is reviewed.
+The workflow fails if line/statement coverage is below **90%** in any measured
+scope (instrumented C/C++, Python, HA runtime bundle, or directly tested JS
+module). Missing or invalid measurements fail; percentages are compared without
+rounding. Branch and function coverage remain diagnostic metrics. The coverage
+job must be a required status check on main to enforce this at merge time.
 
 ## Reproduce locally
 
@@ -38,6 +42,5 @@ is flashed or hardware accessed. Coverage builds use synthetic site examples.
   these percentages as a project-wide aggregate. Node's line and branch
   definitions differ from GCC and Coverage.py.
 
-Use the uncovered-line reports to prioritize additional tests. Review a stable
-baseline before enforcing minimum coverage or a regression gate. Physical
+Use the uncovered-line reports to prioritize additional tests. Physical
 validation and production/bench firmware builds remain independent.

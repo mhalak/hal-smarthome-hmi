@@ -23,6 +23,7 @@ jobs:
       - name: Measure existing HMI and HA suites
         run: python tools/measure_coverage.py
       - name: Publish coverage summary
+        if: success() || failure()
         run: cat build/coverage/summary.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: success() || failure()
