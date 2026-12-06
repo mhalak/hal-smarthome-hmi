@@ -218,3 +218,19 @@ test('replacing the image keeps the aspect ratio the imported regions were valid
  assert.equal(e.reduce(sqRegions,wide).error,'aspect_mismatch');
  assert.equal(e.reduce(e.reduce(sqRegions,{type:'undo'}),wide).error,null,'after undoing the import there are no regions to protect');
 });
+test('the image cannot be cleared while regions exist, so clear and re-add cannot stretch them',()=>{
+ const sqSvg=SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100');
+ const sq=run(fresh(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}},{type:'import_regions',surface:'ha:f1',svg:sqSvg});
+ const cleared=e.reduce(sq,{type:'clear_image',surface:'ha:f1'});
+ assert.equal(cleared.error,'image_in_use');assert.deepEqual(e.toStored(cleared),e.toStored(sq),'image and regions unchanged');
+ assert.equal(e.reduce(sq,{type:'clear_image',surface:'nope'}).error,'unknown_surface');
+ // after the regions are gone (removed or the import undone) the image can be cleared and replaced freely
+ const removed=run(sq,{type:'remove_region',surface:'ha:f1',region:'p'});
+ const free=run(removed,{type:'clear_image',surface:'ha:f1'},{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/w.png',width:800,height:600}});
+ assert.equal(storedOf(free).image.width,800);
+ assert.equal(e.reduce(withImg(),{type:'clear_image',surface:'ha:f1'}).error,null,'no regions: clearing is fine');
+ assert.equal(e.reduce(fresh(),{type:'clear_image',surface:'ha:f1'}).error,null,'nothing to clear');
+ // legacy: regions stored without an image stay editable; clearing a missing image changes nothing
+ const legacy=e.create({geometry_version:1,surfaces:{'ha:f1':{regions:{t:{fill_rule:'evenodd',rings:[[[0,0],[0.5,0],[0.5,0.5]]]}}}}},zones);
+ assert.equal(e.reduce(legacy,{type:'clear_image',surface:'ha:f1'}).error,null);
+});

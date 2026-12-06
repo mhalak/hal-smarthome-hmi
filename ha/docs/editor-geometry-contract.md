@@ -81,7 +81,8 @@ regions, a replacement image whose width/height ratio differs by more than 1% is
 changes. Without regions any valid image is accepted.
 
 `import_regions` requires the surface image first (`image_required`, nothing changes) and then checks the aspect ratio, so the
-ratio check cannot be bypassed by importing first and setting a different image afterwards. The stored contract is unchanged.
+ratio check cannot be bypassed by importing first and setting a different image afterwards. `clear_image` is rejected with `image_in_use` while the surface has an image and regions (state unchanged), so clear and re-add
+cannot stretch regions; remove the regions first. The stored contract is unchanged.
 (Regions that already exist in storage without an image, e.g. from a migration, have no ratio to compare with; their first
 image is accepted.)
 

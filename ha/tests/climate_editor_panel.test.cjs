@@ -194,7 +194,7 @@ test('preview numbers are lossless: no rounding, only digits, dots, exponents an
 
 test('every reducer and import error has a specific plain-text message; unknown codes are neutral and sanitized',()=>{
  const codes=['unknown_surface','unknown_zone','unknown_region','unknown_mask','invalid_image','invalid_point','invalid_polygon','invalid_mask','invalid_vertex',
-  'invalid_import','aspect_mismatch','image_required','not_bound','no_draft','duplicate_vertex','too_many_vertices','too_many_masks','nothing_to_undo','nothing_to_redo','unknown_action',
+  'invalid_import','aspect_mismatch','image_required','image_in_use','not_bound','no_draft','duplicate_vertex','too_many_vertices','too_many_masks','nothing_to_undo','nothing_to_redo','unknown_action',
   'no_surface','no_region_selected',
   'duplicate_id','invalid_id','invalid_viewbox','malformed_markup','missing_id','no_regions','not_svg','too_large','too_many_regions','unsupported_attribute',
   'unsupported_doctype','unsupported_element','unsupported_fill_rule','unsupported_markup','unsupported_transform','degenerate_ring','malformed_path','out_of_view',

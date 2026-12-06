@@ -24,6 +24,7 @@ const MESSAGES={
  invalid_vertex:'Unknown vertex.',
  invalid_import:'The imported regions are not valid.',
  aspect_mismatch:'The aspect ratio does not match the surface image.',
+ image_in_use:'Remove the regions before clearing the image: they are shaped to its aspect ratio.',
  image_required:'Set the surface image first: regions are checked against its aspect ratio.',
  not_bound:'The region is not bound to a target.',
  no_draft:'There is no polygon being drawn.',

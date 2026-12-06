@@ -70,6 +70,9 @@ const ACTIONS={
  },
  clear_image(s,a){
   if(surfaceOf(s,a.surface))return fail(s,'unknown_surface');
+  // Regions are normalized against this image's aspect ratio: clearing it and adding another would stretch them.
+  const cur=G.normalizeSurface(s.raw.surfaces[a.surface],s.zones[a.surface]).surface;
+  if(cur.image&&cur.regions&&Object.keys(cur.regions).length)return fail(s,'image_in_use');
   const raw=clone(s.raw);delete rawSurface(raw,a.surface).image;return commit(s,raw);
  },
  place_marker(s,a){
