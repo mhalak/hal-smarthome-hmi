@@ -153,7 +153,6 @@ test('a rejected import keeps the existing configuration and reports the parser 
 });
 test('the SVG must match the aspect ratio of the surface image when one is set',()=>{
  assert.equal(e.reduce(withImg(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')}).error,'aspect_mismatch');
- assert.equal(e.reduce(fresh(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')}).error,null,'no image yet, nothing to compare');
 });
 test('regions bind to a registry target; several regions may share one; unbind keeps the region',()=>{
  let s=run(withImg(),{type:'import_regions',surface:'ha:f1',svg:REGIONS},{type:'bind_region',surface:'ha:f1',region:'lower',target:'room_a'},{type:'bind_region',surface:'ha:f1',region:'annex',target:'room_a'});
@@ -165,7 +164,7 @@ test('regions bind to a registry target; several regions may share one; unbind k
  s=e.reduce(s,{type:'unbind_region',surface:'ha:f1',region:'lower'});
  assert.deepEqual(storedOf(s).bindings,{annex:'room_a'});assert.ok(storedOf(s).regions.lower);
  assert.equal(e.reduce(s,{type:'unbind_region',surface:'ha:f1',region:'lower'}).error,'not_bound');
- const o=run(fresh(),{type:'import_regions',surface:'overview',svg:SVG('<path id="floor1" d="M0 0 H10 V10 Z"/>')},{type:'bind_region',surface:'overview',region:'floor1',target:'ha:f1'});
+ const o=run(fresh(),{type:'set_image',surface:'overview',image:{ref:'/local/x/o.png',width:1600,height:800}},{type:'import_regions',surface:'overview',svg:SVG('<path id="floor1" d="M0 0 H10 V10 Z"/>')},{type:'bind_region',surface:'overview',region:'floor1',target:'ha:f1'});
  assert.equal(o.error,null,'the overview can bind a floor key');
 });
 test('removing a region removes its binding; re-importing keeps bindings of regions that return',()=>{
@@ -191,7 +190,7 @@ test('save and reload round trip: stored geometry survives create() unchanged an
  assert.deepEqual(view.layout.surfaces['ha:f1'].regions.lower.rings,storedOf(s).regions.lower.rings,'identical numbers');
 });
 test('legacy configuration without regions is unaffected and polygon masks coexist with imports',()=>{
- let s=draw(fresh(),'ha:f1','room_a',sq(0.1,0.1,0.3));
+ let s=draw(withImg(),'ha:f1','room_a',sq(0.1,0.1,0.3));
  s=run(s,{type:'import_regions',surface:'ha:f1',svg:REGIONS});
  assert.equal(storedOf(s).masks.room_a.length,1);assert.ok(storedOf(s).regions.lower);
  assert.deepEqual(e.listRegions(fresh(),'ha:f1'),[]);assert.deepEqual(e.listRegions(fresh(),'nope'),[]);
@@ -208,6 +207,14 @@ test('replacing the image keeps the aspect ratio the imported regions were valid
  assert.equal(noRegions.error,null,'without regions any image is fine');
  const firstImage=e.reduce(fresh(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
  assert.equal(firstImage.error,null);
- const noImage=run(fresh(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')});
- assert.equal(e.reduce(noImage,{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/p.png',width:800,height:600}}).error,null,'regions imported without an image cannot be compared');
+ const imageFirst=e.reduce(fresh(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')});
+ assert.equal(imageFirst.error,'image_required','regions need an image to be validated against');
+ assert.deepEqual(e.toStored(imageFirst),e.toStored(fresh()),'nothing changed');
+ // square SVG, then an 800x600 image: the old order that used to bypass the check
+ assert.equal(e.reduce(withImg(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')}).error,'aspect_mismatch');
+ const sq=run(fresh(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
+ const sqRegions=run(sq,{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')});
+ const wide={type:'set_image',surface:'ha:f1',image:{ref:'/local/x/p.png',width:800,height:600}};
+ assert.equal(e.reduce(sqRegions,wide).error,'aspect_mismatch');
+ assert.equal(e.reduce(e.reduce(sqRegions,{type:'undo'}),wide).error,null,'after undoing the import there are no regions to protect');
 });

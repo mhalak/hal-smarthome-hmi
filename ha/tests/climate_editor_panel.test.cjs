@@ -13,7 +13,7 @@ const REGIONS=SVG('<path id="lower" d="M80 60 H720 V540 H80 Z M240 180 V420 H480
 const fresh=()=>panel.create(undefined,zones);
 const go=(m,...intents)=>intents.reduce((x,i)=>panel.dispatch(x,i),m);
 const onFloor=()=>go(fresh(),{type:'select_surface',surface:'ha:f1'});
-const imported=()=>go(onFloor(),{type:'import_svg',svg:REGIONS});
+const imported=()=>go(onFloor(),{type:'set_image',image:img},{type:'import_svg',svg:REGIONS});
 const rows=m=>panel.view(m).rows;
 
 test('a new panel is empty, clean and has nothing selected',()=>{
@@ -40,7 +40,7 @@ test('importing regions lists them with ring and vertex counts and reports the c
  assert.deepEqual(rows(m).map(r=>[r.id,r.rings,r.vertices,r.bound,r.target]),[['lower',3,12,false,null],['annex',1,3,false,null]]);
  assert.match(rows(m)[0].label,/lower.*3 rings.*not bound/i);
  assert.equal(panel.view(m).dirty,true);assert.equal(panel.view(m).can.undo,true);
- assert.equal(go(onFloor(),{type:'import_svg',svg:SVG('<path id="solo" d="M0 0 H80 V60 Z"/>')}).status.text,'Imported 1 region.');
+ assert.equal(go(onFloor(),{type:'set_image',image:img},{type:'import_svg',svg:SVG('<path id="solo" d="M0 0 H80 V60 Z"/>')}).status.text,'Imported 1 region.');
  assert.deepEqual(panel.view(m).surfaces.map(s=>s.regions),[0,2]);
 });
 
@@ -68,8 +68,9 @@ test('an import needs a chosen surface and a valid file; a rejected import leave
  assert.equal(two.status.details[2].code,'unsupported_transform');
  assert.match(two.status.text,/3 problems/);assert.deepEqual(two.state,base.state);
  assert.deepEqual(panel.dispatch(base,{type:'select_region',region:'ghost'}).status.details,[]);
- const noImage=panel.dispatch(base,{type:'import_svg',svg:SVG('<path id="a" d="M0 0 H80 V60 Z"/>','0 0 100 100')});
- assert.equal(noImage.status.ok,true,'no image yet, so there is nothing to compare the aspect ratio with');
+ const bare=onFloor();
+ const noImage=panel.dispatch(bare,{type:'import_svg',svg:SVG('<path id="a" d="M0 0 H80 V60 Z"/>','0 0 100 100')});
+ assert.equal(noImage.status.code,'image_required');assert.match(noImage.status.text,/image first/i);assert.deepEqual(noImage.state,bare.state);
 });
 
 test('the aspect ratio of the file must match the surface image, on import and on image replacement',()=>{
@@ -166,25 +167,34 @@ test('preview paths: exact even-odd path data built from validated numbers, with
  const p=panel.previewPaths(m);
  assert.equal(panel.VIEWBOX,'0 0 1 1');
  assert.deepEqual(p.map(x=>x.id),['lower','annex']);
- assert.equal(p[0].d,'M0.1 0.1 L0.9 0.1 L0.9 0.9 L0.1 0.9 Z M0.3 0.3 L0.3 0.7 L0.6 0.7 L0.6 0.3 Z M0.75 0.166667 L0.875 0.166667 L0.875 0.333333 L0.75 0.333333 Z');
+ assert.equal(p[0].d,'M0.1 0.1 L0.9 0.1 L0.9 0.9 L0.1 0.9 Z M0.3 0.3 L0.3 0.7 L0.6 0.7 L0.6 0.3 Z M0.75 '+String(100/600)+' L0.875 '+String(100/600)+' L0.875 '+String(200/600)+' L0.75 '+String(200/600)+' Z');
  assert.equal(p[1].d,'M0 0 L0.1 0 L0.1 0.1 Z');
  assert.ok(p.every(x=>x.fillRule==='evenodd'&&x.opacity===0.34));
  assert.deepEqual(p.map(x=>[x.state,x.selected,x.highlighted,x.bound,x.target]),[['selected',true,false,true,'room_a'],['highlighted',false,true,false,null]]);
  m=go(m,{type:'clear_selection'},{type:'hover_region',region:null});
  assert.deepEqual(panel.previewPaths(m).map(x=>x.state),['bound','unbound']);
- for(const x of panel.previewPaths(m))assert.match(x.d,/^[MLZ0-9. ]+$/,'only generated path characters');
+ for(const x of panel.previewPaths(m))assert.match(x.d,/^[MLZ0-9. e-]+$/,'only generated path characters');
  assert.deepEqual(panel.previewPaths(fresh()),[]);
 });
 
-test('preview numbers never use exponents, signs or more than six decimals',()=>{
+test('preview numbers are lossless: no rounding, only digits, dots, exponents and the letters M L Z',()=>{
  const stored={geometry_version:1,surfaces:{'ha:f1':{regions:{t:{fill_rule:'evenodd',rings:[[[1e-7,0],[0.5,0],[0.5,1/3]]]}}}}};
  const m=panel.dispatch(panel.create(stored,zones),{type:'select_surface',surface:'ha:f1'});
- assert.equal(panel.previewPaths(m)[0].d,'M0 0 L0.5 0 L0.5 0.333333 Z');
+ const d=panel.previewPaths(m)[0].d;
+ assert.equal(d,'M1e-7 0 L0.5 0 L0.5 '+String(1/3)+' Z');
+ assert.match(d,/^[MLZ0-9. e-]+$/);
+ // reviewer fixture: a 0.00004-wide sliver in a 100x100 viewBox must not collapse to a zero-width path
+ const svg=SVG('<path id="sliver" d="M0 0 H0.00004 V100 H0 Z"/>','0 0 100 100');
+ const sq=go(onFloor(),{type:'set_image',image:{ref:'/local/x/sq.png',width:500,height:500}},{type:'import_svg',svg});
+ assert.equal(sq.status.ok,true);
+ const w=String(0.00004/100);
+ assert.equal(panel.previewPaths(sq)[0].d,'M0 0 L'+w+' 0 L'+w+' 1 L0 1 Z');
+ assert.ok(Number(w)>0&&Number(w)<1e-6,'the sliver keeps its width');
 });
 
 test('every reducer and import error has a specific plain-text message; unknown codes are neutral and sanitized',()=>{
  const codes=['unknown_surface','unknown_zone','unknown_region','unknown_mask','invalid_image','invalid_point','invalid_polygon','invalid_mask','invalid_vertex',
-  'invalid_import','aspect_mismatch','not_bound','no_draft','duplicate_vertex','too_many_vertices','too_many_masks','nothing_to_undo','nothing_to_redo','unknown_action',
+  'invalid_import','aspect_mismatch','image_required','not_bound','no_draft','duplicate_vertex','too_many_vertices','too_many_masks','nothing_to_undo','nothing_to_redo','unknown_action',
   'no_surface','no_region_selected',
   'duplicate_id','invalid_id','invalid_viewbox','malformed_markup','missing_id','no_regions','not_svg','too_large','too_many_regions','unsupported_attribute',
   'unsupported_doctype','unsupported_element','unsupported_fill_rule','unsupported_markup','unsupported_transform','degenerate_ring','malformed_path','out_of_view',

@@ -24,6 +24,7 @@ const MESSAGES={
  invalid_vertex:'Unknown vertex.',
  invalid_import:'The imported regions are not valid.',
  aspect_mismatch:'The aspect ratio does not match the surface image.',
+ image_required:'Set the surface image first: regions are checked against its aspect ratio.',
  not_bound:'The region is not bound to a target.',
  no_draft:'There is no polygon being drawn.',
  duplicate_vertex:'That point is already part of the polygon.',
@@ -177,7 +178,8 @@ function view(model){
  };
 }
 
-const num=v=>String(Number(v.toFixed(6)));
+// Lossless: the shortest decimal (or exponent form, valid in SVG path data) that parses back to the same number.
+const num=v=>String(v);
 // Render-ready paths of the current surface in the unit square (use viewBox VIEWBOX and preserveAspectRatio "none"
 // over the image). Built only from validated numbers; the host sets fill-rule and opacity from the returned fields.
 function previewPaths(model){

@@ -136,7 +136,8 @@ const ACTIONS={
   const r=P.parse(a.svg);
   if(r.errors.length)return fail(s,'import_'+r.errors[0].code);
   const cur=G.normalizeSurface(s.raw.surfaces[a.surface],s.zones[a.surface]).surface;
-  if(cur.image&&!P.aspectMatches(r,cur.image))return fail(s,'aspect_mismatch');
+  if(!cur.image)return fail(s,'image_required');
+  if(!P.aspectMatches(r,cur.image))return fail(s,'aspect_mismatch');
   const chk=G.normalizeSurface({regions:r.regions},[]);
   if(chk.errors.length)return fail(s,'invalid_import');
   const raw=clone(s.raw);rawSurface(raw,a.surface).regions=chk.surface.regions;return commit(s,raw);

@@ -78,7 +78,12 @@ is supplied by the caller.
 
 `set_image` additionally keeps the aspect ratio the regions were validated against: when the surface already has an image and
 regions, a replacement image whose width/height ratio differs by more than 1% is rejected with `aspect_mismatch` and nothing
-changes. Without regions, or without a current image to compare with, any valid image is accepted.
+changes. Without regions any valid image is accepted.
+
+`import_regions` requires the surface image first (`image_required`, nothing changes) and then checks the aspect ratio, so the
+ratio check cannot be bypassed by importing first and setting a different image afterwards. The stored contract is unchanged.
+(Regions that already exist in storage without an image, e.g. from a migration, have no ratio to compare with; their first
+image is accepted.)
 
 ## Editor panel model (`ha/src/climate-editor-panel.js`, #32/#33)
 
@@ -97,7 +102,7 @@ bound, target, selected, highlighted, a text label), `targets` (the surface's zo
 one the selected region has), `orphans` (bindings whose region is not imported right now; they are retained and re-attach on
 re-import), `retained` (stored data of surfaces or zones the registry no longer knows), `dirty`, and `can` (which buttons are
 enabled). `previewPaths(model)` returns render-ready regions in the unit square (`VIEWBOX` `0 0 1 1`): path data built only
-from validated numbers and the letters `M`, `L`, `Z` (at most six decimals, no exponent), `fillRule: 'evenodd'`, the 34%
+from validated numbers and the letters `M`, `L`, `Z` (lossless numbers: shortest round-trip form, exponent notation for very small values), `fillRule: 'evenodd'`, the 34%
 default opacity, and `state` = selected | highlighted | bound | unbound. A failed import lists every parser problem found
 (at most five in `status.details`, each plain text such as `Unsupported path command "C"`); messages never echo file content
 beyond a sanitized command or element name. `describeError(code, detail)` maps every reducer and import code to an English
