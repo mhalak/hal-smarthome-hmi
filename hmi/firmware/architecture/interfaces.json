@@ -813,6 +813,38 @@
       ]
     },
     {
+      "id": "I-LOGGER",
+      "provider": "early logger",
+      "status": "IMPLEMENTED",
+      "owner": "Logger",
+      "issue": "#56",
+      "headers": [
+        "platform_services/logger/include/logger.h"
+      ],
+      "operations": [
+        {
+          "name": "logger_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "logger_write",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "logger_early_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "logger_global",
+          "state": "IMPLEMENTED"
+        }
+      ],
+      "tests": [
+        "hmi/tests/unit/test_logger.py"
+      ],
+      "note": "Portable bounded synchronous records and firmware console adapter. Console delivery is not confirmed; target validation pending."
+    },
+    {
       "id": "I-DIAG",
       "provider": "diagnostics",
       "status": "PARTIAL",

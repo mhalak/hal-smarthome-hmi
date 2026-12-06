@@ -12,7 +12,7 @@ The AUTOSAR-inspired layout uses vertical alignment to show intended architectur
 | --- | --- |
 | Application Software | Energy, Water, Heating, VRF, Cabinet and Diagnostics dashboards; domain logic and GUI framework. |
 | Application Service Interfaces | Logical public API boundary for GMR and platform services; not a new generated RTE or mandatory forwarding component. |
-| Platform Services | Configuration and proposed system management, diagnostics and history services. Reach platform storage/time independently of communication. |
+| Platform Services | Configuration, System Manager, early Logger, Diagnostics and proposed History Service. Reach platform storage/time independently of communication. |
 | Data Services | GMR: authoritative current-value registry, metadata, quality, access policy, directory and collections. |
 | Communication Stack | CommunicationAdapter and Modbus RTU / MQTT transport implementations. Translate external traffic into the GMR API, without a second authoritative value store. |
 | Graphics Stack | LVGL and ESP LV Adapter; independent rendering and touch event path. |
@@ -28,6 +28,8 @@ The AUTOSAR-inspired layout uses vertical alignment to show intended architectur
 - Platform services use appropriate storage/time/runtime interfaces; they do not route local configuration persistence through the communication stack.
 - History is distinct from authoritative current values; any future history implementation requires an explicit interface and bounded storage policy.
 - MANUAL navigation does not authorize equipment commands. Existing commissioning, access policy and deployment gates remain unchanged.
+
+- The application entry initializes Logger, then Diagnostics, then System Manager. Logger is independent of other HMI services and normal BSP startup. See [Early diagnostics architecture](early-diagnostics.md).
 
 ## Representative paths
 
