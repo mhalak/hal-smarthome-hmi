@@ -3,7 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const bundle=fs.readFileSync(path.resolve(__dirname,'../../dist/ha/www/smarthome-climate.js'),'utf8');
 const sandbox={HTMLElement:class {},customElements:{get:()=>undefined,define(){}},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(bundle+'\nglobalThis.api={discoverLayout,registryMode,registrySelections,overviewSummary,overviewSeries,SmartHomeClimateCard};',sandbox);
+vm.runInContext(bundle,sandbox,{filename:path.resolve(__dirname,'../../dist/ha/www/smarthome-climate.js')});
+vm.runInContext('globalThis.api={discoverLayout,registryMode,registrySelections,overviewSummary,overviewSeries,SmartHomeClimateCard};',sandbox);
 const {discoverLayout,registryMode,registrySelections,overviewSummary,overviewSeries,SmartHomeClimateCard}=sandbox.api;
 const ha={floors:{upper:{floor_id:'upper',name:'Upper',level:1},lower:{floor_id:'lower',name:'Basement',level:-1},main:{floor_id:'main',name:'Main',level:0}},areas:{room:{area_id:'room',name:'Room',floor_id:'main'},attic:{area_id:'attic',name:'Attic',floor_id:'upper'},unassigned:{area_id:'unassigned',name:'Other'}}};
 test('clean start is registry mode, legacy config is retained',()=>{
