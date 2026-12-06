@@ -1,6 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const e=require('../src/climate-editor.js');
+const g=require('../src/climate-geometry.js');
 const plain=v=>JSON.parse(JSON.stringify(v));
 const zones={overview:['ha:f1'],'ha:f1':['room_a','room_b']};
 const img={ref:'/local/x/plan.png',width:800,height:600};
@@ -151,9 +152,6 @@ test('a rejected import keeps the existing configuration and reports the parser 
  assert.equal(e.reduce(base,{type:'import_regions',surface:'nope',svg:REGIONS}).error,'unknown_surface');
  assert.equal(e.reduce(base,{type:'import_regions',surface:'ha:f1',svg:42}).error,'import_not_svg');
 });
-test('the SVG must match the aspect ratio of the surface image when one is set',()=>{
- assert.equal(e.reduce(withImg(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')}).error,'aspect_mismatch');
-});
 test('regions bind to a registry target; several regions may share one; unbind keeps the region',()=>{
  let s=run(withImg(),{type:'import_regions',surface:'ha:f1',svg:REGIONS},{type:'bind_region',surface:'ha:f1',region:'lower',target:'room_a'},{type:'bind_region',surface:'ha:f1',region:'annex',target:'room_a'});
  assert.deepEqual(storedOf(s).bindings,{lower:'room_a',annex:'room_a'});
@@ -180,7 +178,7 @@ test('removing a region removes its binding; re-importing keeps bindings of regi
  assert.equal(e.listRegions(t,'ha:f1').find(r=>r.id==='lower').target,'room_a','binding returns with the region');
 });
 test('save and reload round trip: stored geometry survives create() unchanged and renders through the runtime normalizer',()=>{
- const g=require('../src/climate-geometry.js');
+
  let s=run(withImg(),{type:'import_regions',surface:'ha:f1',svg:REGIONS},{type:'bind_region',surface:'ha:f1',region:'lower',target:'room_a'},{type:'place_marker',surface:'ha:f1',zone:'room_b',point:[0.5,0.5]},
   {type:'saved'});
  const again=e.create(JSON.parse(JSON.stringify(e.toStored(s))),zones);
@@ -195,42 +193,68 @@ test('legacy configuration without regions is unaffected and polygon masks coexi
  assert.equal(storedOf(s).masks.room_a.length,1);assert.ok(storedOf(s).regions.lower);
  assert.deepEqual(e.listRegions(fresh(),'ha:f1'),[]);assert.deepEqual(e.listRegions(fresh(),'nope'),[]);
 });
-test('replacing the image keeps the aspect ratio the imported regions were validated against',()=>{
- const base=run(withImg(),{type:'import_regions',surface:'ha:f1',svg:REGIONS});
- const square=e.reduce(base,{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
- assert.equal(square.error,'aspect_mismatch');assert.deepEqual(e.toStored(square),e.toStored(base),'image and regions unchanged');
- const sameRatio=e.reduce(base,{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/big.png',width:3200,height:1600}});
- assert.equal(sameRatio.error,null);assert.equal(storedOf(sameRatio).image.ref,'/local/x/big.png');
- const near=e.reduce(base,{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/near.png',width:1610,height:800}});
- assert.equal(near.error,null,'within the 1% tolerance of the import check');
- const noRegions=e.reduce(withImg(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
- assert.equal(noRegions.error,null,'without regions any image is fine');
- const firstImage=e.reduce(fresh(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
- assert.equal(firstImage.error,null);
- const imageFirst=e.reduce(fresh(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')});
- assert.equal(imageFirst.error,'image_required','regions need an image to be validated against');
- assert.deepEqual(e.toStored(imageFirst),e.toStored(fresh()),'nothing changed');
- // square SVG, then an 800x600 image: the old order that used to bypass the check
- assert.equal(e.reduce(withImg(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')}).error,'aspect_mismatch');
- const sq=run(fresh(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
- const sqRegions=run(sq,{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')});
- const wide={type:'set_image',surface:'ha:f1',image:{ref:'/local/x/p.png',width:800,height:600}};
- assert.equal(e.reduce(sqRegions,wide).error,'aspect_mismatch');
- assert.equal(e.reduce(e.reduce(sqRegions,{type:'undo'}),wide).error,null,'after undoing the import there are no regions to protect');
+const SQ=SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100');
+const align=(s,over)=>e.reduce(s,{type:'set_alignment',surface:'ha:f1',zoom:1,pan_x:0.5,pan_y:0.5,...over});
+const IMG=(w,h,ref)=>({type:'set_image',surface:'ha:f1',image:{ref:ref||'/local/x/i.png',width:w,height:h}});
+test('importing regions fixes the reference canvas from the viewBox, whichever of image and SVG comes first',()=>{
+ // SVG first, no image at all
+ const a=run(fresh(),{type:'import_regions',surface:'ha:f1',svg:SQ});
+ assert.deepEqual(storedOf(a).alignment,{aspect_ratio:1,zoom:1,pan_x:0.5,pan_y:0.5});
+ assert.equal(storedOf(a).image,undefined);
+ // then an 800x600 image of another ratio: accepted, cropped to cover, regions untouched
+ const b=run(a,IMG(800,600));
+ assert.equal(storedOf(b).image.width,800);assert.deepEqual(storedOf(b).alignment,storedOf(a).alignment);
+ assert.deepEqual(storedOf(b).regions,storedOf(a).regions);
+ // image first, other ratio, no markers/masks: same result
+ const c=run(withImg(),{type:'import_regions',surface:'ha:f1',svg:SQ});
+ assert.equal(storedOf(c).alignment.aspect_ratio,1);assert.equal(storedOf(c).image.width,1600);
+ // the runtime accepts the stored result
+ for(const s of [b,c]){const v=g.normalizeLayout(e.toStored(s),zones);assert.deepEqual(v.errors,[]);assert.ok(v.layout.surfaces['ha:f1'].alignment);}
+ // one undo step each
+ assert.equal(storedOf(e.reduce(a,{type:'undo'})),undefined);
 });
-test('the image cannot be cleared while regions exist, so clear and re-add cannot stretch them',()=>{
- const sqSvg=SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100');
- const sq=run(fresh(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}},{type:'import_regions',surface:'ha:f1',svg:sqSvg});
- const cleared=e.reduce(sq,{type:'clear_image',surface:'ha:f1'});
- assert.equal(cleared.error,'image_in_use');assert.deepEqual(e.toStored(cleared),e.toStored(sq),'image and regions unchanged');
- assert.equal(e.reduce(sq,{type:'clear_image',surface:'nope'}).error,'unknown_surface');
- // after the regions are gone (removed or the import undone) the image can be cleared and replaced freely
- const removed=run(sq,{type:'remove_region',surface:'ha:f1',region:'p'});
- const free=run(removed,{type:'clear_image',surface:'ha:f1'},{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/w.png',width:800,height:600}});
- assert.equal(storedOf(free).image.width,800);
+test('a fixed reference canvas: re-importing needs the same ratio; legacy markers/masks must still fit the image',()=>{
+ const a=run(fresh(),{type:'import_regions',surface:'ha:f1',svg:SQ});
+ const wide=e.reduce(a,{type:'import_regions',surface:'ha:f1',svg:REGIONS});
+ assert.equal(wide.error,'aspect_mismatch');assert.deepEqual(e.toStored(wide),e.toStored(a),'unchanged');
+ assert.equal(e.reduce(a,{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="q" d="M0 0 H5 V5 Z"/>','0 0 100 101')}).error,null,'within 1%');
+ // a marker was placed against the image ratio (no alignment yet): a square SVG does not fit a 2:1 image
+ const marked=run(withImg(),{type:'place_marker',surface:'ha:f1',zone:'room_a',point:[0.5,0.5]});
+ assert.equal(e.reduce(marked,{type:'import_regions',surface:'ha:f1',svg:SQ}).error,'aspect_mismatch');
+ assert.equal(e.reduce(marked,{type:'import_regions',surface:'ha:f1',svg:REGIONS}).error,null,'same ratio as the image');
+});
+test('set_alignment changes zoom and pan only; the reference ratio is fixed and the edit is one undoable step',()=>{
+ const a=run(withImg(),{type:'import_regions',surface:'ha:f1',svg:SQ});
+ const z=align(a,{zoom:2,pan_x:0.25,pan_y:1});
+ assert.equal(z.error,null);assert.deepEqual(storedOf(z).alignment,{aspect_ratio:1,zoom:2,pan_x:0.25,pan_y:1});
+ assert.deepEqual(storedOf(e.reduce(z,{type:'undo'})).alignment,storedOf(a).alignment);
+ for(const bad of [{zoom:0.5},{zoom:9},{pan_x:-0.1},{pan_y:1.1},{zoom:'2'},{zoom:NaN},{pan_x:undefined}]){
+  const r=align(a,bad);assert.equal(r.error,'invalid_alignment',JSON.stringify(bad));assert.deepEqual(e.toStored(r),e.toStored(a));
+ }
+ assert.equal(e.reduce(a,{type:'set_alignment',surface:'nope',zoom:1,pan_x:0,pan_y:0}).error,'unknown_surface');
+ assert.equal(align(withImg(),{}).error,'no_reference','no reference canvas until a mask file is imported');
+ // a request cannot smuggle a new ratio in
+ const sneaky=e.reduce(a,{type:'set_alignment',surface:'ha:f1',zoom:1,pan_x:0.5,pan_y:0.5,aspect_ratio:3});
+ assert.equal(storedOf(sneaky).alignment.aspect_ratio,1);
+});
+test('with an alignment the image may be replaced or cleared; without one the legacy rules still protect regions',()=>{
+ const a=run(withImg(),{type:'import_regions',surface:'ha:f1',svg:SQ});
+ const cleared=e.reduce(a,{type:'clear_image',surface:'ha:f1'});
+ assert.equal(cleared.error,null);assert.equal(storedOf(cleared).image,undefined);
+ assert.deepEqual(storedOf(cleared).alignment,storedOf(a).alignment,'the reference canvas is retained');
+ const again=run(cleared,IMG(800,600));assert.equal(storedOf(again).image.height,600);
+ assert.equal(align(again,{zoom:3,pan_x:0,pan_y:0}).error,null);
+ // legacy: regions stored by the previous editor (no alignment, image-ratio coordinates)
+ const legacy=e.create({geometry_version:1,surfaces:{'ha:f1':{image:{ref:'/local/x/plan.png',width:1600,height:800},regions:{t:{fill_rule:'evenodd',rings:[[[0,0],[0.5,0],[0.5,0.5]]]}}}}},zones);
+ const clr=e.reduce(legacy,{type:'clear_image',surface:'ha:f1'});
+ assert.equal(clr.error,'image_in_use');assert.deepEqual(e.toStored(clr),e.toStored(legacy));
+ assert.equal(e.reduce(legacy,IMG(500,500)).error,'aspect_mismatch');
+ assert.equal(e.reduce(legacy,IMG(3200,1600)).error,null);
+ // image-less legacy regions: clearing is a no-op, the first image is accepted
+ const bare=e.create({geometry_version:1,surfaces:{'ha:f1':{regions:{t:{fill_rule:'evenodd',rings:[[[0,0],[0.5,0],[0.5,0.5]]]}}}}},zones);
+ assert.equal(e.reduce(bare,{type:'clear_image',surface:'ha:f1'}).error,null);
+ assert.equal(e.reduce(bare,IMG(800,600)).error,null);
+ assert.equal(e.reduce(fresh(),{type:'clear_image',surface:'ha:f1'}).error,null);
  assert.equal(e.reduce(withImg(),{type:'clear_image',surface:'ha:f1'}).error,null,'no regions: clearing is fine');
- assert.equal(e.reduce(fresh(),{type:'clear_image',surface:'ha:f1'}).error,null,'nothing to clear');
- // legacy: regions stored without an image stay editable; clearing a missing image changes nothing
- const legacy=e.create({geometry_version:1,surfaces:{'ha:f1':{regions:{t:{fill_rule:'evenodd',rings:[[[0,0],[0.5,0],[0.5,0.5]]]}}}}},zones);
- assert.equal(e.reduce(legacy,{type:'clear_image',surface:'ha:f1'}).error,null);
+ assert.equal(e.reduce(withImg(),IMG(500,500)).error,null,'no regions: any image is fine');
 });

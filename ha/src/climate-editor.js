@@ -51,6 +51,9 @@ function writeMasks(raw,surface,zone,list){
  const sf=rawSurface(raw,surface);sf.masks=sf.masks&&typeof sf.masks==='object'?sf.masks:{};
  if(list.length)sf.masks[zone]=list;else delete sf.masks[zone];
 }
+const ratioClose=(a,b)=>Math.abs(a-b)/b<=0.01;
+const normalized=(s,surface)=>G.normalizeSurface(s.raw.surfaces[surface],s.zones[surface]).surface;
+const hasRegions=n=>!!(n.regions&&Object.keys(n.regions).length);
 function regionsOf(s,surface){return own(s.zones,surface)?(G.normalizeSurface(s.raw.surfaces[surface],s.zones[surface]).surface.regions||{}):{};}
 // Imported regions of a surface for the editor list: id, ring and vertex counts and the bound target (or null).
 function listRegions(s,surface){
@@ -63,16 +66,18 @@ const ACTIONS={
   if(surfaceOf(s,a.surface))return fail(s,'unknown_surface');
   const r=G.normalizeSurface({image:a.image},[]);
   if(r.errors.length||!r.surface.image)return fail(s,'invalid_image');
-  // The regions were validated against the current image's aspect ratio: a replacement must keep it (same 1% tolerance).
-  const cur=G.normalizeSurface(s.raw.surfaces[a.surface],s.zones[a.surface]).surface;
-  if(cur.image&&cur.regions&&Object.keys(cur.regions).length&&!P.aspectMatches({view:{width:cur.image.width,height:cur.image.height}},r.surface.image))return fail(s,'aspect_mismatch');
+  // With an alignment the reference canvas is fixed and any image ratio is cropped to cover it. Without one (legacy data)
+  // the regions were validated against the current image's aspect ratio: a replacement must keep it (same 1% tolerance).
+  const cur=normalized(s,a.surface);
+  if(!cur.alignment&&cur.image&&hasRegions(cur)&&!P.aspectMatches({view:{width:cur.image.width,height:cur.image.height}},r.surface.image))return fail(s,'aspect_mismatch');
   const raw=clone(s.raw);rawSurface(raw,a.surface).image=r.surface.image;return commit(s,raw);
  },
  clear_image(s,a){
   if(surfaceOf(s,a.surface))return fail(s,'unknown_surface');
-  // Regions are normalized against this image's aspect ratio: clearing it and adding another would stretch them.
-  const cur=G.normalizeSurface(s.raw.surfaces[a.surface],s.zones[a.surface]).surface;
-  if(cur.image&&cur.regions&&Object.keys(cur.regions).length)return fail(s,'image_in_use');
+  // Legacy regions (no alignment) are normalized against this image's aspect ratio: clearing it and adding another would
+  // stretch them. With an alignment the reference canvas is retained, so the image can be cleared.
+  const cur=normalized(s,a.surface);
+  if(!cur.alignment&&cur.image&&hasRegions(cur))return fail(s,'image_in_use');
   const raw=clone(s.raw);delete rawSurface(raw,a.surface).image;return commit(s,raw);
  },
  place_marker(s,a){
@@ -138,12 +143,28 @@ const ACTIONS={
   if(surfaceOf(s,a.surface))return fail(s,'unknown_surface');
   const r=P.parse(a.svg);
   if(r.errors.length)return fail(s,'import_'+r.errors[0].code);
-  const cur=G.normalizeSurface(s.raw.surfaces[a.surface],s.zones[a.surface]).surface;
-  if(!cur.image)return fail(s,'image_required');
-  if(!P.aspectMatches(r,cur.image))return fail(s,'aspect_mismatch');
-  const chk=G.normalizeSurface({regions:r.regions},[]);
+  const cur=normalized(s,a.surface);
+  // The SVG viewBox is the fixed reference canvas; the image is cropped to cover it (alignment). A surface that already has
+  // a reference keeps it; without one, existing markers/masks (image-ratio coordinates) must still fit the image.
+  const ratio=r.view.width/r.view.height;
+  let alignment=cur.alignment;
+  if(alignment){if(!ratioClose(ratio,alignment.aspect_ratio))return fail(s,'aspect_mismatch');}
+  else{
+   if(cur.image&&(Object.keys(cur.markers).length||Object.keys(cur.masks).length)&&!P.aspectMatches(r,cur.image))return fail(s,'aspect_mismatch');
+   alignment={aspect_ratio:ratio,zoom:1,pan_x:0.5,pan_y:0.5};
+  }
+  const chk=G.normalizeSurface({regions:r.regions,alignment},[]);
   if(chk.errors.length)return fail(s,'invalid_import');
-  const raw=clone(s.raw);rawSurface(raw,a.surface).regions=chk.surface.regions;return commit(s,raw);
+  const raw=clone(s.raw),sf=rawSurface(raw,a.surface);sf.regions=chk.surface.regions;sf.alignment=chk.surface.alignment;return commit(s,raw);
+ },
+ set_alignment(s,a){
+  if(surfaceOf(s,a.surface))return fail(s,'unknown_surface');
+  const cur=normalized(s,a.surface);
+  if(!cur.alignment)return fail(s,'no_reference');
+  const next={aspect_ratio:cur.alignment.aspect_ratio,zoom:a.zoom,pan_x:a.pan_x,pan_y:a.pan_y};
+  const chk=G.normalizeSurface({alignment:next},[]);
+  if(chk.errors.length||!chk.surface.alignment)return fail(s,'invalid_alignment');
+  const raw=clone(s.raw);rawSurface(raw,a.surface).alignment=chk.surface.alignment;return commit(s,raw);
  },
  bind_region(s,a){
   if(surfaceOf(s,a.surface))return fail(s,'unknown_surface');

@@ -76,15 +76,21 @@ too) complete the set. `listRegions(state, surface)` returns `{id, rings, vertic
 regions may share one target. Polygon masks and markers are unaffected. Nothing here uploads files or touches HA: the SVG text
 is supplied by the caller.
 
-`set_image` additionally keeps the aspect ratio the regions were validated against: when the surface already has an image and
-regions, a replacement image whose width/height ratio differs by more than 1% is rejected with `aspect_mismatch` and nothing
-changes. Without regions any valid image is accepted.
+### Image alignment (crop, #33; runtime in `imported-mask-contract.md`)
 
-`import_regions` requires the surface image first (`image_required`, nothing changes) and then checks the aspect ratio, so the
-ratio check cannot be bypassed by importing first and setting a different image afterwards. `clear_image` is rejected with `image_in_use` while the surface has an image and regions (state unchanged), so clear and re-add
-cannot stretch regions; remove the regions first. The stored contract is unchanged.
-(Regions that already exist in storage without an image, e.g. from a migration, have no ratio to compare with; their first
-image is accepted.)
+The SVG viewBox is the fixed reference canvas; the surface image may have any ratio and is cropped to cover it
+(`alignment {aspect_ratio, zoom, pan_x, pan_y}`, rendered with `imagePlacement`). No image is needed to import.
+
+- `import_regions` stores the regions and the alignment (`aspect_ratio` = viewBox width/height, zoom 1, pan 0.5/0.5). A surface
+  that already has an alignment keeps its reference: a file whose ratio differs by more than 1% is `aspect_mismatch`. Without an
+  alignment (legacy data), existing markers or masks were placed in image-ratio coordinates, so they must still fit the image
+  (`aspect_mismatch` otherwise); with none, the new alignment is created.
+- `set_alignment {surface, zoom, pan_x, pan_y}` changes only zoom (1..8) and pan (0..1). The ratio cannot be changed here;
+  `invalid_alignment` for bad values, `no_reference` when the surface has no alignment yet (import a mask file first).
+- With an alignment `set_image` accepts any valid image and `clear_image` is allowed; the reference canvas is retained.
+- Legacy surfaces with regions but no alignment keep the old protection: `set_image` must match the current image ratio
+  (`aspect_mismatch`) and `clear_image` is `image_in_use`. Image-less legacy regions accept their first image.
+- All edits are single undoable steps and nothing changes on a rejection.
 
 ## Editor panel model (`ha/src/climate-editor-panel.js`, #32/#33)
 
@@ -94,11 +100,12 @@ The DOM-free layer between the reducer and a future DOM editor; not bundled into
 text, details}`; nothing half-valid is ever applied and the input model is never mutated.
 
 Intents: `select_surface {surface}`, `select_region {region}`, `hover_region {region|null}`, `clear_selection`,
-`import_svg {svg}`, `set_image {image}`, `assign {target}`, `unassign`, `remove_region`, `undo`, `redo`, `mark_saved`,
+`import_svg {svg}`, `set_image {image}`, `set_alignment {zoom, pan_x, pan_y}`, `assign {target}`, `unassign`, `remove_region`, `undo`, `redo`, `mark_saved`,
 `registry {zonesBySurface}`. Selection is dropped whenever its region or surface no longer exists (undo, a replaced import,
 a registry change).
 
-`view(model)` is everything a panel shows, as plain data: `surfaces` (with region counts), `rows` (id, rings, vertices,
+`view(model)` is everything a panel shows, as plain data: `alignment` (or null), `background` (`{ref, left, top, width, height}` as
+fractions of the reference canvas from `imagePlacement`, or null), `can.align`, `surfaces` (with region counts), `rows` (id, rings, vertices,
 bound, target, selected, highlighted, a text label), `targets` (the surface's zones with how many regions use each and which
 one the selected region has), `orphans` (bindings whose region is not imported right now; they are retained and re-attach on
 re-import), `retained` (stored data of surfaces or zones the registry no longer knows), `dirty`, and `can` (which buttons are
