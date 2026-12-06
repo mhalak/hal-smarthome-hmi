@@ -3,6 +3,10 @@
   "description": "Machine-readable component interface catalog (#75). Checked against component-interfaces.md, the headers and the tests by tools/check_interface_catalog.py.",
   "unclaimed_public_headers": [
     {
+      "header": "platform_services/system_manager/test_manifest_owner.h",
+      "reason": "private isolated hardware-test composition helper; system_manager currently exposes its component directory"
+    },
+    {
       "header": "communication/include/communication_gmr.h",
       "reason": "internal bootstrap and mapping helper of the communication component"
     },
@@ -502,6 +506,10 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "comm_service_prepare_manifest",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "comm_service_running",
           "state": "IMPLEMENTED"
         },
@@ -556,6 +564,22 @@
         {
           "name": "finish_manifest",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_set_manifest_test_mode",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_set_manifest_active_revision",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_claim_manifest",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_finish_manifest",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
@@ -604,6 +628,10 @@
         {
           "name": "comm_adapter_set_rtu_directory_base",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_set_rtu_manifest_mailbox_base",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
@@ -624,6 +652,10 @@
       "operations": [
         {
           "name": "comm_mqtt_session_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_mqtt_session_init_manifest",
           "state": "IMPLEMENTED"
         },
         {

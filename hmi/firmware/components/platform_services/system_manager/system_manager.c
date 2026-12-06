@@ -11,6 +11,30 @@
 #include "hmi_storage_port.h"
 static hmi_gmr_config_t *bench_config;
 #endif
+#if CONFIG_HMI_MANIFEST_TEST_MODE
+#include "test_manifest_owner.h"
+#include "hmi_storage_port.h"
+static test_manifest_owner_t manifest_owner;
+/* Explicit, bounded test-only address range; never seed production data. */
+static bool boot_manifest(void *ctx,gmr_t *registry,uint16_t static_handles,
+    const comm_span_t *spans,size_t count,uint64_t *revision)
+{
+    if(CONFIG_HMI_MANIFEST_TEST_BASE<0)return false;
+    const gmr_ledger_config_t range={static_handles+1,32,
+        (uint16_t)CONFIG_HMI_MANIFEST_TEST_BASE,GMR_LEDGER_TEXT_WORDS};
+    const hmi_record_store_t store={hmi_storage_nvs(),"hmi_hwtest","climate_v1",4096};
+    test_manifest_owner_t *owner=ctx;
+    if(!test_manifest_owner_boot(owner,registry,static_handles,&range,spans,count,&store))
+        return false;
+    *revision=hmi_gmr_config_revision(owner->config);
+    return true;
+}
+static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t length)
+{
+    const hmi_gmr_config_status_t result=test_manifest_owner_apply(ctx,revision,data,length);
+    return result==HMI_GMR_CONFIG_OK || result==HMI_GMR_CONFIG_UNCHANGED ? 0 : (int)result;
+}
+#endif
 #include "esp_check.h"
 #include "esp_log.h"
 #include "graphics_port.h"
@@ -91,6 +115,8 @@ static bool create_ui(void *context)
     (void)context;
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     return product_ui_create(monotonic_ms,bench_config);
+#elif CONFIG_HMI_MANIFEST_TEST_MODE
+    return product_ui_create(monotonic_ms,manifest_owner.config);
 #else
     return product_ui_create(monotonic_ms,NULL);
 #endif
@@ -132,6 +158,17 @@ void system_manager_start(void)
         fault(HMI_DIAG_REGISTRY,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR);
         ESP_LOGW("hmi","Energy registry bootstrap failed");
     }
+#if CONFIG_HMI_MANIFEST_TEST_MODE
+    if(energy_registered){
+        const comm_manifest_owner_t hooks={&manifest_owner,boot_manifest,apply_manifest};
+        const comm_error_t prepared=comm_service_prepare_manifest(&hooks);
+        status.configuration=prepared==COMM_OK?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;
+        if(prepared!=COMM_OK){
+            fault(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR);
+            ESP_LOGW("hmi","Isolated manifest owner not ready: %s",comm_error_name(prepared));
+        }
+    }
+#endif
 #endif
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;

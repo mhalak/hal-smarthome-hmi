@@ -390,6 +390,15 @@ static void settings() {
     const Kv base[] = {{"rtu_slave", "17"}, {"rtu_base", "100"}, {"rtu_baud", "9600"}, {"rtu_par", "none"}, {nullptr, nullptr}};
     comm_settings_t s;
     CHECK(comm_settings_load(&s, kv_get, (void *)base) == COMM_OK && s.rtu_directory_base == -1);   // absent = off
+    CHECK(s.rtu_mailbox_base == -1);
+    for (const char *good : {"0", "3000", "65453"}) {
+        const Kv kv[] = {{"rtu_slave", "17"}, {"rtu_base", "100"}, {"rtu_baud", "9600"}, {"rtu_par", "none"}, {"rtu_mbox", good}, {nullptr, nullptr}};
+        CHECK(comm_settings_load(&s, kv_get, (void *)kv) == COMM_OK && s.rtu_mailbox_base == std::atoi(good));
+    }
+    for (const char *bad_value : {"", "-1", "65536", "abc", "1000x", " 1000", "0x10"}) {
+        const Kv kv[] = {{"rtu_slave", "17"}, {"rtu_base", "100"}, {"rtu_baud", "9600"}, {"rtu_par", "none"}, {"rtu_mbox", bad_value}, {nullptr, nullptr}};
+        CHECK(comm_settings_load(&s, kv_get, (void *)kv) == COMM_ERR_SETTING);
+    }
     for (const char *good : {"0", "1000", "65535"}) {
         const Kv kv[] = {{"rtu_slave", "17"}, {"rtu_base", "100"}, {"rtu_baud", "9600"}, {"rtu_par", "none"}, {"rtu_dir", good}, {nullptr, nullptr}};
         CHECK(comm_settings_load(&s, kv_get, (void *)kv) == COMM_OK && s.rtu_directory_base == std::atoi(good));

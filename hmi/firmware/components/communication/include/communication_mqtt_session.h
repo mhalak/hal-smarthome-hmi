@@ -27,8 +27,9 @@ extern "C" {
 #endif
 
 enum {
-    COMM_MQTT_MAX_TOPICS = COMM_MAX_SIGNALS + 5,   /* heartbeat + signals + the two named-operation filters + the two directory topics */
-    COMM_MQTT_MAX_PAYLOAD = 64
+    COMM_MQTT_MAX_TOPICS = COMM_MAX_SIGNALS + 9,   /* heartbeat + signals + named/directory filters + four manifest requests */
+    COMM_MQTT_MAX_PAYLOAD = 64,
+    COMM_MQTT_MANIFEST_PAYLOAD = 96
 };
 
 typedef struct {
@@ -69,9 +70,10 @@ typedef struct {
     bool oversize;
     bool retained;
     size_t total, received;
-    char named_topics[4][COMM_TOPIC_MAX];     /* <prefix>/+/set, <prefix>/+/read, <prefix>/_dir/page, <prefix>/_dir/field */
+    char named_topics[8][COMM_TOPIC_MAX];     /* exact management requests added only with explicit opt-in */
     char topic[COMM_TOPIC_MAX];
-    uint8_t payload[COMM_MQTT_MAX_PAYLOAD];
+    bool manifest_enabled;
+    uint8_t payload[COMM_MQTT_MANIFEST_PAYLOAD];
 
     comm_mqtt_session_stats_t stats;
 } comm_mqtt_session_t;
@@ -81,6 +83,7 @@ typedef struct {
 /* named_prefix (nullable): when set, the plan also holds <prefix>/+/set and <prefix>/+/read (#70) and the two
  * exact directory request topics <prefix>/_dir/page and <prefix>/_dir/field (#71). */
 void comm_mqtt_session_init(comm_mqtt_session_t *s, const comm_mapping_t *mapping, const char *named_prefix);
+void comm_mqtt_session_init_manifest(comm_mqtt_session_t *s, const comm_mapping_t *mapping, const char *named_prefix, bool enabled);
 int comm_mqtt_session_topic_count(const comm_mqtt_session_t *s);
 const char *comm_mqtt_session_topic(const comm_mqtt_session_t *s, int index);
 

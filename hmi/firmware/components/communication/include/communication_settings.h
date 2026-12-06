@@ -13,6 +13,7 @@
  *   rtu_slave  1..247   rtu_base  0..65535   rtu_baud  1200..115200 (standard rates)
  *   rtu_par    "none" | "even" | "odd"
  *   rtu_dir    optional base address 0..65535 of the read-only registry directory window (#71); absent = off
+ *   rtu_mbox   optional manifest mailbox base 0..65535; absent = off; address alone grants no authority (#22)
  *   t_hb       heartbeat topic     t0..t15  signal topics
  *
  * MQTT transport only (network; never in Git, never logged, absent = unassigned):
@@ -60,6 +61,7 @@ typedef struct {
     comm_parity_t rtu_parity;
     comm_network_t net;         /* parsed for the MQTT transport only */
     int32_t rtu_directory_base; /* read-only registry directory window (#71): -1 = off */
+    int32_t rtu_mailbox_base; /* -1 = off; management needs separate injected authority */
     char named_prefix[33];      /* MQTT named operations (#70): empty = off; MQTT transport only */
 } comm_settings_t;
 

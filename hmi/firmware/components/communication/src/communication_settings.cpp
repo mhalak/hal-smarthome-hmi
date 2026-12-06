@@ -57,6 +57,9 @@ comm_error_t load_rtu(comm_settings_t *out, comm_kv_get_fn get, void *ctx)
     f = fetch(get, ctx, "rtu_dir", v, sizeof v);
     if (f == kBad || (f == kPresent && !parse_uint(v, 65535, &n))) return COMM_ERR_SETTING;
     if (f == kPresent) out->rtu_directory_base = (int32_t)n;
+    f = fetch(get, ctx, "rtu_mbox", v, sizeof v);
+    if (f == kBad || (f == kPresent && !parse_uint(v, 65535, &n))) return COMM_ERR_SETTING;
+    if (f == kPresent) out->rtu_mailbox_base = (int32_t)n;
     f = fetch(get, ctx, "rtu_baud", v, sizeof v);
     if (f == kBad || (f == kPresent && !parse_uint(v, 4294967295ull, &n))) return COMM_ERR_SETTING;
     if (f == kPresent) {
@@ -155,6 +158,7 @@ extern "C" comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn 
 {
     memset(out, 0, sizeof *out);
     out->rtu_directory_base = -1;
+    out->rtu_mailbox_base = -1;
     const comm_mapping_t *base = comm_production_mapping();
     memcpy(out->signals, base->signals, sizeof(comm_signal_def_t) * base->signal_count);
     out->mapping = *base;

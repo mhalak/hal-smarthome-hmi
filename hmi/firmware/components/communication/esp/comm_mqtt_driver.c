@@ -104,6 +104,15 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             if (esp_mqtt_client_publish(ev->client, reply.topic, reply.payload, (int)reply.length, 0, 0) < 0)
                 ESP_LOGW(TAG, "a named-operation reply could not be sent");
         }
+        /* Apply only after the immediate staged reply, on this same client task.
+         * A disconnect during storage I/O revokes the adapter fence. */
+        if (have_reply && comm_service_manifest_apply_pending(&reply)) {
+            comm_service_lock();
+            const bool still = comm_mqtt_session_reply_valid(&s_session, reply_generation);
+            comm_service_unlock();
+            if (still && esp_mqtt_client_publish(ev->client, reply.topic, reply.payload, (int)reply.length, 0, 0) < 0)
+                ESP_LOGW(TAG, "manifest outcome could not be sent");
+        }
         break;
     }
     case MQTT_EVENT_DISCONNECTED:
@@ -137,6 +146,7 @@ static bool mqtt_create(void)
     cfg.session.keepalive = 30;
     cfg.session.disable_clean_session = false;      /* every session starts clean and subscribes again */
     cfg.network.reconnect_timeout_ms = 5000;
+    if (comm_service_manifest_enabled()) cfg.task.stack_size = 12288;
     cfg.buffer.size = 1024;                         /* larger payloads arrive as fragments */
     if (!strncmp(net->mqtt_uri, "mqtts://", 8)) {
 #ifdef CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
@@ -185,7 +195,7 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
     if (comm_network_validate(&settings->net) != COMM_OK) return COMM_ERR_NETWORK;
     s_settings = settings;
     comm_service_lock();
-    comm_mqtt_session_init(&s_session, &settings->mapping, settings->named_prefix);
+    comm_mqtt_session_init_manifest(&s_session, &settings->mapping, settings->named_prefix, comm_service_manifest_enabled());
     comm_service_unlock();
 
     const esp_timer_create_args_t timer = {.callback = wifi_retry_cb, .name = "comm_wifi"};
