@@ -1,4 +1,5 @@
 name: HMI reference CI
+# Public repository CI bootstrap: preserve existing validation coverage.
 on:
   pull_request:
     paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', '.github/workflows/ci-hmi.yml']
