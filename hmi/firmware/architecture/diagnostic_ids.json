@@ -14,6 +14,8 @@
      "description": "Graphics start requested.", "context": []},
     {"id": "0x010003", "name": "SYS_STARTUP_COMPLETE", "kind": "checkpoint", "status": "ACTIVE", "owner": "System Manager",
      "description": "System Manager startup finished.", "context": []},
+    {"id": "0x080001", "name": "APP_ENTRY", "kind": "checkpoint", "status": "ACTIVE", "owner": "Application",
+     "description": "Application entry point reached; early Logger and diagnostics are initialized.", "context": []},
     {"id": "0x018001", "name": "SYS_DIAG_TASK_UNAVAILABLE", "kind": "dtc", "status": "ACTIVE", "owner": "System Manager",
      "severity": "ERROR", "description": "The diagnostics publishing task could not be created.", "context": []},
     {"id": "0x038001", "name": "GFX_START_FAILED", "kind": "dtc", "status": "ACTIVE", "owner": "Graphics",

@@ -40,6 +40,9 @@ static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t
 #include "graphics_port.h"
 #include "hmi_board_pins.h"
 #include "diagnostics_manager.h"
+#include "diagnostic_core_esp.h"
+#include "diagnostic_ids.h"
+#include "diagnostic_legacy.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
 #include "freertos/FreeRTOS.h"
@@ -56,16 +59,28 @@ static bool monotonic_ms(uint64_t *out)
 
 static hmi_diag_status_t status;
 static hmi_diagnostics_t *diag;
-static void fault(hmi_diag_source_t source,uint32_t code,hmi_diag_severity_t severity)
+static hmi_dcore_t *core;
+/* Mirror a legacy report into the stable-ID core; the legacy report stays the source for the health view. */
+static void fault_detail(hmi_diag_source_t source,uint32_t code,hmi_diag_severity_t severity,const int32_t *detail)
 {
     uint64_t now;
     if(monotonic_ms(&now))(void)diagnostics_report(diag,source,code,severity,now);
+    const uint32_t id=hmi_dcore_legacy_id(source,code);
+    if(id)(void)hmi_dcore_report_dtc(core,id,detail,detail?sizeof *detail:0);
+}
+static void fault(hmi_diag_source_t source,uint32_t code,hmi_diag_severity_t severity)
+{
+    fault_detail(source,code,severity,NULL);
 }
 static void observe_fault(bool active,bool *previous,uint32_t code)
 {
     if(active==*previous)return;
     if(active)fault(HMI_DIAG_COMMUNICATION,code,HMI_DIAG_WARNING);
-    else (void)diagnostics_clear(diag,HMI_DIAG_COMMUNICATION,code);
+    else{
+        (void)diagnostics_clear(diag,HMI_DIAG_COMMUNICATION,code);
+        const uint32_t id=hmi_dcore_legacy_id(HMI_DIAG_COMMUNICATION,code);
+        if(id)(void)hmi_dcore_clear_dtc(core,id);
+    }
     *previous=active;
 }
 static void publish_status(void)
@@ -129,6 +144,8 @@ void system_manager_start(void)
 {
     ESP_LOGI("hmi","System startup: reset reason=%d (esp_reset_reason_t)",(int)esp_reset_reason());
     diag=diagnostics_global();
+    core=diagnostic_core_global();
+    (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_STARTUP_BEGIN);
     status.system=HMI_COMPONENT_STARTING;
     status.registry=HMI_COMPONENT_STARTING;status.configuration=HMI_COMPONENT_STARTING;
     status.graphics=HMI_COMPONENT_STARTING;status.communication=HMI_COMPONENT_STARTING;
@@ -144,7 +161,7 @@ void system_manager_start(void)
         const hmi_gmr_config_status_t boot=hmi_climate_bench_boot(gmr_global(),&store,&bench_config);
         status.configuration=boot==HMI_GMR_CONFIG_OK?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;
         if(boot!=HMI_GMR_CONFIG_OK){
-            fault(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR);
+            fault_detail(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR,&(const int32_t){(int32_t)boot});
             ESP_LOGW("hmi","Bench climate configuration unavailable: %d",(int)boot);
         }
     }else{
@@ -169,7 +186,7 @@ void system_manager_start(void)
         const comm_error_t prepared=comm_service_prepare_manifest(&hooks);
         status.configuration=prepared==COMM_OK?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;
         if(prepared!=COMM_OK){
-            fault(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR);
+            fault_detail(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR,&(const int32_t){(int32_t)prepared});
             ESP_LOGW("hmi","Isolated manifest owner not ready: %s",comm_error_name(prepared));
         }
     }
@@ -177,11 +194,12 @@ void system_manager_start(void)
 #endif
     ESP_LOGI("hmi","Start graphics: free heap=%lu, minimum free heap=%lu",
         (unsigned long)esp_get_free_heap_size(),(unsigned long)esp_get_minimum_free_heap_size());
+    (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_GRAPHICS_START);
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;
     if(graphics!=GRAPHICS_READY){
         status.system=HMI_COMPONENT_FAILED;
-        fault(HMI_DIAG_GRAPHICS,HMI_DIAG_ERR_BOOT,HMI_DIAG_CRITICAL);
+        fault_detail(HMI_DIAG_GRAPHICS,HMI_DIAG_ERR_BOOT,HMI_DIAG_CRITICAL,&(const int32_t){(int32_t)graphics});
         publish_status();
         ESP_LOGE("hmi","Graphics startup failed: %d",(int)graphics);
     }
@@ -202,7 +220,7 @@ void system_manager_start(void)
     status.communication=comm==COMM_OK?HMI_COMPONENT_STARTING:
         comm==COMM_ERR_DISABLED?HMI_COMPONENT_DISABLED:HMI_COMPONENT_FAILED;
     if(comm!=COMM_OK&&comm!=COMM_ERR_DISABLED){
-        fault(HMI_DIAG_COMMUNICATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR);
+        fault_detail(HMI_DIAG_COMMUNICATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR,&(const int32_t){(int32_t)comm});
         ESP_LOGW("hmi","communication service not started: %s",comm_error_name(comm));
     }
     }else status.communication=HMI_COMPONENT_DISABLED;
@@ -214,4 +232,5 @@ void system_manager_start(void)
         (void)diagnostics_publish_status(diag,&status);
         ESP_LOGW("hmi","Diagnostics task unavailable; initial snapshot only");
     }
+    (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_STARTUP_COMPLETE);
 }
