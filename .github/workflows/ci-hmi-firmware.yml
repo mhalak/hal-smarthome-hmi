@@ -79,7 +79,13 @@ jobs:
               idf.py -C hmi/firmware -D SDKCONFIG_DEFAULTS="$defaults" set-target esp32s3
               idf.py -C hmi/firmware -D SDKCONFIG_DEFAULTS="$defaults" build
               if [ "$HMI_VARIANT" = bench ]; then grep -qx "CONFIG_HMI_DEVELOPMENT_SIMULATOR=y" hmi/firmware/sdkconfig; else ! grep -qx "CONFIG_HMI_DEVELOPMENT_SIMULATOR=y" hmi/firmware/sdkconfig; fi
-              if [ "$HMI_VARIANT" = hwtest ]; then grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig; else ! grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig; fi
+              if [ "$HMI_VARIANT" = hwtest ]; then
+                grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig
+                grep -qx "CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y" hmi/firmware/sdkconfig
+              else
+                ! grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig
+                grep -qx "CONFIG_PARTITION_TABLE_SINGLE_APP=y" hmi/firmware/sdkconfig
+              fi
               git -C "$IDF_PATH" describe --tags > hmi/firmware/build/idf_version.txt
             '
       - name: Verify the dependency lock did not drift

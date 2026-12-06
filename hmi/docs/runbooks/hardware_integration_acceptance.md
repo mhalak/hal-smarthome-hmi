@@ -8,8 +8,8 @@ site credentials, addresses or production configuration in Git.
 ## Entry and recovery gates
 
 - [ ] Record the exact final public main SHA after #22 and #27 merge, reference
-  and coverage runs (each measured scope >=90%), and both successful firmware
-  variants. For a test/doc-only final SHA, manually dispatch the firmware
+  and coverage runs (each measured scope >=90%), and all three successful firmware
+  variants (production, bench, hwtest). For a test/doc-only final SHA, manually dispatch the firmware
   workflow on that exact SHA; do not reuse a prior SHA's artifacts as evidence.
 - [ ] Record ESP-IDF image/version, dependency-lock SHA256, artifact IDs,
   variant, app/bootloader/partition SHA256 and sizes from the corresponding
@@ -21,7 +21,9 @@ site credentials, addresses or production configuration in Git.
   method and permission; no blanket NVS erase.
 - [ ] Obtain explicit USB bench-flash authorization first. Disconnect all
   live bus/network/equipment paths. Use only the matching artifact flash
-  arguments and authorized firmware variant. Record serial boot logs. Flash
+  arguments and authorized firmware variant. `hwtest` has a larger factory
+  app partition than production/bench: use its matching partition table and
+  restore the known-good layout and image together during recovery. Record serial boot logs. Flash
   success alone is not evidence of working UI.
 
 ## Test matrix
