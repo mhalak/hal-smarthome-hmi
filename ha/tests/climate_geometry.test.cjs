@@ -98,3 +98,36 @@ test('guards found by mutation checks: nested path traversal, hole fully outside
  assert.equal(g.normalizeSurface({image:{ref:'/local/a.jpg',width:g.MAX_DIMENSION||16384,height:16384}},[]).errors.length,0);
  assert.equal(g.normalizeSurface({image:{ref:'/local/a.jpg',width:16385,height:100}},[]).errors.length,1);
 });
+
+test('cover alignment preserves the reference canvas, with bounded pan and uniform zoom',()=>{
+ const image={ref:'/local/plan.png',width:800,height:400};
+ const center={aspect_ratio:1,zoom:1,pan_x:.5,pan_y:.5};
+ assert.deepEqual(g.imagePlacement(image,center),{width:2,height:1,left:-.5,top:0});
+ assert.deepEqual(g.imagePlacement(image,{...center,pan_x:0}),{width:2,height:1,left:0,top:0});
+ assert.deepEqual(g.imagePlacement(image,{...center,pan_x:1}),{width:2,height:1,left:-1,top:0});
+ assert.deepEqual(g.imagePlacement({...image,width:400,height:800},{...center,aspect_ratio:2}),{width:1,height:4,left:0,top:-1.5});
+ assert.deepEqual(g.imagePlacement(image,{...center,zoom:2,pan_y:1}),{width:4,height:2,left:-1.5,top:-1});
+ assert.deepEqual(g.imagePlacement(image,{...center,aspect_ratio:2}),{width:1,height:1,left:0,top:0});
+ assert.equal(g.imagePlacement(image,{...center,zoom:0}),null);
+ assert.equal(g.imagePlacement({...image,width:0},center),null);
+ assert.equal(g.imagePlacement(null,center),null);
+ assert.equal(g.imagePlacement({...image,width:0.5},center),null);
+ assert.equal(g.imagePlacement({...image,width:16385},center),null);
+});
+test('optional alignment survives normalization and JSON round-trip; invalid alignment fails closed',()=>{
+ const image={ref:'/local/plan.png',width:800,height:400};
+ const alignment={aspect_ratio:1,zoom:1.5,pan_x:0,pan_y:1};
+ const cfg={image,alignment,markers:{room:[.2,.4]},masks:{room:[{outer:sq(.1,.1,.2)}]}};
+ const result=g.normalizeSurface(cfg,['room']);
+ assert.deepEqual(result.errors,[]);
+ assert.deepEqual(result.surface.alignment,alignment);
+ assert.deepEqual(result.surface.markers,cfg.markers);
+ assert.deepEqual(g.normalizeSurface(plain(result.surface),['room']),result);
+ assert.notEqual(result.surface.alignment,alignment);
+ assert.equal(g.normalizeSurface({alignment},[]).surface.alignment.aspect_ratio,1,'preserve reference even without image');
+ assert.equal(g.normalizeSurface({image},[]).surface.alignment,undefined,'legacy unchanged');
+ for(const invalid of [null,{}, {...alignment,aspect_ratio:0},{...alignment,aspect_ratio:Infinity},{...alignment,aspect_ratio:1e20},{...alignment,zoom:.9},{...alignment,zoom:9},{...alignment,pan_x:-.1},{...alignment,pan_y:1.1},{...alignment,pan_x:'0'}]){
+  const r=g.normalizeSurface({image,alignment:invalid},[]);
+  assert.deepEqual(r.errors,['invalid image alignment']);assert.equal(r.surface.image,null);
+ }
+});

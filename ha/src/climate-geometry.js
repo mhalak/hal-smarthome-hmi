@@ -134,6 +134,15 @@ function normalizeRegionBindings(input,regions,zones,errors){
  }
  return result;
 }
+// Fixed reference canvas; pan fractions select a position in the excess image area.
+const validAlignment=a=>mapping(a)&&num(a.aspect_ratio)&&a.aspect_ratio>=1/MAX_DIMENSION&&a.aspect_ratio<=MAX_DIMENSION&&
+ num(a.zoom)&&a.zoom>=1&&a.zoom<=8&&num(a.pan_x)&&a.pan_x>=0&&a.pan_x<=1&&num(a.pan_y)&&a.pan_y>=0&&a.pan_y<=1;
+function imagePlacement(image,alignment){
+ if(!mapping(image)||!Number.isInteger(image.width)||!Number.isInteger(image.height)||image.width<=0||image.height<=0||image.width>MAX_DIMENSION||image.height>MAX_DIMENSION||!validAlignment(alignment))return null;
+ const relative=(image.width/image.height)/alignment.aspect_ratio;
+ const width=Math.max(1,relative)*alignment.zoom,height=Math.max(1,1/relative)*alignment.zoom;
+ return {width,height,left:width===1?0:-(width-1)*alignment.pan_x||0,top:height===1?0:-(height-1)*alignment.pan_y||0};
+}
 const copyMask=m=>({outer:m.outer.map(v=>[v[0],v[1]]),holes:(m.holes||[]).map(h=>h.map(v=>[v[0],v[1]]))});
 function normalizeSurface(cfg,zoneIds){
  const errors=[],surface={image:null,markers:{},masks:{}};
@@ -144,6 +153,11 @@ function normalizeSurface(cfg,zoneIds){
   const i=cfg.image;
   if(mapping(i)&&validImageRef(i.ref)&&Number.isInteger(i.width)&&Number.isInteger(i.height)&&i.width>0&&i.height>0&&i.width<=MAX_DIMENSION&&i.height<=MAX_DIMENSION)surface.image={ref:i.ref,width:i.width,height:i.height};
   else errors.push('invalid image');
+ }
+ if(cfg.alignment!==undefined){
+  if(validAlignment(cfg.alignment)){
+   const {aspect_ratio,zoom,pan_x,pan_y}=cfg.alignment;surface.alignment={aspect_ratio,zoom,pan_x,pan_y};
+  }else{errors.push('invalid image alignment');surface.image=null;}
  }
  const entries=v=>mapping(v)?Object.entries(v):(v===undefined?[]:(errors.push('expected a mapping'),[]));
  for(const [id,p] of entries(cfg.markers)){
@@ -175,6 +189,6 @@ function normalizeLayout(layout,zonesBySurface){
  }
  return {layout:out,errors,unknown};
 }
-const api={GEOMETRY_VERSION,MAX_VERTICES,MAX_HOLES,MAX_MASKS,MAX_REGIONS,MAX_REGION_RINGS,MAX_RING_VERTICES,MAX_REGION_SURFACE_VERTICES,validRegionId,validRegion,validPoint,pointerToNormalized,validPolygon,validMask,pointInMask,nearestVertex,movePoint,insertPoint,removePoint,validImageRef,normalizeSurface,normalizeLayout};
+const api={GEOMETRY_VERSION,MAX_VERTICES,MAX_HOLES,MAX_MASKS,MAX_REGIONS,MAX_REGION_RINGS,MAX_RING_VERTICES,MAX_REGION_SURFACE_VERTICES,validRegionId,validRegion,validPoint,pointerToNormalized,validPolygon,validMask,pointInMask,nearestVertex,movePoint,insertPoint,removePoint,validImageRef,imagePlacement,normalizeSurface,normalizeLayout};
 if(typeof module==='object'&&module.exports)module.exports=api;else root.SmartHomeClimateGeometry=api;
 })(typeof globalThis!=='undefined'?globalThis:this);

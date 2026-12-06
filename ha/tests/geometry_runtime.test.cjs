@@ -104,3 +104,26 @@ test('imported compound paths render holes and disjoint regions as one mask per 
    assert.equal(cfg.geometry.surfaces.overview.bindings.orphan,'missing');
  }finally{delete sandbox.document;}
 });
+
+test('runtime clips the uniformly scaled background against a fixed reference canvas and mask coordinates',()=>{
+ const cfg=plain(config);
+ cfg.geometry.surfaces.overview.alignment={aspect_ratio:1,zoom:1,pan_x:.25,pan_y:.5};
+ const card=Object.create(SmartHomeClimateCard.prototype);
+ card.registry=true;card.floors=floors;card.floor='overview';card.selections=registrySelections(cfg);card.humidityEntities={};card._hass=ha;
+ card.geometry=normalizeRegistryGeometry(cfg.geometry,floors);
+ const nodes=new Map();card.shadowRoot={querySelector:k=>{if(!nodes.has(k))nodes.set(k,domNode(k));return nodes.get(k)}};
+ sandbox.document={createElement:domNode,createElementNS:(_,tag)=>domNode(tag)};
+ try{
+  card.buildGeometry('overview');
+  const stage=card.geometryStage,[img,svg]=stage.children;
+  assert.equal(stage.style.aspectRatio,'1 / 1');
+  assert.equal(img.width,800);assert.equal(img.height,400);
+  assert.equal(img.style.position,'absolute');assert.equal(img.style.width,'200%');assert.equal(img.style.height,'100%');
+  assert.equal(img.style.left,'-25%');assert.equal(img.style.top,'0%');
+  assert.equal(svg.attrs.viewBox,'0 0 1 1');
+  assert.equal(geometryPath({rings:[[[0,0],[4e-7,0],[4e-7,1],[0,1]]]},1,1),'M0 0 L4e-7 0 L4e-7 1 L0 1 Z');
+  assert.equal(svg.children[0].attrs.d,'M0 0 L1 0 L1 1 L0 1 Z M0.2 0.2 L0.4 0.2 L0.4 0.4 L0.2 0.4 Z');
+  img.naturalWidth=800;img.naturalHeight=400;img.onload();assert.notEqual(stage.hidden,true);
+  img.naturalWidth=799;img.naturalHeight=400;img.onload();assert.equal(stage.hidden,true,'wrong actual dimensions must fail closed');
+ }finally{delete sandbox.document;}
+});

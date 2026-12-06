@@ -330,7 +330,7 @@ function normalizeRegistryGeometry(raw,floors){
   return globalThis.SmartHomeClimateGeometry.normalizeLayout(raw,geometryRegistry(floors));
 }
 function geometryPath(mask,width,height){
-  const ring=points=>points.map(([x,y],i)=>(i?'L':'M')+Number((x*width).toFixed(6))+' '+Number((y*height).toFixed(6))).join(' ')+' Z';
+  const ring=points=>points.map(([x,y],i)=>(i?'L':'M')+String(x*width)+' '+String(y*height)).join(' ')+' Z';
   return (mask.rings||[mask.outer,...(mask.holes||[])]).map(ring).join(' ');
 }
 function geometryTarget(surface,id,floors,selections,humidity,hass){
@@ -388,9 +388,15 @@ class SmartHomeClimateCard extends HTMLElement {
     const map=this.shadowRoot.querySelector('.map-wrap'),surface=this.geometrySurface(key);
     this.geometryStage=null;this.geometryEls=new Map();
     if(!surface?.image){map.replaceChildren();return;}
-    const {ref,width,height}=surface.image;
+    const {ref,width:sourceWidth,height:sourceHeight}=surface.image;
+    const placement=surface.alignment?globalThis.SmartHomeClimateGeometry.imagePlacement(surface.image,surface.alignment):null;
+    const width=placement?surface.alignment.aspect_ratio:sourceWidth,height=placement?1:sourceHeight;
     const stage=document.createElement('div');stage.className='geometry-stage';stage.style.aspectRatio=width+' / '+height;
-    const img=document.createElement('img');img.className='geometry-image';img.alt='';img.width=width;img.height=height;
+    const img=document.createElement('img');img.className='geometry-image';img.alt='';img.width=sourceWidth;img.height=sourceHeight;
+    if(placement){
+      img.style.position='absolute';img.style.objectFit='contain';img.style.width=placement.width*100+'%';img.style.height=placement.height*100+'%';
+      img.style.left=placement.left*100+'%';img.style.top=placement.top*100+'%';
+    }
     const overlay=svgNode('svg',{viewBox:'0 0 '+width+' '+height,class:'geometry-overlay',role:'group','aria-label':'Temperature regions'});
     const imported=Object.entries(surface.bindings||{}).map(([region,target])=>({target,...surface.regions[region]}));
     const items=new Set([...Object.keys(surface.masks),...Object.keys(surface.markers),...imported.map(mask=>mask.target)]);
@@ -423,7 +429,13 @@ class SmartHomeClimateCard extends HTMLElement {
       else {map.hidden=true;this.shadowRoot.querySelector('.legend').hidden=true;}
     };
     img.onerror=failed;
-    img.onload=()=>{if(img.naturalWidth&&img.naturalHeight&&Math.abs((img.naturalWidth/img.naturalHeight)/(width/height)-1)>0.01)failed();};
+    img.onload=()=>{
+      if(!img.naturalWidth||!img.naturalHeight)return;
+      const wrongRatio=placement
+        ? img.naturalWidth*sourceHeight!==img.naturalHeight*sourceWidth
+        : Math.abs((img.naturalWidth/img.naturalHeight)/(sourceWidth/sourceHeight)-1)>0.01;
+      if(wrongRatio)failed();
+    };
     img.src=ref;
     this.updateGeometry(key);
   }
