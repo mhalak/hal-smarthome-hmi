@@ -21,7 +21,7 @@ test('a new panel is empty, clean and has nothing selected',()=>{
  assert.equal(v.surface,null);assert.deepEqual(v.rows,[]);assert.deepEqual(v.targets,[]);assert.deepEqual(v.orphans,[]);
  assert.deepEqual(v.surfaces.map(s=>[s.id,s.regions,s.selected]),[['overview',0,false],['ha:f1',0,false]]);
  assert.equal(v.dirty,false);assert.equal(v.status.ok,true);
- assert.deepEqual(v.can,{import:false,assign:false,unassign:false,remove:false,undo:false,redo:false,save:false});
+ assert.deepEqual(v.can,{import:false,align:false,assign:false,unassign:false,remove:false,undo:false,redo:false,save:false});
 });
 
 test('choosing a surface lists its zones as bind targets; an unknown surface is refused and changes nothing',()=>{
@@ -68,24 +68,40 @@ test('an import needs a chosen surface and a valid file; a rejected import leave
  assert.equal(two.status.details[2].code,'unsupported_transform');
  assert.match(two.status.text,/3 problems/);assert.deepEqual(two.state,base.state);
  assert.deepEqual(panel.dispatch(base,{type:'select_region',region:'ghost'}).status.details,[]);
- const bare=onFloor();
- const noImage=panel.dispatch(bare,{type:'import_svg',svg:SVG('<path id="a" d="M0 0 H80 V60 Z"/>','0 0 100 100')});
- assert.equal(noImage.status.code,'image_required');assert.match(noImage.status.text,/image first/i);assert.deepEqual(noImage.state,bare.state);
+ // no image needed: the SVG viewBox is the reference canvas
+ const bare=panel.dispatch(onFloor(),{type:'import_svg',svg:SVG('<path id="a" d="M0 0 H80 V60 Z"/>','0 0 100 100')});
+ assert.equal(bare.status.ok,true);assert.equal(panel.view(bare).alignment.aspect_ratio,1);
 });
 
-test('the aspect ratio of the file must match the surface image, on import and on image replacement',()=>{
- const withImg=go(onFloor(),{type:'set_image',image:img});
- assert.equal(withImg.status.ok,true);
- const r=panel.dispatch(withImg,{type:'import_svg',svg:SVG('<path id="a" d="M0 0 H80 V60 Z"/>','0 0 100 100')});
- assert.equal(r.status.code,'aspect_mismatch');assert.match(r.status.text,/aspect ratio/i);assert.deepEqual(r.state,withImg.state);
- const ok=go(withImg,{type:'import_svg',svg:REGIONS});
- assert.equal(ok.status.ok,true);
- const square=panel.dispatch(ok,{type:'set_image',image:{ref:'/local/x/sq.png',width:500,height:500}});
- assert.equal(square.status.code,'aspect_mismatch');assert.deepEqual(square.state,ok.state,'the old image and the regions stay');
- const same=panel.dispatch(ok,{type:'set_image',image:{ref:'/local/x/plan2.png',width:1600,height:1200}});
- assert.equal(same.status.ok,true);assert.equal(same.state.raw.surfaces['ha:f1'].image.ref,'/local/x/plan2.png');
- const bad=panel.dispatch(ok,{type:'set_image',image:{ref:'data:image/png;base64,AA',width:1,height:1}});
- assert.equal(bad.status.code,'invalid_image');assert.match(bad.status.text,/image/i);
+test('alignment: the viewBox fixes the reference canvas; any image ratio is cropped to cover it, with zoom and pan',()=>{
+ const sq=SVG('<path id="a" d="M0 0 H80 V60 Z"/>','0 0 100 100');
+ const m=go(onFloor(),{type:'import_svg',svg:sq});
+ assert.equal(panel.view(m).can.align,true);assert.deepEqual(panel.view(m).alignment,{aspect_ratio:1,zoom:1,pan_x:0.5,pan_y:0.5});
+ assert.equal(panel.view(m).background,null,'no image yet');
+ const withImage=go(m,{type:'set_image',image:img});
+ const bg=panel.view(withImage).background;
+ assert.equal(bg.ref,img.ref);
+ // 800x600 over a 1:1 canvas: the width exceeds the canvas by 1/3, centred
+ assert.ok(Math.abs(bg.height-1)<1e-12&&Math.abs(bg.width-800/600)<1e-12&&Math.abs(bg.left+(800/600-1)/2)<1e-12&&bg.top===0);
+ const zoomed=go(withImage,{type:'set_alignment',zoom:2,pan_x:0,pan_y:1});
+ assert.equal(zoomed.status.text,'Alignment set.');
+ const z=panel.view(zoomed);assert.deepEqual([z.alignment.zoom,z.alignment.pan_x,z.alignment.pan_y],[2,0,1]);
+ assert.equal(z.background.left,0);assert.ok(Math.abs(z.background.top+(z.background.height-1))<1e-12);
+ assert.equal(z.dirty,true);assert.equal(go(zoomed,{type:'undo'}).status.text,'Undone.');
+ // rejected: state unchanged, plain text
+ const bad=panel.dispatch(withImage,{type:'set_alignment',zoom:99,pan_x:0.5,pan_y:0.5});
+ assert.equal(bad.status.code,'invalid_alignment');assert.match(bad.status.text,/zoom is 1 to 8/);assert.deepEqual(bad.state,withImage.state);
+ const noRef=panel.dispatch(go(onFloor(),{type:'set_image',image:img}),{type:'set_alignment',zoom:1,pan_x:0.5,pan_y:0.5});
+ assert.equal(noRef.status.code,'no_reference');assert.equal(panel.view(go(onFloor(),{type:'set_image',image:img})).can.align,false);
+ assert.equal(panel.dispatch(fresh(),{type:'set_alignment',zoom:1,pan_x:0,pan_y:0}).status.code,'no_surface');
+ // a second file must keep the reference ratio; the image can be replaced by any ratio and cleared
+ const other=panel.dispatch(withImage,{type:'import_svg',svg:REGIONS});
+ assert.equal(other.status.code,'aspect_mismatch');assert.deepEqual(other.state,withImage.state);
+ const swapped=panel.dispatch(withImage,{type:'set_image',image:{ref:'/local/x/sq.png',width:500,height:500}});
+ assert.equal(swapped.status.ok,true);assert.equal(panel.view(swapped).background.width,1);
+ const bad2=panel.dispatch(withImage,{type:'set_image',image:{ref:'data:image/png;base64,AA',width:1,height:1}});
+ assert.equal(bad2.status.code,'invalid_image');
+ assert.equal(panel.dispatch(withImage,{type:'set_image',image:{ref:'/local/x/p.png',width:800,height:600}}).state.raw.surfaces['ha:f1'].alignment.zoom,1);
 });
 
 test('selecting, highlighting and clearing a region; unknown regions are refused',()=>{
@@ -194,7 +210,7 @@ test('preview numbers are lossless: no rounding, only digits, dots, exponents an
 
 test('every reducer and import error has a specific plain-text message; unknown codes are neutral and sanitized',()=>{
  const codes=['unknown_surface','unknown_zone','unknown_region','unknown_mask','invalid_image','invalid_point','invalid_polygon','invalid_mask','invalid_vertex',
-  'invalid_import','aspect_mismatch','image_required','image_in_use','not_bound','no_draft','duplicate_vertex','too_many_vertices','too_many_masks','nothing_to_undo','nothing_to_redo','unknown_action',
+  'invalid_import','aspect_mismatch','image_in_use','no_reference','reference_required','invalid_alignment','not_bound','no_draft','duplicate_vertex','too_many_vertices','too_many_masks','nothing_to_undo','nothing_to_redo','unknown_action',
   'no_surface','no_region_selected',
   'duplicate_id','invalid_id','invalid_viewbox','malformed_markup','missing_id','no_regions','not_svg','too_large','too_many_regions','unsupported_attribute',
   'unsupported_doctype','unsupported_element','unsupported_fill_rule','unsupported_markup','unsupported_transform','degenerate_ring','malformed_path','out_of_view',

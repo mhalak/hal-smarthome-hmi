@@ -5,6 +5,7 @@
 (function(root){
 'use strict';
 const E=(typeof module==='object'&&module.exports)?require('./climate-editor.js'):root.SmartHomeClimateEditor;
+const G=(typeof module==='object'&&module.exports)?require('./climate-geometry.js'):root.SmartHomeClimateGeometry;
 const P=(typeof module==='object'&&module.exports)?require('./climate-svg-import.js'):root.SmartHomeClimateSvgImport;
 const VIEWBOX='0 0 1 1';
 const OPACITY=0.34;
@@ -25,7 +26,9 @@ const MESSAGES={
  invalid_import:'The imported regions are not valid.',
  aspect_mismatch:'The aspect ratio does not match the surface image.',
  image_in_use:'Remove the regions before clearing the image: they are shaped to its aspect ratio.',
- image_required:'Set the surface image first: regions are checked against its aspect ratio.',
+ reference_required:'These regions have no known reference canvas: import the mask file again before setting an image.',
+ no_reference:'Import a mask file first: its viewBox fixes the reference canvas the image is aligned to.',
+ invalid_alignment:'The alignment is not valid: zoom is 1 to 8, pan is 0 to 1.',
  not_bound:'The region is not bound to a target.',
  no_draft:'There is no polygon being drawn.',
  duplicate_vertex:'That point is already part of the polygon.',
@@ -119,6 +122,10 @@ const INTENTS={
   }
   return accept(m,{state:next},'Imported '+count(E.listRegions(next,m.ui.surface).length,'region','regions')+'.');
  },
+ set_alignment(m,i){
+  const bad_=needSurface(m);if(bad_)return refuse(m,bad_);
+  return viaEditor(m,{type:'set_alignment',surface:m.ui.surface,zoom:i.zoom,pan_x:i.pan_x,pan_y:i.pan_y},'Alignment set.');
+ },
  set_image(m,i){
   const bad_=needSurface(m);if(bad_)return refuse(m,bad_);
   return viaEditor(m,{type:'set_image',surface:m.ui.surface,image:i.image},'Image set.');
@@ -166,14 +173,19 @@ function view(model){
  const raw=ui.surface&&state.raw.surfaces[ui.surface]&&state.raw.surfaces[ui.surface].bindings;
  const orphans=raw&&typeof raw==='object'?Object.keys(raw).filter(id=>!ids.has(id)&&typeof raw[id]==='string').map(id=>({region:id,target:raw[id]})):[];
  const dirty=E.isDirty(state);
+ const norm=ui.surface?G.normalizeSurface(state.raw.surfaces[ui.surface],state.zones[ui.surface]).surface:null;
+ const alignment=norm&&norm.alignment?{...norm.alignment}:null;
+ // Background image rectangle as fractions of the reference canvas, from the shared runtime helper.
+ const placement=alignment&&norm.image?G.imagePlacement(norm.image,alignment):null;
+ const background=placement?{ref:norm.image.ref,left:placement.left,top:placement.top,width:placement.width,height:placement.height}:null;
  return {
   surface:ui.surface,
   surfaces:Object.keys(state.zones).map(id=>({id,selected:id===ui.surface,regions:E.listRegions(state,id).length})),
-  rows,orphans,
+  rows,orphans,alignment,background,
   targets:ui.surface?state.zones[ui.surface].map(id=>({id,uses:rows.filter(r=>r.target===id).length,current:!!selected&&selected.target===id})):[],
   retained:state.retained.slice(),
   dirty,
-  can:{import:!!ui.surface,assign:!!selected,unassign:!!selected&&selected.bound,remove:!!selected,
+  can:{import:!!ui.surface,align:!!alignment,assign:!!selected,unassign:!!selected&&selected.bound,remove:!!selected,
    undo:state.past.length>0,redo:state.future.length>0,save:dirty},
   status:model.status
  };
