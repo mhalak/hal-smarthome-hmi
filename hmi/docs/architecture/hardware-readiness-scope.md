@@ -30,3 +30,5 @@ or approved signatures. Do not implement a placeholder just to change its status
 
 A passing architecture/catalog check demonstrates static boundary and traceability
 rules; it does not demonstrate runtime authorization or physical behavior.
+
+Physical handoff uses the [hardware integration acceptance protocol](../runbooks/hardware_integration_acceptance.md); it is not itself physical evidence.
