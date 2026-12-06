@@ -63,10 +63,16 @@ const ACTIONS={
   if(surfaceOf(s,a.surface))return fail(s,'unknown_surface');
   const r=G.normalizeSurface({image:a.image},[]);
   if(r.errors.length||!r.surface.image)return fail(s,'invalid_image');
+  // The regions were validated against the current image's aspect ratio: a replacement must keep it (same 1% tolerance).
+  const cur=G.normalizeSurface(s.raw.surfaces[a.surface],s.zones[a.surface]).surface;
+  if(cur.image&&cur.regions&&Object.keys(cur.regions).length&&!P.aspectMatches({view:{width:cur.image.width,height:cur.image.height}},r.surface.image))return fail(s,'aspect_mismatch');
   const raw=clone(s.raw);rawSurface(raw,a.surface).image=r.surface.image;return commit(s,raw);
  },
  clear_image(s,a){
   if(surfaceOf(s,a.surface))return fail(s,'unknown_surface');
+  // Regions are normalized against this image's aspect ratio: clearing it and adding another would stretch them.
+  const cur=G.normalizeSurface(s.raw.surfaces[a.surface],s.zones[a.surface]).surface;
+  if(cur.image&&cur.regions&&Object.keys(cur.regions).length)return fail(s,'image_in_use');
   const raw=clone(s.raw);delete rawSurface(raw,a.surface).image;return commit(s,raw);
  },
  place_marker(s,a){
@@ -133,7 +139,8 @@ const ACTIONS={
   const r=P.parse(a.svg);
   if(r.errors.length)return fail(s,'import_'+r.errors[0].code);
   const cur=G.normalizeSurface(s.raw.surfaces[a.surface],s.zones[a.surface]).surface;
-  if(cur.image&&!P.aspectMatches(r,cur.image))return fail(s,'aspect_mismatch');
+  if(!cur.image)return fail(s,'image_required');
+  if(!P.aspectMatches(r,cur.image))return fail(s,'aspect_mismatch');
   const chk=G.normalizeSurface({regions:r.regions},[]);
   if(chk.errors.length)return fail(s,'invalid_import');
   const raw=clone(s.raw);rawSurface(raw,a.surface).regions=chk.surface.regions;return commit(s,raw);

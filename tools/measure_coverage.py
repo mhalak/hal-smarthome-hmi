@@ -62,7 +62,8 @@ def summary(output):
     if not files or not native["line_total"] or not python["num_statements"]:
         raise RuntimeError("Missing native or Python coverage")
     expected_js = {"dist/ha/www/smarthome-climate.js", "ha/src/climate-editor.js",
-                   "ha/src/climate-geometry.js", "ha/src/climate-svg-import.js"}
+                   "ha/src/climate-geometry.js", "ha/src/climate-svg-import.js",
+                   "ha/src/climate-editor-panel.js"}
     # The bundle contains history and geometry; report direct helper tests
     # separately rather than misrepresenting the combined percent.
     if not expected_js <= set(js) or any(not js[p].get("LF") for p in expected_js):
