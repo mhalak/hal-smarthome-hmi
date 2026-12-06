@@ -121,3 +121,19 @@ Not covered here, and verified separately on a real Home Assistant: rendering th
 drag and drop, image upload and its authorization, and persisting `toStored(model)` through the card editor's config-changed
 event.
 
+
+## Editor DOM layer (`ha/src/climate-editor-dom.js`, #32/#33)
+
+Draws the panel model and turns user actions into panel intents; not bundled into the card yet. `create({document, root,
+stored, zonesBySurface, readText, uploadImage, save})` renders into `root` and returns `{render, dispatch, model, view, stored}`.
+Everything environment-specific is injected: `readText(file)` (default `file.text()`), `uploadImage(file) -> {ref, width,
+height}` (the one place that talks to a Home Assistant upload endpoint; omitted = the image control is disabled) and
+`save(storedGeometry)` (the host writes the card configuration; `configChanged(config, stored)` builds the `config-changed`
+detail `{config: {...config, geometry}}`). Only `textContent`, `setAttribute` and generated numeric SVG paths are used, never
+`innerHTML`.
+
+Behavior: files are gated before they are read (SVG 1 MiB; PNG/JPEG/WebP up to 10 MiB), the reducer validates the result again; a
+failed read, upload or save changes nothing and never echoes the error; controls are disabled while an operation runs and an
+answer that arrives after the user switched surface is dropped; zoom/pan sliders preview live (same `imagePlacement` and paths as
+the runtime) and commit one undoable `set_alignment` on `change`; region rows and preview paths select, and hovering a row
+highlights its path. The save button marks the state saved only after `save` resolves.
