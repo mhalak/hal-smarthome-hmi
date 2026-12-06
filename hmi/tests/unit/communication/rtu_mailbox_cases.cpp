@@ -552,6 +552,79 @@ static void the_mqtt_transport_ignores_the_mailbox(const comm_mapping_t *m) {
     CHECK(au.principal_calls == 0);
 }
 
+// Host-only revision interposition: the production registry remains real, including its revision increments.
+static gmr_t *race_registry = nullptr;
+static int race_countdown = 0;
+static gmr_descriptor_t race_descriptor{};
+static bool race_query_failure = false;
+
+extern "C" gmr_result_t hmi_test_real_gmr_versions(gmr_t *, gmr_versions_t *);
+extern "C" gmr_result_t gmr_versions(gmr_t *r, gmr_versions_t *out) {
+    if (r == race_registry && --race_countdown == 0) {
+        race_registry = nullptr;
+        if (race_query_failure) return GMR_BAD_ARGUMENT;
+        gmr_handle_t handle = 0;
+        CHECK(gmr_register(r, &race_descriptor, &handle) == GMR_OK);
+    }
+    return hmi_test_real_gmr_versions(r, out);
+}
+
+static gmr_descriptor_t revision_entity(const char *name, uint16_t address) {
+    gmr_descriptor_t d{};
+    std::snprintf(d.name, sizeof d.name, "%s", name);
+    std::snprintf(d.group, sizeof d.group, "mbox");
+    std::snprintf(d.owner, sizeof d.owner, "test");
+    d.type = GMR_F64; d.read_mask = GMR_LOCAL | GMR_TRANSPORT; d.write_mask = GMR_LOCAL | GMR_TRANSPORT;
+    d.modbus_mapped = true; d.modbus_address = address; d.modbus_words = 1;
+    d.wire_type = GMR_WIRE_S16; d.word_order = GMR_WORDS_HIGH_FIRST;
+    return d;
+}
+
+// After a previously clear layout, change the registry just before the scan's final revision query.
+static void unverified_revision_closes_mailbox(const comm_mapping_t *m) {
+    for (bool read : {false, true}) {
+        for (bool collision : {false, true}) {
+            Bench b(m);
+            CHECK_EQ(b.ask("begin", begin_for(mw_sessions[0], 7, 5)), "v1;7;begin;ok");
+            gmr_handle_t handle = 0;
+            const auto unrelated = revision_entity("unrelated", BASE + SPAN + 1);
+            CHECK(gmr_register(b.reg, &unrelated, &handle) == GMR_OK);
+            race_descriptor = revision_entity("raced", collision ? BASE + 20 : BASE + SPAN + 2);
+            race_query_failure = false;
+            race_countdown = 2;
+            race_registry = b.reg;
+            const int calls = b.auth.principal_calls;
+            if (read) CHECK(b.read_refused(1, 3, BASE + REPLY_AT, 1) == EX_FAILURE);
+            else CHECK(b.send_op(OP_ABORT, "v1;7", 1) == EX_ADDRESS);
+            CHECK(race_registry == nullptr);
+            race_registry = nullptr;
+            CHECK(b.auth.principal_calls == calls);
+            CHECK(b.a.diagnostics(1).rtu_mailbox_layout_fault == 1);
+            // The next stable scan either confirms the collision or reopens the span.
+            b.a.tick(2);
+            CHECK(b.a.diagnostics(2).rtu_mailbox_layout_fault == (collision ? 1 : 0));
+            if (collision) CHECK(b.send_op(OP_ABORT, "v1;7", 2) == EX_ADDRESS);
+            else CHECK_EQ(b.ask("abort", "v1;7", 2), "v1;7;abort;ok");
+        }
+    }
+    for (int query : {1, 2}) {
+        Bench b(m);
+        CHECK_EQ(b.ask("begin", begin_for(mw_sessions[0], 7, 5)), "v1;7;begin;ok");
+        const auto unrelated = revision_entity("unrelated", BASE + SPAN + 1);
+        gmr_handle_t handle = 0;
+        CHECK(gmr_register(b.reg, &unrelated, &handle) == GMR_OK);
+        race_registry = b.reg;
+        race_countdown = query;
+        race_query_failure = true;
+        CHECK(b.read_refused(1, 3, BASE + REPLY_AT, 1) == EX_FAILURE);
+        CHECK(race_registry == nullptr);
+        race_registry = nullptr;
+        CHECK(b.a.diagnostics(1).rtu_mailbox_layout_fault == 1);
+        CHECK_EQ(b.reply(2), "v1;7;begin;ok");
+        CHECK(b.a.diagnostics(2).rtu_mailbox_layout_fault == 0);
+    }
+}
+
 // A mapped value registered after start must never be shadowed by the mailbox: the span closes and says so.
 static void a_late_collision_closes_the_mailbox(const comm_mapping_t *m) {
     Bench b(m);
@@ -609,6 +682,7 @@ int run_rtu_mailbox_cases(const comm_mapping_t *m) {
     a_stopped_adapter_is_silent(m);
     the_mqtt_transport_ignores_the_mailbox(m);
     a_late_collision_closes_the_mailbox(m);
+    unverified_revision_closes_mailbox(m);
     counters_describe_what_happened(m);
     return bad;
 }

@@ -31,10 +31,16 @@ bool MailboxOps::touches(uint32_t address, uint32_t count) const
 void MailboxOps::check_layout(Core &core, comm_diagnostics_t &diag)
 {
     gmr_t *registry = core.registry();
-    if (!enabled() || !registry) return;
+    if (!enabled()) return;
     gmr_versions_t before, after;
-    if (gmr_versions(registry, &before) != GMR_OK) return;
-    if (checked_ && before.revision == checked_revision_) return;
+    const bool revision_known = registry && gmr_versions(registry, &before) == GMR_OK;
+    if (revision_known && checked_ && before.revision == checked_revision_) return;
+
+    /* Never reuse a clear result for an unverified revision. Retry on the next request or tick. */
+    checked_ = false;
+    fault_ = true;
+    diag.rtu_mailbox_layout_fault = 1;
+    if (!revision_known) return;
     bool clear = true;
     const uint32_t first = (uint32_t)base_;
     for (uint32_t a = first; a < first + COMM_MBOX_WORDS && clear; a++) {
