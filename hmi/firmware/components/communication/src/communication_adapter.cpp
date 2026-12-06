@@ -1,6 +1,9 @@
 #include "communication_adapter.h"
 #include "communication_adapter_c.h"
 
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include <stdio.h>
 #include <string.h>
 
@@ -367,6 +370,13 @@ smarthome::CommunicationAdapter &instance()
     static smarthome::CommunicationAdapter adapter;
     return adapter;
 }
+#if !defined(ESP_PLATFORM) || defined(CONFIG_HMI_MANIFEST_TEST_MODE)
+// Single synthetic principal for an explicitly isolated test link. Never
+// infer identity from a transport address, MQTT topic or broker session.
+constexpr uint32_t kTestPrincipal = 1;
+uint32_t test_principal(void *, comm_transport_t) { return kTestPrincipal; }
+bool test_authorize(void *, smarthome::ManifestOp, uint32_t p) { return p == kTestPrincipal; }
+#endif
 }  // namespace
 
 extern "C" {
@@ -392,6 +402,31 @@ void comm_adapter_on_mqtt_connection(uint64_t now_ms, bool connected) { instance
 comm_error_t comm_adapter_set_named_mqtt_prefix(const char *prefix) { return instance().set_named_mqtt_prefix(prefix); }
 comm_error_t comm_adapter_set_rtu_directory_base(int32_t base) { return instance().set_rtu_directory_base(base); }
 comm_error_t comm_adapter_set_rtu_manifest_mailbox_base(int32_t base) { return instance().set_rtu_manifest_mailbox_base(base); }
+comm_error_t comm_adapter_set_manifest_test_mode(bool enable)
+{
+    if (!enable) return instance().set_manifest_authority(nullptr);
+#if !defined(ESP_PLATFORM) || defined(CONFIG_HMI_MANIFEST_TEST_MODE)
+    const smarthome::ManifestAuthority authority{test_principal,test_authorize,nullptr};
+    return instance().set_manifest_authority(&authority);
+#else
+    return COMM_ERR_DISABLED;
+#endif
+}
+bool comm_adapter_set_manifest_active_revision(uint64_t revision) { return instance().set_manifest_active_revision(revision); }
+bool comm_adapter_claim_manifest(uint64_t now_ms, comm_manifest_job_t *job)
+{
+    if (!job) return false;
+    smarthome::ManifestJob result;
+    if (!instance().claim_manifest(now_ms, &result)) return false;
+    *job = {result.data,result.length,result.revision,result.session,result.principal,result.token,result.fence};
+    return true;
+}
+bool comm_adapter_finish_manifest(uint64_t now_ms, const comm_manifest_job_t *job, int status)
+{
+    if (!job) return false;
+    const smarthome::ManifestJob value{job->data,job->length,job->revision,job->session,job->principal,job->token,job->fence};
+    return instance().finish_manifest(now_ms,value,status);
+}
 comm_error_t comm_rtu_reserved_spans(const comm_mapping_t *mapping, int32_t directory_base, uint32_t registry_capacity,
                                      comm_span_t *out, size_t out_capacity, size_t *count)
 {

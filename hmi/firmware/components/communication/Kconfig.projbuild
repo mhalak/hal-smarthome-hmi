@@ -10,6 +10,15 @@ config HMI_COMM_ENABLE
         hmi/docs/architecture/communication-adapter.md). Receiving telemetry only;
         nothing here can command equipment.
 
+config HMI_MANIFEST_TEST_MODE
+    bool "Allow isolated unauthenticated manifest integration testing"
+    depends on HMI_COMM_ENABLE && !HMI_DEVELOPMENT_SIMULATOR
+    default n
+    help
+        Temporary hardware bring-up only, not authentication. Requires explicit
+        owner initialization and an isolated test bus/broker. Never enable
+        for production or equipment control. Production authentication is #51.
+
 config HMI_COMM_UART_PORT
     int "RS485 UART port number"
     range 1 2

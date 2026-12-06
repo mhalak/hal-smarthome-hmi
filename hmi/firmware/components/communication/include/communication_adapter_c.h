@@ -24,6 +24,21 @@ comm_error_t comm_adapter_set_rtu_directory_base(int32_t base);
 /* Optional before start. The configured span is checked at start, but without
  * a separately installed authenticated authority the mailbox remains off. */
 comm_error_t comm_adapter_set_rtu_manifest_mailbox_base(int32_t base);
+/* Explicit isolated hardware-test policy only (#51). Not a real identity.
+ * An ordinary ESP build rejects enable=true. A test build still requires the
+ * composition owner to opt in before start, after booting durable storage. */
+comm_error_t comm_adapter_set_manifest_test_mode(bool enable);
+bool comm_adapter_set_manifest_active_revision(uint64_t revision);
+typedef struct {
+    const uint8_t *data;
+    size_t length;
+    uint64_t revision;
+    uint32_t session,principal,token,fence;
+} comm_manifest_job_t;
+/* Claim under adapter lock; apply outside it; finish under lock.
+ * The job is borrowed from staging and valid only until finish. */
+bool comm_adapter_claim_manifest(uint64_t now_ms, comm_manifest_job_t *job);
+bool comm_adapter_finish_manifest(uint64_t now_ms, const comm_manifest_job_t *job, int status);
 /* Pure query (no adapter, no registry access) of the FULL configured RTU spans, sorted by address: the legacy bank
  * (none while mapping->rtu_bank_base < 0) and the directory window (none while directory_base == -1, otherwise
  * 16 + 105 * registry_capacity words, unused slots included). #53 reserves these before boot and activation.

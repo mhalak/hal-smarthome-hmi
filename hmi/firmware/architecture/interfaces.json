@@ -556,6 +556,22 @@
         {
           "name": "finish_manifest",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_set_manifest_test_mode",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_set_manifest_active_revision",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_claim_manifest",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_finish_manifest",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [

@@ -320,3 +320,21 @@ The HMI is a slave and never originates a frame, so a master delivers a manifest
 - **Counters:** `rtu_mailbox_requests`, `rtu_mailbox_reply_reads`, `rtu_mailbox_denied`, `rtu_mailbox_layout_fault`, `rtu_mailbox_faults`.
 
 Not part of this increment: the composition-root wiring that injects a real principal and connects `claim_manifest()` to the configuration owner (#16/#53), and any physical address or gateway change. The optional NVS key `rtu_mbox` is strictly parsed only for RTU; the C service forwards it through the adapter bridge and start-time checks reject invalid spans. The setting alone does not install an authority or open management ingress. Provisioning stays disabled in every build. Tests: `hmi/tests/unit/communication/rtu_mailbox_cases.cpp`.
+
+### Temporary isolated hardware-integration policy (#21, #51)
+
+Cryptographic sender identity is deferred until production commissioning.
+Only a firmware explicitly built with `CONFIG_HMI_MANIFEST_TEST_MODE` and
+`CONFIG_HMI_COMM_ENABLE` can opt in through
+`comm_adapter_set_manifest_test_mode(true)`; an ordinary ESP build rejects it.
+The development simulator cannot select this mode. Host tests can exercise
+the same C bridge. The test policy uses a single synthetic principal and
+does not authenticate anyone; restrict it to a dedicated isolated test
+bus/broker. The address setting alone never enables it.
+
+The C owner bridge exposes the active revision floor and claim/finish job.
+The owner must initialize durable configuration and reserve the configured
+spans before calling the test opt-in; apply outside the transport lock and
+finish with the actual durable outcome. No production commissioning or
+equipment commands. The composition wiring remains a separate pending
+part of #50; the test-mode build flag alone does not start management.
