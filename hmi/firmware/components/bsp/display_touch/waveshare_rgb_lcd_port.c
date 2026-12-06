@@ -66,15 +66,21 @@ static esp_err_t waveshare_esp32_s3_touch_reset(void)
 {
     uint8_t write_buf = 0x2C;
 
+    ESP_LOGI(TAG, "Touch reset: configure CH422G output");
     ESP_ERROR_CHECK(ch422g_init_for_output());
+    ESP_LOGI(TAG, "Touch reset: configure reset GPIO");
     ESP_ERROR_CHECK(touch_reset_gpio_init());
+    ESP_LOGI(TAG, "Touch reset: assert reset (USB routing may change)");
     ESP_ERROR_CHECK(i2c_master_write_to_device(I2C_MASTER_NUM, 0x38, &write_buf, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS));
+    ESP_LOGI(TAG, "Touch reset: asserted");
     esp_rom_delay_us(100 * 1000);
     gpio_set_level(EXAMPLE_TOUCH_RESET_GPIO, 0);
     esp_rom_delay_us(100 * 1000);
+    ESP_LOGI(TAG, "Touch reset: release reset");
     write_buf = 0x2E;
     ESP_ERROR_CHECK(i2c_master_write_to_device(I2C_MASTER_NUM, 0x38, &write_buf, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS));
     esp_rom_delay_us(200 * 1000);
+    ESP_LOGI(TAG, "Touch reset: complete");
     return ESP_OK;
 }
 
@@ -157,9 +163,12 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
     ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&panel_config, panel_handle));
     ESP_LOGI(TAG, "Initialize RGB LCD panel");
     ESP_ERROR_CHECK(esp_lcd_panel_init(*panel_handle));
+    ESP_LOGI(TAG, "RGB LCD panel initialized");
 
 #if CONFIG_EXAMPLE_LCD_TOUCH_CONTROLLER_GT911
+    ESP_LOGI(TAG, "Initialize touch I2C master");
     ESP_ERROR_CHECK(i2c_master_init_if_needed());
+    ESP_LOGI(TAG, "Touch I2C master ready");
     ESP_ERROR_CHECK(waveshare_esp32_s3_touch_reset());
 
     esp_lcd_panel_io_handle_t tp_io_handle = NULL;
@@ -185,6 +194,7 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
         },
     };
     ESP_ERROR_CHECK(esp_lcd_touch_new_i2c_gt911(tp_io_handle, &tp_cfg, touch_handle));
+    ESP_LOGI(TAG, "Touch controller initialized");
 #endif
 
     return ESP_OK;
