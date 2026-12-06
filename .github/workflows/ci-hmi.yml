@@ -2,10 +2,10 @@ name: HMI reference CI
 # Public repository CI bootstrap: preserve existing validation coverage.
 on:
   pull_request:
-    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', '.github/workflows/ci-hmi.yml']
+    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
   push:
     branches: [main]
-    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', '.github/workflows/ci-hmi.yml']
+    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -20,5 +20,13 @@ jobs:
       - run: python tools/validate_hmi.py
       - run: python tools/check_architecture.py
       - run: python tools/check_interface_catalog.py
+      - run: python tools/check_diagnostic_ids.py
+      - name: Diagnostic IDs are immutable against main
+        run: |
+          if git fetch --depth=1 origin main && git show origin/main:hmi/firmware/architecture/diagnostic_ids.json > "$RUNNER_TEMP/previous_ids.json"; then
+            python tools/check_diagnostic_ids.py --previous "$RUNNER_TEMP/previous_ids.json"
+          else
+            echo "No catalog on main yet; immutability check skipped"
+          fi
       - run: python -m unittest discover -s hmi/tests/unit -v
       - run: python tools/energy_contract.py
