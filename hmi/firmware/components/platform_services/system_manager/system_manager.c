@@ -37,6 +37,7 @@ static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t
 #endif
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_heap_caps.h"
 #include "graphics_port.h"
 #include "hmi_startup_trace.h"
 #include "hmi_board_pins.h"
@@ -132,11 +133,25 @@ static void diagnostics_task(void *context)
         publish_status();
     }
 }
+/* Capability-specific measurements distinguish internal memory pressure from
+ * available PSRAM; total free heap alone hides both fragmentation and imbalance. */
+static void log_ui_heap(const char *phase)
+{
+    const uint32_t internal=MALLOC_CAP_INTERNAL|MALLOC_CAP_8BIT;
+    const uint32_t external=MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT;
+    ESP_LOGI("hmi","UI heap %s: internal free=%lu largest=%lu; PSRAM free=%lu largest=%lu",
+        phase,
+        (unsigned long)heap_caps_get_free_size(internal),
+        (unsigned long)heap_caps_get_largest_free_block(internal),
+        (unsigned long)heap_caps_get_free_size(external),
+        (unsigned long)heap_caps_get_largest_free_block(external));
+}
 static bool create_ui(void *context)
 {
     (void)context;
     (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_UI_CREATE_BEGIN);
     ESP_LOGI("hmi","Create product UI");
+    log_ui_heap("before");
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     const bool created=product_ui_create(monotonic_ms,bench_config);
 #elif CONFIG_HMI_MANIFEST_TEST_MODE
@@ -144,6 +159,7 @@ static bool create_ui(void *context)
 #else
     const bool created=product_ui_create(monotonic_ms,NULL);
 #endif
+    log_ui_heap("after");
     if(created)(void)hmi_dcore_checkpoint(core,HMI_DID_SYS_UI_CREATE_DONE);
     if(created)ESP_LOGI("hmi","Product UI created");
     else ESP_LOGE("hmi","Product UI creation failed");
