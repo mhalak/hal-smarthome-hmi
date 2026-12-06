@@ -4,7 +4,7 @@ Workflow: `.github/workflows/ci-hmi-firmware.yml`. Build-only: no flash, merge o
 
 - **Toolchain:** the `espressif/idf` image pinned by digest to ESP-IDF v5.5.6, run with `docker run` after freeing runner disk space (the first run with a job container failed with "No space left on device"). Bump the digest deliberately in a PR.
 - **Dependencies:** managed components resolve from the tracked `hmi/firmware/dependencies.lock` (LVGL 9.3.0). The job fails if the build changes the lock.
-- **Triggers:** changes under `hmi/firmware/**` or the workflow file, on pull requests and `main`, plus manual dispatch.
+- **Triggers:** changes under `hmi/firmware/**` or the workflow file, on pull requests and `main`, plus manual dispatch. HMI unit/integration test changes also build on push to `main` so a test-only milestone merge produces exact-SHA firmware artifacts.
 - **Variants:** production and bench keep the default 1 MiB factory app partition. The isolated `hwtest` variant uses ESP-IDF’s built-in large single factory app (1.5 MiB, no OTA) because the communication-enabled binary exceeded 1 MiB. The 8 MiB flash setting is unchanged. CI checks the selected partition policy and ESP-IDF rejects images that do not fit. Use the partition table and flash arguments from the matching artifact, not a mixed variant.
 - **Output:** step summary with commit, ESP-IDF version and SHA-256 and size of the app, bootloader and partition table; `.bin` files and `flash_args` are uploaded as a 14-day artifact for review.
 - **Matches the bench build:** a local reference build uses the same ESP-IDF version and lock. A CI digest is not expected to equal the bench digest, because ESP-IDF embeds build time and paths.
