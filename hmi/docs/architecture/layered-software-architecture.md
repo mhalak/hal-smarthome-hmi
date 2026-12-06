@@ -44,3 +44,5 @@ The asterisk (*) marks proposed standalone services: System Manager, Diagnostics
 ## Component contracts
 
 See [Component Interface Specification](component-interfaces.md) for the interface inventory, implementation gaps and GMR role contracts (#63).
+
+For the public first hardware milestone, see [V4 readiness scope](hardware-readiness-scope.md): implemented boundaries, remaining merge gates and explicit deferrals.
