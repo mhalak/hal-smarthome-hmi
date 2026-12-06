@@ -57,3 +57,27 @@ markup. See [editor geometry contract](editor-geometry-contract.md).
 Tests exercise parser-to-runtime compatibility, compound paths, bounds,
 binding/orphan behavior, and rendering/navigation. This increment does not
 wire the upload/editor UI, persist through HA or deploy the card.
+
+## Optional image alignment (crop, #33)
+
+A surface may include `alignment: {aspect_ratio: 1, zoom: 1, pan_x: 0.5, pan_y: 0.5}`.
+The aspect ratio is the fixed reference canvas (SVG viewBox width / height), not
+the source image ratio. It must be finite in [1/16384, 16384]. Source image
+dimensions remain in `image`, unchanged. Zoom is in [1, 8] relative to uniform
+cover scaling; pan fractions in [0, 1] select the position within the excess
+image width/height (0 = left/top, 0.5 = center, 1 = right/bottom).
+
+`SmartHomeClimateGeometry.imagePlacement(image, alignment)` returns the
+background rectangle as fractions of the reference canvas: width, height,
+left, top. Both dimensions cover the full canvas; the background is clipped
+by the stage, not resampled or stretched. The overlay and markers remain in
+reference coordinates. The editor must use this same helper for preview,
+offer alignment confirmation, and persist the alignment through its reducer.
+An absent alignment keeps the legacy stage ratio and rendering. Invalid
+alignment disables the image with a diagnostic; the raw config stays intact.
+The runtime verifies the actual source aspect ratio for aligned images.
+The reference may be retained even when an image is removed.
+
+This runtime increment does not change SVG import/replacement policy or
+implement editor actions; those are the follow-up editor increment after
+PR #46. No deployment is performed.
