@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [production, bench]
+        variant: [production, bench, hwtest]
     timeout-minutes: 30
     env:
       # espressif/idf:v5.5.6 multi-arch index digest (verified 2026-12-04).
@@ -75,9 +75,11 @@ jobs:
               # Locked managed components are resolved from dependencies.lock.
               defaults=sdkconfig.defaults
               if [ "$HMI_VARIANT" = bench ]; then defaults="$defaults;sdkconfig.bench.defaults"; fi
+              if [ "$HMI_VARIANT" = hwtest ]; then defaults="$defaults;sdkconfig.hwtest.defaults"; fi
               idf.py -C hmi/firmware -D SDKCONFIG_DEFAULTS="$defaults" set-target esp32s3
               idf.py -C hmi/firmware -D SDKCONFIG_DEFAULTS="$defaults" build
               if [ "$HMI_VARIANT" = bench ]; then grep -qx "CONFIG_HMI_DEVELOPMENT_SIMULATOR=y" hmi/firmware/sdkconfig; else ! grep -qx "CONFIG_HMI_DEVELOPMENT_SIMULATOR=y" hmi/firmware/sdkconfig; fi
+              if [ "$HMI_VARIANT" = hwtest ]; then grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig; else ! grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig; fi
               git -C "$IDF_PATH" describe --tags > hmi/firmware/build/idf_version.txt
             '
       - name: Verify the dependency lock did not drift

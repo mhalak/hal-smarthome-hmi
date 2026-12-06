@@ -18,6 +18,14 @@ extern "C" {
  * reserved_gpios lists the pins the application already uses (display, touch, I2C, ...); the
  * RS485 pins must not be any of them. */
 comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count);
+/* Before graphics or ingress: boot the durable owner using the same stored
+ * settings and all RTU spans. Only the isolated test build can prepare it. */
+typedef struct {
+    void *context;
+    bool (*boot)(void *, gmr_t *, uint16_t static_handles, const comm_span_t *, size_t, uint64_t *revision);
+    int (*apply)(void *, uint64_t revision, const uint8_t *, size_t);
+} comm_manifest_owner_t;
+comm_error_t comm_service_prepare_manifest(const comm_manifest_owner_t *owner);
 bool comm_service_running(void);
 /* Thread safe. Without a running service every signal is missing. */
 void comm_service_snapshot(comm_live_data_t *out);

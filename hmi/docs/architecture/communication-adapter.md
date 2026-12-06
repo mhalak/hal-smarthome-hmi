@@ -319,7 +319,7 @@ The HMI is a slave and never originates a frame, so a master delivers a manifest
 - **Spans query:** `comm_rtu_reserved_spans_v2(mapping, directory_base, registry_capacity, mailbox_base, ...)` adds the mailbox (`COMM_SPAN_RTU_MANIFEST_MAILBOX`, 83 words) to the reserved spans, at most three, sorted by address, with the same overlap and range rules; `comm_rtu_reserved_spans` is unchanged.
 - **Counters:** `rtu_mailbox_requests`, `rtu_mailbox_reply_reads`, `rtu_mailbox_denied`, `rtu_mailbox_layout_fault`, `rtu_mailbox_faults`.
 
-Not part of this increment: the composition-root wiring that injects a real principal and connects `claim_manifest()` to the configuration owner (#16/#53), and any physical address or gateway change. The optional NVS key `rtu_mbox` is strictly parsed only for RTU; the C service forwards it through the adapter bridge and start-time checks reject invalid spans. The setting alone does not install an authority or open management ingress. Provisioning stays disabled in every build. Tests: `hmi/tests/unit/communication/rtu_mailbox_cases.cpp`.
+Not part of this increment: the composition-root wiring that injects a real principal and connects `claim_manifest()` to the configuration owner (#16/#53), and any physical address or gateway change. The optional NVS key `rtu_mbox` is strictly parsed only for RTU; the C service forwards it through the adapter bridge and start-time checks reject invalid spans. The setting alone does not install an authority or open management ingress. Provisioning stays disabled in standard production and bench builds; the separately gated hardware-test composition is described below. Tests: `hmi/tests/unit/communication/rtu_mailbox_cases.cpp`.
 
 ### Temporary isolated hardware-integration policy (#21, #51)
 
@@ -336,5 +336,18 @@ The C owner bridge exposes the active revision floor and claim/finish job.
 The owner must initialize durable configuration and reserve the configured
 spans before calling the test opt-in; apply outside the transport lock and
 finish with the actual durable outcome. No production commissioning or
-equipment commands. The composition wiring remains a separate pending
-part of #50; the test-mode build flag alone does not start management.
+equipment commands. The composition root now boots the isolated owner before graphics, using
+the same stored communication settings and reserving every configured RTU
+span. Set `CONFIG_HMI_MANIFEST_TEST_BASE` explicitly (-1 means unassigned);
+the test owner assigns 32 dynamic field slots, using a separate
+`hmi_hwtest/climate_v1` NVS record (4096-byte limit). No real ranges are
+assigned by the repository. If owner boot fails, communication refuses to
+start. The isolated owner is passed to the UI for dynamic collection queries.
+
+The RTU task and MQTT client task claim and apply after the staged reply;
+storage I/O is outside the adapter mutex. The final MQTT reply is sent
+only on the originating session, QoS 0, not retained. The driver subscribes
+to the four exact manifest request topics only when the owner is ready;
+only those topics accept up to 96 bytes (telemetry remains capped at 64).
+CI builds a third hwtest variant with the flag enabled but base unassigned;
+physical configuration, flash and stack/heap measurements belong to #11.

@@ -6,6 +6,7 @@
 #include "fixture_types.h"
 #include "hmi_climate_schema.h"
 #include "hmi_manifest_wire.h"
+#include "test_manifest_owner.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -70,7 +71,7 @@ struct System {
     gmr_t *registry = gmr_create(capacity);
     hmi_storage_port_t port;
     hmi_record_store_t store;
-    gmr_reserved_range_t reserved[4]{};
+    test_manifest_owner_t composition{};
     hmi_gmr_config_t *owner = nullptr;
     Authority authority;
     CommunicationAdapter adapter;
@@ -78,16 +79,13 @@ struct System {
     System(Store &s, comm_transport_t t) :
         port{&s, read_record, commit_record}, store{&port, "test", "manifest", sizeof s.bytes}, transport(t) {
         assert(registry && comm_gmr_register_mapping(registry, mapping, 1) == GMR_OK);
-        reserved[0] = {1, uint16_t(mapping->signal_count), 0, 0};
         comm_span_t spans[3]{}; size_t n = 0;
         assert(comm_rtu_reserved_spans_v2(mapping, -1, capacity, mailbox, spans, 3, &n) == COMM_OK && n == 2);
-        for (size_t i = 0; i < n; ++i)
-            reserved[i+1] = {0, 0, uint16_t(spans[i].first), spans[i].words};
         const gmr_ledger_config_t overlapping{8, 32, mailbox, GMR_LEDGER_TEXT_WORDS};
-        assert(!hmi_gmr_config_create(registry, schema, 1, &overlapping, reserved, n+1, &store));
+        assert(!test_manifest_owner_boot(&composition, registry, mapping->signal_count, &overlapping, spans, n, &store));
         const gmr_ledger_config_t range{8, 32, 10000, GMR_LEDGER_TEXT_WORDS};
-        owner = hmi_gmr_config_create(registry, schema, 1, &range, reserved, n+1, &store);
-        assert(owner && hmi_gmr_config_boot(owner) == HMI_GMR_CONFIG_OK);
+        assert(test_manifest_owner_boot(&composition, registry, mapping->signal_count, &range, spans, n, &store));
+        owner = composition.config;
         assert(adapter.set_named_mqtt_prefix(prefix) == COMM_OK);
         assert(adapter.set_rtu_manifest_mailbox_base(mailbox) == COMM_OK);
         ManifestAuthority auth{principal_of, authorize, &authority};
@@ -143,7 +141,7 @@ struct System {
         ManifestJob job;
         assert(adapter.claim_manifest(0, &job) && job.session == sid && job.revision == rev && job.principal == authority.principal);
         assert(job.length == body.size() && !std::memcmp(job.data, body.data(), job.length));
-        const auto result = hmi_manifest_wire_apply(owner, schema, 1, job.revision, job.data, job.length);
+        const auto result = test_manifest_owner_apply(&composition, job.revision, job.data, job.length);
         assert(adapter.finish_manifest(0, job, result == HMI_GMR_CONFIG_OK ? 0 : 1));
         assert(reply() == "v1;"+std::to_string(sid)+(result == HMI_GMR_CONFIG_OK ? ";applied;ok" : ";applied;err;apply_failed"));
         assert(!adapter.claim_manifest(0, &job));

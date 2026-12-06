@@ -1,0 +1,5 @@
+# Build-only isolated real-transport integration variant. No installation
+# settings or concrete register assignments in Git.
+CONFIG_HMI_COMM_ENABLE=y
+CONFIG_HMI_MANIFEST_TEST_MODE=y
+CONFIG_HMI_MANIFEST_TEST_BASE=-1

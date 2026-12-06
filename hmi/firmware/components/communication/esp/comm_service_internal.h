@@ -15,6 +15,10 @@ extern "C" {
 void comm_service_lock(void);
 void comm_service_unlock(void);
 uint64_t comm_service_now_ms(void);
+bool comm_service_manifest_enabled(void);
+/* Called only by the selected ingress task, after the immediate response.
+ * Applies outside the lock; MQTT takes the final reply in the same task. */
+bool comm_service_manifest_apply_pending(comm_mqtt_reply_t *reply);
 
 /* MQTT driver (esp/comm_mqtt_driver.c). Starts Wi-Fi and the broker client for the settings
  * loaded from storage; the settings must stay valid. Returns COMM_OK when started; the

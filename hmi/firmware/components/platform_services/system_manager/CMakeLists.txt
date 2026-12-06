@@ -1,1 +1,5 @@
-idf_component_register(SRCS "system_manager.c" INCLUDE_DIRS "." PRIV_REQUIRES application bsp communication configuration graphics diagnostics esp_system esp_app_format freertos)
+set(system_sources "system_manager.c")
+if(CONFIG_HMI_MANIFEST_TEST_MODE)
+    list(APPEND system_sources "test_manifest_owner.c")
+endif()
+idf_component_register(SRCS ${system_sources} INCLUDE_DIRS "." PRIV_REQUIRES application bsp communication configuration graphics diagnostics esp_system esp_app_format freertos)

@@ -39,6 +39,9 @@ static comm_settings_t s_settings;
 static volatile bool s_running;
 static QueueHandle_t s_uart_events;
 static esp_timer_handle_t s_tick;
+static comm_manifest_owner_t s_owner;
+static uint64_t s_owner_revision;
+static bool s_manifest_prepared;
 
 /* One monotonic 64-bit millisecond clock for the whole communication layer and the registry. */
 static uint64_t now_ms(void) { return (uint64_t)(esp_timer_get_time() / 1000); }
@@ -86,6 +89,56 @@ static comm_error_t load_settings(void)
     return result;
 }
 
+comm_error_t comm_service_prepare_manifest(const comm_manifest_owner_t *owner)
+{
+#if defined(CONFIG_HMI_MANIFEST_TEST_MODE) && defined(CONFIG_HMI_COMM_ENABLE)
+    if (s_running || s_manifest_prepared || !owner || !owner->boot || !owner->apply)
+        return COMM_ERR_SETTING;
+    comm_error_t err = load_settings();
+    if (err != COMM_OK) return err;
+    const bool rtu = s_settings.config.transport == COMM_TRANSPORT_MODBUS_RTU;
+    if (rtu ? s_settings.rtu_mailbox_base < 0 : !s_settings.named_prefix[0]) return COMM_ERR_SETTING;
+    gmr_t *registry = gmr_global();
+    gmr_versions_t v;
+    if (!registry || gmr_versions(registry, &v) != GMR_OK) return COMM_ERR_GMR;
+    comm_span_t spans[3] = {0};
+    size_t count = 0;
+    if (rtu) {
+        err = comm_rtu_reserved_spans_v2(&s_settings.mapping, s_settings.rtu_directory_base,
+            (uint32_t)v.capacity, s_settings.rtu_mailbox_base, spans, 3, &count);
+        if (err != COMM_OK) return err;
+    }
+    uint64_t revision = 0;
+    if (!owner->boot(owner->context, registry, s_settings.mapping.signal_count, spans, count, &revision))
+        return COMM_ERR_GMR;
+    s_owner = *owner;
+    s_owner_revision = revision;
+    s_manifest_prepared = true;
+    return COMM_OK;
+#else
+    (void)owner;
+    return COMM_ERR_DISABLED;
+#endif
+}
+
+bool comm_service_manifest_enabled(void) { return s_manifest_prepared; }
+
+bool comm_service_manifest_apply_pending(comm_mqtt_reply_t *reply)
+{
+    if (!s_manifest_prepared) return false;
+    comm_manifest_job_t job;
+    comm_service_lock();
+    const bool claimed = comm_adapter_claim_manifest(now_ms(), &job);
+    comm_service_unlock();
+    if (!claimed) return false;
+    const int result = s_owner.apply(s_owner.context, job.revision, job.data, job.length);
+    comm_service_lock();
+    const bool finished = comm_adapter_finish_manifest(now_ms(), &job, result);
+    const bool ready = finished && reply && comm_adapter_take_mqtt_reply(reply);
+    comm_service_unlock();
+    return ready;
+}
+
 /* One received frame goes through the adapter; the response (if any) is written back. */
 static void handle_frame(uart_port_t port, const uint8_t *frame, size_t length)
 {
@@ -97,6 +150,7 @@ static void handle_frame(uart_port_t port, const uint8_t *frame, size_t length)
         uart_write_bytes(port, response, out);
         uart_wait_tx_done(port, pdMS_TO_TICKS(100));
     }
+    (void)comm_service_manifest_apply_pending(NULL);
 }
 
 /* Frame boundaries come from the UART peripheral's RX-timeout event (line idle), not from
@@ -201,7 +255,7 @@ static comm_error_t start_rtu(const int *reserved, size_t reserved_count)
         ESP_LOGW(TAG, "RS485 UART not opened: %s", comm_error_name(err));
         return err;
     }
-    if (xTaskCreate(rtu_task, "comm_rtu", 6144, NULL, 5, NULL) != pdPASS) {
+    if (xTaskCreate(rtu_task, "comm_rtu", s_manifest_prepared ? 12288 : 6144, NULL, 5, NULL) != pdPASS) {
         uart_remove_op(NULL, params.port);
         return COMM_ERR_DRIVER;
     }
@@ -224,7 +278,10 @@ comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count
     if (!s_lock) s_lock = xSemaphoreCreateMutex();
     if (!s_lock) return COMM_ERR_DRIVER;
 
-    comm_error_t err = load_settings();
+#ifdef CONFIG_HMI_MANIFEST_TEST_MODE
+    if (!s_manifest_prepared) return COMM_ERR_SETTING;
+#endif
+    comm_error_t err = s_manifest_prepared ? COMM_OK : load_settings();
     if (err != COMM_OK) {
         ESP_LOGW(TAG, "not started: %s", comm_error_name(err));
         return err;
@@ -249,8 +306,10 @@ comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count
     err = comm_adapter_set_named_mqtt_prefix(s_settings.named_prefix);
     if (err == COMM_OK) err = comm_adapter_set_rtu_directory_base(s_settings.rtu_directory_base);
     if (err == COMM_OK) err = comm_adapter_set_rtu_manifest_mailbox_base(s_settings.rtu_mailbox_base);
-    /* No authenticated ingress authority is installed by this service yet. The
-     * address reserves a span at start; it does not enable manifest delivery. */
+    if (err == COMM_OK && s_manifest_prepared) {
+        if (!comm_adapter_set_manifest_active_revision(s_owner_revision)) err = COMM_ERR_SETTING;
+        else err = comm_adapter_set_manifest_test_mode(true);
+    }
     if (err == COMM_OK) err = comm_adapter_start(&s_settings.config, now_ms());
     xSemaphoreGive(s_lock);
     if (err != COMM_OK) {

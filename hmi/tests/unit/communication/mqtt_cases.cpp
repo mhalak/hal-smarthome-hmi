@@ -328,6 +328,20 @@ static void named_subscription_plan(const comm_mapping_t *m) {
     comm_mqtt_session_init(&s, m, "");
     CHECK(comm_mqtt_session_topic_count(&s) == m->signal_count + 1);
 
+    comm_mqtt_session_init_manifest(&s, m, "bench/hmi", true);
+    const int nm = comm_mqtt_session_topic_count(&s);
+    CHECK(nm == n + 4);
+    CHECK(!std::strcmp(comm_mqtt_session_topic(&s, nm - 4), "bench/hmi/_mgmt/manifest/begin"));
+    CHECK(!std::strcmp(comm_mqtt_session_topic(&s, nm - 1), "bench/hmi/_mgmt/manifest/abort"));
+    comm_mqtt_session_begin(&s);
+    const char *management = "bench/hmi/_mgmt/manifest/chunk";
+    std::string big_frame(96, '1'); comm_mqtt_message_t msg{};
+    CHECK(comm_mqtt_session_fragment(&s, management, std::strlen(management),
+         (const uint8_t *)big_frame.data(), 48, 0, 96, false, &msg) == COMM_MQTT_FRAG_NEED_MORE);
+    CHECK(comm_mqtt_session_fragment(&s, nullptr, 0, (const uint8_t *)big_frame.data()+48,
+         48, 48, 96, false, &msg) == COMM_MQTT_FRAG_MESSAGE && msg.length == 96);
+    CHECK(comm_mqtt_session_fragment(&s, m->mqtt_heartbeat_topic, std::strlen(m->mqtt_heartbeat_topic),
+         (const uint8_t *)big_frame.data(), 96, 0, 96, false, &msg) == COMM_MQTT_FRAG_MESSAGE && msg.length == 1);
     // Reply fence (#70): a reply may only go into the session its request came from.
     comm_mqtt_session_init(&s, m, "bench/hmi");
     CHECK(!comm_mqtt_session_reply_valid(&s, 0));                       // no session yet

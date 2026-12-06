@@ -36,15 +36,21 @@ extern "C" {
 
 void comm_mqtt_session_init(comm_mqtt_session_t *s, const comm_mapping_t *mapping, const char *named_prefix)
 {
+    comm_mqtt_session_init_manifest(s, mapping, named_prefix, false);
+}
+void comm_mqtt_session_init_manifest(comm_mqtt_session_t *s, const comm_mapping_t *mapping, const char *named_prefix, bool enabled)
+{
     memset(s, 0, sizeof *s);
     reset_subscriptions(s);
     if (!mapping) return;
     if (mapping->mqtt_heartbeat_topic) s->topics[s->topic_count++] = mapping->mqtt_heartbeat_topic;
     for (int i = 0; i < mapping->signal_count && s->topic_count < COMM_MQTT_MAX_TOPICS; i++)
         if (mapping->signals[i].mqtt_topic) s->topics[s->topic_count++] = mapping->signals[i].mqtt_topic;
-    if (named_prefix && named_prefix[0] && s->topic_count + 4 <= COMM_MQTT_MAX_TOPICS) {
-        static const char *const kLeaf[4] = {"+/set", "+/read", "_dir/page", "_dir/field"};
-        for (int k = 0; k < 4; k++) {
+    if (named_prefix && named_prefix[0] && s->topic_count + (enabled ? 8 : 4) <= COMM_MQTT_MAX_TOPICS) {
+        static const char *const kLeaf[8] = {"+/set", "+/read", "_dir/page", "_dir/field",
+            "_mgmt/manifest/begin", "_mgmt/manifest/chunk", "_mgmt/manifest/commit", "_mgmt/manifest/abort"};
+        s->manifest_enabled = enabled;
+        for (int k = 0; k < (enabled ? 8 : 4); k++) {
             const int n = snprintf(s->named_topics[k], sizeof s->named_topics[k], "%s/%s", named_prefix, kLeaf[k]);
             if (n > 0 && (size_t)n < sizeof s->named_topics[k]) s->topics[s->topic_count++] = s->named_topics[k];
         }
@@ -144,7 +150,12 @@ comm_mqtt_frag_result_t comm_mqtt_session_fragment(comm_mqtt_session_t *s, const
         s->retained = retained;
         s->total = total;
         s->received = 0;
-        s->oversize = total > COMM_MQTT_MAX_PAYLOAD;
+        size_t limit = COMM_MQTT_MAX_PAYLOAD;
+        if (s->manifest_enabled && s->topic_ok) {
+            for (int k = 4; k < 8; ++k)
+                if (!strcmp(s->topic, s->named_topics[k])) limit = COMM_MQTT_MANIFEST_PAYLOAD;
+        }
+        s->oversize = total > limit;
         s->assembling = true;
     } else {
         if (s->discarding) return COMM_MQTT_FRAG_DROPPED;    /* until the next first fragment */
