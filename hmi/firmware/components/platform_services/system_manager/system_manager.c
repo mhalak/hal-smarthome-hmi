@@ -89,7 +89,11 @@ static void diagnostics_task(void *context)
 static bool create_ui(void *context)
 {
     (void)context;
-    return product_ui_create(monotonic_ms);
+#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    return product_ui_create(monotonic_ms,bench_config);
+#else
+    return product_ui_create(monotonic_ms,NULL);
+#endif
 }
 void system_manager_start(void)
 {

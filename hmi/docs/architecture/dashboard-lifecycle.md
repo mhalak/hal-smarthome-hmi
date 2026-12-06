@@ -29,8 +29,8 @@ vendor allocation errors. No screen recreation or teardown in this increment.
 
 The current views still use their own presenter/render timers; future GMR
 Explorer and Energy migrations can supply the common update callback.
-The shared climate view remains the same component, with actual dynamic
-inventory/query pending #53/#72. Cabinet's existing borrowed inventory/live
+The shared climate view uses the confirmed GMR inventory via the GUI-thread
+poller (#23); see [shared climate consumer](climate-gmr-consumer.md). Cabinet's existing borrowed inventory/live
 array lifetime remains immutable until replacement, on the LVGL thread.
 This is the lifecycle/navigation increment, not a finished application
 vertical slice or physical UI acceptance.

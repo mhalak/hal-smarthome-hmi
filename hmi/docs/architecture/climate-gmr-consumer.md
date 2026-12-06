@@ -24,7 +24,20 @@ not real household measurements. Host test uses actual configuration manager,
 GMR and fake durable store, including arbitrary new zone, rename, old identity
 removal, missing/stale/invalid/zero, and denied transport writes in bench.
 
-This increment supplies the portable shared reader and publisher; the next
-GUI/composition-root increment will replace Heating's old synthetic zone
-arrays and refresh the common screen/summary using these APIs. No physical
-deployment or production commissioning.
+The GUI/composition-root increment (#23) connects the reader and publisher to
+both Heating and VRF summaries and their common detail screen. System Manager
+passes the boot-confirmed bench configuration to the GUI for its lifetime;
+production passes NULL until dynamic configuration is commissioned. On the
+LVGL thread, a 1 s timer uses the injected monotonic clock, publishes only in
+the bench build, then reads the confirmed revision. The poll state holds copied
+revisions and temperatures, not widget or configuration pointers. Unchanged
+ticks do not rebuild rows, and rename/add/remove or quality/value changes
+refresh both summaries and the detail list. A clock, query or producer failure
+clears the snapshot; a later successful poll recovers. Stale, invalid and
+missing rows are explicitly marked. Heating scenario controls no longer own
+zone inventory; the GMR producer is its sole source. Existing equipment
+simulation remains separate. No physical deployment or production commissioning.
+
+Static memory is bounded by one workspace, one snapshot and the poll state;
+no second inventory or large timer-stack allocations are introduced. Actual
+heap budget/touch/scroll verification remains part of physical acceptance #11.
