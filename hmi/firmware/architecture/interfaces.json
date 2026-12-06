@@ -851,7 +851,8 @@
       "owner": "maintainers",
       "issue": "#73",
       "headers": [
-        "platform_services/diagnostics/include/diagnostics_manager.h"
+        "platform_services/diagnostics/include/diagnostics_manager.h",
+        "platform_services/diagnostics/include/diagnostic_core.h"
       ],
       "operations": [
         {
@@ -885,13 +886,59 @@
         {
           "name": "diagnostics_snapshot",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_id_valid",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_id_kind",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_checkpoint",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_report_dtc",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_clear_dtc",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_query_active",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_query_history",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_query_events",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_previous",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_status",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
         "hmi/tests/unit/test_diagnostics_manager.py",
-        "hmi/tests/unit/test_diagnostics_status_model.py"
+        "hmi/tests/unit/test_diagnostics_status_model.py",
+        "hmi/tests/unit/test_diagnostic_core.py",
+        "hmi/tests/unit/test_diagnostic_ids.py"
       ],
-      "note": "Bounded active errors and copied component/heap/communication status; read-only GUI health view consumes the snapshot. Physical timing and resource validation pending."
+      "note": "Bounded active errors and copied component/heap/communication status; read-only GUI health view consumes the snapshot. Physical timing and resource validation pending. Portable checkpoint/DTC core (diagnostic_core.h) with retained startup breadcrumb implemented and host-tested; not yet wired into firmware (#56 increment 3)."
     },
     {
       "id": "I-HISTORY",
