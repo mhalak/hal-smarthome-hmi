@@ -26,7 +26,7 @@
  * replaces the previous reply as a whole; start/stop drop it, so a reply of an earlier run is never shown.
  *
  * Fail closed: the span must never overlap a registry-mapped value. Checked at start (COMM_ERR_LAYOUT) and again for every
- * structural revision that is seen on a request or tick. While an overlap exists the whole span answers exception 4
+ * structural revision that is seen on a request or tick. While an overlap exists or the revision cannot be verified, the whole span answers exception 4
  * (reads) / 2 (writes), nothing reaches the conflicting words, and the fault is exposed in the diagnostics.
  */
 #include "communication_core.h"

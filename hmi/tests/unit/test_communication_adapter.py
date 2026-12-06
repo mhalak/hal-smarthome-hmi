@@ -217,7 +217,8 @@ class CommunicationAdapterTests(unittest.TestCase):
             sources = sorted(str(p) for p in (COMPONENT / "src").glob("*.cpp"))
             flags = ["-Wall", "-Wextra", "-Werror", "-pedantic", "-fsanitize=undefined", "-fno-sanitize-recover=undefined"]
             units = [(s, cxx + ["-std=c++17", "-fno-exceptions", "-fno-rtti"]) for s in sources]
-            units.append((str(GMR / "src" / "gmr.cpp"), cxx + ["-std=c++17", "-pthread"]))
+            # Interpose only the host harness's revision queries for deterministic structural-race tests.
+            units.append((str(GMR / "src" / "gmr.cpp"), cxx + ["-std=c++17", "-pthread", "-Dgmr_versions=hmi_test_real_gmr_versions"]))
             units += [(str(p), cxx + ["-std=c++17"]) for p in (TESTS / "harness.cpp", TESTS / "cases.cpp", TESTS / "driver_cases.cpp",
                                                                TESTS / "mqtt_cases.cpp",
                                                                TESTS / "gmr_cases.cpp",
