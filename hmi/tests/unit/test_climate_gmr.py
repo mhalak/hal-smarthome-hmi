@@ -33,6 +33,12 @@ static hmi_storage_result_t commit(void *ctx,const char *,const char *,const uin
 }
 static climate_gmr_snapshot_t view;
 static climate_gmr_workspace_t work;
+static gmr_result_t fail_after_read(hmi_gmr_config_t *c,gmr_t *r,uint64_t now,
+                                  climate_gmr_workspace_t *w,climate_gmr_snapshot_t *out)
+{
+    assert(climate_gmr_read(c,r,now,w,out)==GMR_OK&&out->count);
+    return GMR_CONFLICT;
+}
 int main()
 {
     auto *r=gmr_create(64);assert(r);
@@ -78,6 +84,39 @@ int main()
     next.revision=3;std::strcpy(zone.label,"Renamed");
     assert(hmi_gmr_config_apply(c,&next)==HMI_GMR_CONFIG_OK);
     assert(climate_gmr_read(c,r,30105,&work,&view)==GMR_OK&&!std::strcmp(view.zones[0].name,"Renamed"));
+    climate_gmr_poll_state_t poll{};
+    // First render, unchanged refresh, measurement changes and invalid clock.
+    assert(climate_gmr_poll(&poll,c,r,true,30106,&work,&view,climate_gmr_bench_publish));
+    assert(view.count==1&&view.zones[0].temperature.value==21);
+    assert(!climate_gmr_poll(&poll,c,r,true,30107,&work,&view,climate_gmr_bench_publish));
+    assert(climate_gmr_poll(&poll,c,r,false,0,&work,&view,climate_gmr_bench_publish));
+    assert(view.count==0);
+    assert(!climate_gmr_poll(&poll,c,r,false,0,&work,&view,climate_gmr_bench_publish));
+    assert(climate_gmr_poll(&poll,c,r,true,30108,&work,&view,climate_gmr_bench_publish));
+    assert(view.count==1);
+    // A production/no-producer reader does not overwrite incoming samples.
+    sample.quality=GMR_VALID;sample.value.f32=0;sample.received_ms=30109;
+    assert(gmr_write(r,GMR_SIMULATOR,h,&sample)==GMR_OK);
+    assert(climate_gmr_poll(&poll,c,r,true,30109,&work,&view,nullptr));
+    assert(view.count==1&&view.zones[0].temperature.value==0);
+    assert(!climate_gmr_poll(&poll,c,r,true,30110,&work,&view,nullptr));
+    assert(climate_gmr_poll(&poll,c,r,true,60110,&work,&view,nullptr));
+    assert(view.zones[0].temperature.state==HVAC_STALE);
+    assert(!climate_gmr_poll(&poll,c,r,true,60111,&work,&view,nullptr));
+    // Structural changes must repaint even if values remain unchanged.
+    next.revision=4;std::strcpy(zone.label,"Another label");
+    assert(hmi_gmr_config_apply(c,&next)==HMI_GMR_CONFIG_OK);
+    assert(climate_gmr_poll(&poll,c,r,true,60112,&work,&view,nullptr));
+    assert(!std::strcmp(view.zones[0].name,"Another label"));
+    assert(climate_gmr_poll(&poll,nullptr,r,true,60113,&work,&view,nullptr));
+    assert(view.count==0);
+    assert(!climate_gmr_poll(&poll,nullptr,r,true,60114,&work,&view,nullptr));
+    assert(climate_gmr_poll(&poll,c,r,true,60115,&work,&view,nullptr));
+    assert(view.count==1);
+    assert(climate_gmr_poll(&poll,c,r,true,60116,&work,&view,fail_after_read));
+    assert(view.count==0&&view.manifest_revision==0&&view.registry_revision==0);
+    assert(!climate_gmr_poll(nullptr,c,r,true,60117,&work,&view,nullptr));
+    assert(!climate_gmr_poll(&poll,c,r,true,60117,&work,nullptr,nullptr));
     hmi_gmr_config_destroy(c);gmr_destroy(r);
 }
 """

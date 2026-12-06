@@ -28,6 +28,21 @@ typedef struct {
  * value. On any failure count=0. No heap allocation or storage access. */
 gmr_result_t climate_gmr_read(hmi_gmr_config_t *config,gmr_t *registry,uint64_t now,
     climate_gmr_workspace_t *work,climate_gmr_snapshot_t *out);
+/* Single GUI-thread polling state. Only the visible values and revisions are
+ * retained, not borrowed pointers. A failed read produces an empty snapshot. */
+typedef struct {
+    bool initialized;
+    size_t count;
+    uint64_t manifest_revision,registry_revision;
+    hvac_reading_t readings[CLIMATE_GMR_MAX_ZONES];
+} climate_gmr_poll_state_t;
+typedef gmr_result_t (*climate_gmr_producer_fn)(hmi_gmr_config_t *,gmr_t *,uint64_t,
+    climate_gmr_workspace_t *,climate_gmr_snapshot_t *);
+/* Optional producer is bench-only; production passes NULL. Return true on
+ * first poll or a visible change, so unchanged ticks do not rebuild widgets. */
+bool climate_gmr_poll(climate_gmr_poll_state_t *state,hmi_gmr_config_t *config,gmr_t *registry,
+    bool time_ok,uint64_t now,climate_gmr_workspace_t *work,climate_gmr_snapshot_t *out,
+    climate_gmr_producer_fn producer);
 #ifdef __cplusplus
 }
 #endif

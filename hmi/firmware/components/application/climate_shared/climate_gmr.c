@@ -72,3 +72,30 @@ gmr_result_t climate_gmr_read(hmi_gmr_config_t *config,gmr_t *r,uint64_t now,
     out->count=offset;out->manifest_revision=first.manifest_revision;out->registry_revision=first.registry_revision;
     return GMR_OK;
 }
+
+bool climate_gmr_poll(climate_gmr_poll_state_t *state,hmi_gmr_config_t *config,gmr_t *registry,
+    bool time_ok,uint64_t now,climate_gmr_workspace_t *work,climate_gmr_snapshot_t *out,
+    climate_gmr_producer_fn producer)
+{
+    if(!state||!out)return false;
+    out->count=0;out->manifest_revision=0;out->registry_revision=0;
+    if(time_ok&&config&&registry&&work&&
+       (!producer||producer(config,registry,now,work,out)==GMR_OK))
+        (void)climate_gmr_read(config,registry,now,work,out);
+    else {
+        /* The producer may have filled a pre-write view before failing. */
+        out->count=0;out->manifest_revision=0;out->registry_revision=0;
+    }
+    bool changed=!state->initialized||state->count!=out->count||
+        state->manifest_revision!=out->manifest_revision||state->registry_revision!=out->registry_revision;
+    for(size_t i=0;i<out->count;i++){
+        const hvac_reading_t next=out->zones[i].temperature;
+        const hvac_reading_t previous=state->readings[i];
+        if(previous.state!=next.state||(next.state==HVAC_VALID&&previous.value!=next.value))
+            changed=true;
+        state->readings[i]=next;
+    }
+    state->initialized=true;state->count=out->count;
+    state->manifest_revision=out->manifest_revision;state->registry_revision=out->registry_revision;
+    return changed;
+}

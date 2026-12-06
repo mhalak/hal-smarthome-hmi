@@ -11,6 +11,11 @@
 #include "sdkconfig.h"
 #include "energy_live.h"
 #include "gmr_explorer_view.h"
+#include "climate_gmr.h"
+#include "gmr_data.h"
+#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
+#include "climate_gmr_bench.h"
+#endif
 
 #include "lvgl.h"
 
@@ -36,6 +41,27 @@ static hmi_nav_t nav;
 static hmi_dashboard_registry_t dashboards;
 static bool ready,creation_attempted;
 static energy_clock_fn energy_clock;
+static hmi_gmr_config_t *climate_config;
+static climate_gmr_workspace_t climate_work;
+static climate_gmr_snapshot_t climate_snapshot;
+static climate_gmr_poll_state_t climate_poll;
+
+static void refresh_climate(lv_timer_t *timer)
+{
+    (void)timer;
+    uint64_t now=0;
+    const bool time_ok=energy_clock&&energy_clock(&now);
+#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    const climate_gmr_producer_fn producer=climate_gmr_bench_publish;
+    const bool simulated=true;
+#else
+    const climate_gmr_producer_fn producer=NULL;
+    const bool simulated=false;
+#endif
+    if(climate_gmr_poll(&climate_poll,climate_config,gmr_global(),time_ok,now,
+                       &climate_work,&climate_snapshot,producer))
+        indoor_zone_shared_render(climate_snapshot.zones,climate_snapshot.count,simulated);
+}
 static hmi_settings_session_t settings;
 static hmi_store_status_t store_status;
 static lv_obj_t *settings_screen,*settings_title,*settings_status,*setting_values[2];
@@ -369,11 +395,12 @@ bool product_ui_prepare_bench(void)
 {
     return energy_live_prepare_bench();
 }
-bool product_ui_create(bool (*monotonic_ms)(uint64_t *))
+bool product_ui_create(bool (*monotonic_ms)(uint64_t *),struct hmi_gmr_config *config)
 {
     if(creation_attempted)return ready;
     creation_attempted=true;
     energy_clock=monotonic_ms;
+    climate_config=config;
     hmi_dashboard_init(&dashboards);
     for(unsigned i=0;i<VIEW_COUNT;i++){
         dashboard_context_t *context=&dashboard_contexts[i];
@@ -392,6 +419,8 @@ bool product_ui_create(bool (*monotonic_ms)(uint64_t *))
         if(!hmi_nav_init(&nav,VIEW_COUNT,30000,600000,lv_tick_get()))return false;
     }
     if(!lv_timer_create(navigation_tick,100,NULL))return false;
+    if(!lv_timer_create(refresh_climate,1000,NULL))return false;
+    refresh_climate(NULL);
     ready=true;
     apply_navigation();
     return true;

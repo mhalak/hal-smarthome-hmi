@@ -26,8 +26,6 @@ typedef struct {
     const char *ventilation_status,*last_cleaning,*last_replacement;
     const hvac_sensor_t *extra_temperatures;
     size_t extra_count;
-    const indoor_zone_t *zones;
-    size_t zone_count;
     const hvac_hour_t *history;
     size_t history_count;
     bool defrost_count_known;

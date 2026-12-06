@@ -78,7 +78,12 @@ void indoor_zone_shared_render(const indoor_zone_t *z,size_t n,bool simulated)
             if(!indoor_zone_unique(z,j)||strcmp(floor_name(&z[i]),floor_name(&z[j]))!=0)continue;
             if(hvac_reading_valid(z[j].temperature,-100,100))
                 snprintf(text,sizeof text,"%.1f C",z[j].temperature.value);
-            else snprintf(text,sizeof text,"-- C");
+            else {
+                const char *quality=z[j].temperature.state==HVAC_STALE?"stale":
+                    z[j].temperature.state==HVAC_INVALID?"invalid":
+                    z[j].temperature.state==HVAC_UNSUPPORTED?"unsupported":"missing";
+                snprintf(text,sizeof text,"-- C (%s)",quality);
+            }
             lv_obj_t *row=lv_obj_create(list);
             lv_obj_remove_style_all(row);
             lv_obj_remove_flag(row,LV_OBJ_FLAG_SCROLLABLE);

@@ -103,7 +103,6 @@ void heating_overview_render(const hvac_display_data_t *d)
         reading(line(extras,"",TEXT),s->name?s->name:"Unnamed",s->temperature,"C",
             hvac_reading_valid(s->temperature,-100,200));
     }
-    indoor_zone_shared_render(d->zones,d->zone_count,d->simulated);
     unsigned count=0;
     if(hvac_defrost_count(d,&count))lv_label_set_text_fmt(defrost_count,"Defrost starts: %u",count);
     else lv_label_set_text(defrost_count,"Defrost starts: unknown");
@@ -133,18 +132,6 @@ void heating_overview_render(const hvac_display_data_t *d)
 
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #define V(x) {HVAC_VALID,(x)}
-static const indoor_zone_t zones_full[]={
-    {"sample_a","Living room","Ground floor",V(22.1)},
-    {"sample_b","Dining room","Ground floor",V(21.9)},
-    {"sample_c","Bedroom","Upper floor",V(24.2)},
-    {"sample_d","Hall","Upper floor",V(23.8)}
-};
-static const indoor_zone_t zones_partial[]={
-    {"sample_a","Living room","Ground floor",V(22.1)},
-    {"sample_b","Dining room","Ground floor",{HVAC_STALE,21.9}},
-    {"sample_c","Bedroom","Upper floor",V(24.2)},
-    {"sample_d","Hall","Upper floor",{HVAC_MISSING,0}}
-};
 static const hvac_sensor_t sensors[]={{"Outdoor",V(2.4)},{"Requested supply",V(34)}};
 static const hvac_hour_t history[HVAC_HISTORY_HOURS]={
     {V(30),HVAC_DEFROST_NO},{V(32),HVAC_DEFROST_NO},{V(0),HVAC_DEFROST_YES},
@@ -168,7 +155,6 @@ static void bench(unsigned scenario)
         d.cop=(hvac_reading_t)V(3.7);d.cop_scope=HVAC_COP_SYSTEM;
         d.ventilation_status=scenario==0?"Running":NULL;
         d.last_cleaning="2026-10-12";d.last_replacement="2026-06-01";
-        d.zones=scenario==0?zones_full:zones_partial;d.zone_count=4;
         d.extra_temperatures=sensors;d.extra_count=2;
         d.history=history;d.history_count=HVAC_HISTORY_HOURS;
         /* One unknown history bucket means the full-window count is unknown. */
