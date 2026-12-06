@@ -54,7 +54,8 @@ must leave early diagnostics available. Do not write every checkpoint to flash.
 ## Stable identifier allocation (approved groups)
 
 24-bit identifier, high byte group, low 16 bits local identifier.
-Zero is not a valid identifier. Assign each ID to exactly one checkpoint or
+Zero is not a valid identifier. Local codes with bit 15 set are DTCs, the rest are checkpoints, so the kind is
+derivable from the ID alone. Assign each ID to exactly one checkpoint or
 DTC; never recycle it, even after retirement. The existing legacy source/code
 pairs are not reinterpreted as new IDs.
 
@@ -85,8 +86,27 @@ reinterpreted. The validator checks every pair against `diagnostics_manager.h`, 
 `python tools/check_diagnostic_ids.py` validates format, groups, owners, duplicates, kinds, severities, schemas
 and the legacy mapping. With `--previous <catalog of main>` it also rejects removing an entry, changing its kind,
 name, owner or context, reviving a retired ID and reusing a name under another ID. Retire an entry instead of
-deleting it. CI runs both forms. The catalog is not yet consumed by firmware; the next increment adds the
-checkpoint/DTC core, and the migration after it moves producers to these IDs.
+deleting it. CI runs both forms. The catalog is not yet consumed by firmware; the migration increment moves producers to these IDs.
+
+### Checkpoint/DTC core (implemented, host-tested, not yet wired)
+
+`diagnostic_core.h/.c` in the diagnostics component: plain C, caller-owned bounded storage (32-event ring, 16 DTC
+slots, 12-byte numeric context), no heap, no I/O, and no include of Logger, console, GMR, GUI, storage or BSP, so it
+works before any other service and does not depend on successful console output. A checkpoint is progress and enters
+the event ring; a DTC is deduplicated by ID with a saturating count, first/last occurrence stamps (boot identity plus
+time) and the last context. `clear_dtc` changes active state only; history keeps cleared entries. Time before a clock
+exists is explicitly unknown, distinct from zero. A full ring overwrites the oldest event and counts it; a full DTC
+table drops new IDs and counts them; known IDs keep updating. An optional notify observer is best effort: its
+failure is counted and never alters state. Optional lock/unlock hooks serialize callers; there is no ISR or panic
+support.
+
+The retained startup breadcrumb (`hmi_dcore_retained_t`, placed by the integrator in memory that survives the
+supported warm resets) holds boot identity, the last checkpoint and a count under a magic/version/checksum. It is
+rewritten in RAM on every checkpoint, never flash. At init the previous run is classified as `NONE` (power-on: nothing
+retained by design, garbage ignored), `VALID`, `CORRUPT` (warm reset, bad record) or `UNSUPPORTED` (no region or a
+reset type that does not preserve it); boot identity continues from a valid record, otherwise restarts at 1. Which
+ESP reset reasons map to which category, and which RAM section survives, is target work for the migration increment
+and must be verified on hardware.
 
 ## Verification boundary
 
