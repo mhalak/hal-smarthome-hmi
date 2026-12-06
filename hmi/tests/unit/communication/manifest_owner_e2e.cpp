@@ -7,6 +7,8 @@
 #include "hmi_climate_schema.h"
 #include "hmi_manifest_wire.h"
 #include "test_manifest_owner.h"
+#include "climate_gmr.h"
+#include "gmr_explorer_model.h"
 #include <cassert>
 #include <cstdio>
 #include <cstring>
@@ -76,6 +78,10 @@ struct System {
     Authority authority;
     CommunicationAdapter adapter;
     comm_transport_t transport;
+    climate_gmr_poll_state_t poll{};
+    climate_gmr_snapshot_t climate{};
+    climate_gmr_workspace_t workspace{};
+    gmr_explorer_t explorer{};
     System(Store &s, comm_transport_t t) :
         port{&s, read_record, commit_record}, store{&port, "test", "manifest", sizeof s.bytes}, transport(t) {
         assert(registry && comm_gmr_register_mapping(registry, mapping, 1) == GMR_OK);
@@ -178,6 +184,23 @@ struct System {
         assert(gmr_describe(registry,GMR_LOCAL,h,&d) == GMR_OK);
         return d;
     }
+    bool refresh_climate(uint64_t now = 0) {
+        return climate_gmr_poll(&poll, owner, registry, true, now, &workspace, &climate, nullptr);
+    }
+    const indoor_zone_t &zone(const char *id) {
+        for (size_t i=0; i<climate.count; ++i)
+            if (!std::strcmp(climate.zones[i].id,id)) return climate.zones[i];
+        assert(false && "zone is absent from the shared dashboard snapshot");
+        return climate.zones[0];
+    }
+    void explore(const char *name, gmr_quality_t quality, float value = 0, uint64_t now = 0) {
+        assert(gmr_explorer_query(&explorer,name,false));
+        assert(gmr_explorer_refresh(&explorer,registry,now) == GMR_OK);
+        assert(explorer.page.written == 1 && explorer.page.total_matches == 1);
+        const auto &row = explorer.rows[0];
+        assert(!std::strcmp(row.descriptor.name,name) && row.sample.quality == quality);
+        if (quality == GMR_VALID) assert(row.sample.value.f32 == value);
+    }
     void missing(const char *name) {
         gmr_handle_t h = 0;
         assert(gmr_find(registry,GMR_LOCAL,name,&h) == GMR_NOT_FOUND);
@@ -194,11 +217,17 @@ void run(comm_transport_t transport) {
     {
         System s(store,transport);
         assert(hmi_gmr_config_revision(s.owner) == 0);
+        assert(s.refresh_climate() && s.climate.count == 0);
+        assert(!s.refresh_climate());
         s.deliver(1,1,initial);
         // Transport commit only means staged: no persistent write or registry mutation yet.
         assert(store.writes == 0 && hmi_gmr_config_revision(s.owner) == 0); s.missing(a);
         assert(s.apply(1,1,initial) == HMI_GMR_CONFIG_OK && store.writes == 1);
         removed = s.descriptor(a); kept = s.descriptor(b);
+        assert(s.refresh_climate() && s.climate.manifest_revision == 1 && s.climate.count == 2);
+        assert(!std::strcmp(s.zone("a").name,"Zone A") && !std::strcmp(s.zone("b").floor,"Upper"));
+        assert(s.zone("a").temperature.state == HVAC_MISSING);
+        s.explore(a,GMR_MISSING);
         s.deliver(2,2,invalid);
         assert(s.apply(2,2,invalid) == HMI_GMR_CONFIG_REJECTED);
         assert(store.writes == 1 && hmi_gmr_config_revision(s.owner) == 1);
@@ -206,6 +235,8 @@ void run(comm_transport_t transport) {
         assert(s.apply(3,2,updated) == HMI_GMR_CONFIG_STORAGE_OLD);
         assert(store.writes == 1 && hmi_gmr_config_revision(s.owner) == 1);
         assert(s.descriptor(a).handle == removed.handle); s.missing(c);
+        assert(!s.refresh_climate() && s.climate.manifest_revision == 1 && s.climate.count == 2);
+        assert(!std::strcmp(s.zone("b").name,"Zone B"));
         store.fail = false; s.deliver(4,2,updated);
         assert(s.apply(4,2,updated) == HMI_GMR_CONFIG_OK && store.writes == 2);
         const auto renamed = s.descriptor(b); added = s.descriptor(c);
@@ -213,7 +244,15 @@ void run(comm_transport_t transport) {
         assert(std::string(renamed.display_name) == "Renamed B / temperature");
         assert(added.handle != removed.handle && added.modbus_address != removed.modbus_address);
         s.missing(a);
+        assert(s.refresh_climate() && s.climate.manifest_revision == 2 && s.climate.count == 2);
+        assert(!std::strcmp(s.zone("b").name,"Renamed B") && !std::strcmp(s.zone("c").floor,"Ground"));
+        assert(s.zone("c").temperature.state == HVAC_MISSING);
+        assert(gmr_explorer_query(&s.explorer,a,false) && gmr_explorer_refresh(&s.explorer,s.registry,0) == GMR_OK);
+        assert(s.explorer.page.total_matches == 0);
         s.write_temperature(added); // Real telemetry reaches the newly activated entity.
+        assert(s.refresh_climate() && s.zone("c").temperature.state == HVAC_VALID && s.zone("c").temperature.value == 21.5);
+        s.explore(c,GMR_VALID,21.5f);
+        assert(!s.refresh_climate());
         assert(s.begin(5,2,updated) == "v1;5;begin;err;stale");
     }
     {
@@ -221,6 +260,10 @@ void run(comm_transport_t transport) {
         assert(hmi_gmr_config_revision(reboot.owner) == 2 && store.writes == 2);
         assert(reboot.descriptor(b).handle == kept.handle && reboot.descriptor(c).modbus_address == added.modbus_address);
         reboot.missing(a);
+        assert(reboot.refresh_climate() && reboot.climate.count == 2 && reboot.climate.manifest_revision == 2);
+        assert(!std::strcmp(reboot.zone("b").name,"Renamed B"));
+        assert(reboot.zone("c").temperature.state == HVAC_MISSING);
+        reboot.explore(c,GMR_MISSING);
         gmr_sample_t sample{};
         assert(gmr_read(reboot.registry,GMR_LOCAL,added.handle,0,&sample) == GMR_OK && sample.quality == GMR_MISSING);
         assert(reboot.begin(6,2,updated) == "v1;6;begin;err;stale");
@@ -230,5 +273,5 @@ void run(comm_transport_t transport) {
 int main() {
     run(COMM_TRANSPORT_MODBUS_RTU);
     run(COMM_TRANSPORT_MQTT);
-    std::puts("Manifest owner handoff: both real transports, persistent activation, rollback, tombstone and cold restart passed.");
+    std::puts("Manifest owner handoff: both real transports, persistent activation, rollback, tombstone, shared Climate/Explorer views and cold restart passed.");
 }

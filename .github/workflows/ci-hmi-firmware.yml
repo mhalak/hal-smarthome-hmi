@@ -11,6 +11,8 @@ on:
     branches: [main]
     paths:
       - 'hmi/firmware/**'
+      # Integration-test-only milestones need artifacts for the exact merged SHA.
+      - 'hmi/tests/unit/**'
       - '.github/workflows/ci-hmi-firmware.yml'
   workflow_dispatch:
 permissions:

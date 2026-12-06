@@ -11,6 +11,8 @@ from test_communication_adapter import fixture_data, load_fixtures, FIXTURES, CO
 CFG = GMR.parent / "platform_services/configuration"
 BSP = GMR.parent / "bsp/storage"
 SYSTEM = GMR.parent / "platform_services/system_manager"
+CLIMATE = GMR.parent / "application/climate_shared"
+GUI = GMR.parent / "application/gui_framework"
 
 
 class ManifestOwnerHandoffTests(unittest.TestCase):
@@ -20,13 +22,14 @@ class ManifestOwnerHandoffTests(unittest.TestCase):
             mapping = json.loads((FIXTURES / "test_mapping.json").read_text(encoding="utf-8"))
             generated = p / "fixture_data.cpp"
             generated.write_text(fixture_data(mapping, load_fixtures()), encoding="utf-8")
-            inc = [arg for folder in (GMR / "include", COMPONENT / "include", COMPONENT / "src", CFG, BSP, SYSTEM, TESTS)
+            inc = [arg for folder in (GMR / "include", COMPONENT / "include", COMPONENT / "src", CFG, BSP, SYSTEM, CLIMATE, GUI, TESTS)
                    for arg in ("-I", str(folder))]
             cc = shlex.split(os.environ.get("CC", "cc"))
             cxx = shlex.split(os.environ.get("CXX", "c++"))
             flags = ["-Wall", "-Wextra", "-Werror", "-pedantic", "-fsanitize=undefined", "-fno-sanitize-recover=undefined"]
             objects = []
-            for source in (BSP / "storage_port.c", CFG / "hmi_record_store.c", CFG / "hmi_climate_schema.c", SYSTEM / "test_manifest_owner.c"):
+            for source in (BSP / "storage_port.c", CFG / "hmi_record_store.c", CFG / "hmi_climate_schema.c", SYSTEM / "test_manifest_owner.c",
+                           CLIMATE / "climate_gmr.c", GUI / "gmr_explorer_model.c"):
                 obj = p / (source.stem + ".o")
                 subprocess.run(cc + ["-std=c99"] + flags + inc + ["-c", str(source), "-o", str(obj)], check=True)
                 objects.append(str(obj))
