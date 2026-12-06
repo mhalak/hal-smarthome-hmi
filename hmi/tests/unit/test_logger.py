@@ -99,6 +99,7 @@ int main(void)
         source = r"""
 #include "logger.h"
 #include "diagnostics_manager.h"
+#include "diagnostic_core_esp.h"
 #include <assert.h>
 #include <stdarg.h>
 #include <stdio.h>
@@ -118,11 +119,24 @@ void fake_log(int level, const char *tag, const char *format, ...)
     vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
     ++log_count;
-    if (phase == 1) {
+    if (phase == 2) {
+        /* The previous-run line comes from the composition root; power-on means nothing was retained. */
+        assert(level == 2 && !strcmp(buffer, "group=09 Previous run: state=0 reset=1 boot=0 last_checkpoint=0x000000"));
+        phase = 3;
+    } else if (phase == 1) {
         assert(level == 2 && !strcmp(buffer, "group=0a Logger initialized"));
         phase = 2;
     }
 }
+static hmi_dcore_t test_core;
+void diagnostic_core_early_init(void)
+{
+    assert(phase == 1);   /* after Logger and Diagnostics, before the first application output */
+    hmi_dcore_config_t config = {0};
+    config.reset = HMI_DCORE_RESET_POWER_ON;
+    assert(hmi_dcore_init(&test_core, &config) == HMI_DCORE_OK);
+}
+hmi_dcore_t *diagnostic_core_global(void) { return &test_core; }
 hmi_diagnostics_t *diagnostics_global(void)
 {
     assert(phase == 0 && logger_global()->sink != NULL);
@@ -131,15 +145,15 @@ hmi_diagnostics_t *diagnostics_global(void)
 }
 void system_manager_start(void)
 {
-    assert(phase == 2);
-    phase = 3;
+    assert(phase == 3);
+    phase = 4;
 }
 void app_main(void);
 int main(void)
 {
     assert(logger_write(logger_global(), HMI_LOG_INFO, 1, "too early") == HMI_LOG_INVALID);
     app_main();
-    assert(phase == 3 && log_count == 1);
+    assert(phase == 4 && log_count == 2);
     assert(logger_write(logger_global(), HMI_LOG_DEBUG, 2, "debug") == HMI_LOG_WRITTEN);
     assert(last_level == 1);
     clock_us = -1;
@@ -152,7 +166,7 @@ int main(void)
     text[HMI_LOG_TEXT_CAP] = 0;
     assert(logger_write(logger_global(), HMI_LOG_INFO, 1, text) == HMI_LOG_WRITTEN);
     assert(strstr(buffer, " [truncated]"));
-    assert(log_count == 5);
+    assert(log_count == 6);
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
@@ -172,6 +186,7 @@ int main(void)
                                  "-I", str(LOGGER.parent / "diagnostics/include"),
                                  str(src), str(LOGGER / "logger.c"),
                                  str(LOGGER / "logger_esp.c"),
+                                 str(LOGGER.parent / "diagnostics/diagnostic_core.c"),
                                  str(LOGGER.parents[2] / "main/main.c"),
                                  "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)

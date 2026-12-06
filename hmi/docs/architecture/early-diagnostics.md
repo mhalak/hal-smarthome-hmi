@@ -108,6 +108,23 @@ reset type that does not preserve it); boot identity continues from a valid reco
 ESP reset reasons map to which category, and which RAM section survives, is target work for the migration increment
 and must be verified on hardware.
 
+### Startup migration, part 1: app_main and System Manager (implemented)
+
+`app_main` now runs Logger, then the existing Diagnostics singleton, then `diagnostic_core_early_init()` (the ESP
+adapter), records `APP_ENTRY`, logs a one-line view of the previous run (state, reset category, boot id, last
+checkpoint) and starts System Manager. System Manager records `SYS_STARTUP_BEGIN`, `SYS_GRAPHICS_START` and
+`SYS_STARTUP_COMPLETE`. Every existing legacy fault report is mirrored into the core through
+`hmi_dcore_legacy_id()`; the legacy report stays the source of the System health view, which is unchanged. The
+graphics, communication and configuration boot failures carry their status code as the catalog's `i32` context.
+Source-lost and directory-layout transitions set and clear the corresponding DTCs. A unit test ties every producer
+pair and its context to the catalog and keeps `diagnostic_ids.h` identical to it.
+
+The ESP adapter keeps the retained record in RTC no-init memory and maps only power-on, software, panic, watchdog and
+brownout resets; every other reset reason (external pin, deep sleep, USB, unknown) is classified UNSUPPORTED and the
+previous run is not trusted. Whether RTC memory really survives each mapped reset, and that the first boot after
+flashing is classified sensibly, are target checks that have not been run. BSP and Graphics internal traces move in
+the next increment, behind an injected sink so they do not depend on Diagnostics directly.
+
 ## Verification boundary
 
 Portable logger tests exercise record validation, filtering, timestamp

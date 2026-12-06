@@ -852,7 +852,10 @@
       "issue": "#73",
       "headers": [
         "platform_services/diagnostics/include/diagnostics_manager.h",
-        "platform_services/diagnostics/include/diagnostic_core.h"
+        "platform_services/diagnostics/include/diagnostic_core.h",
+        "platform_services/diagnostics/include/diagnostic_ids.h",
+        "platform_services/diagnostics/include/diagnostic_legacy.h",
+        "platform_services/diagnostics/include/diagnostic_core_esp.h"
       ],
       "operations": [
         {
@@ -930,15 +933,28 @@
         {
           "name": "hmi_dcore_status",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dcore_legacy_id",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostic_core_early_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostic_core_global",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
         "hmi/tests/unit/test_diagnostics_manager.py",
         "hmi/tests/unit/test_diagnostics_status_model.py",
         "hmi/tests/unit/test_diagnostic_core.py",
-        "hmi/tests/unit/test_diagnostic_ids.py"
+        "hmi/tests/unit/test_diagnostic_ids.py",
+        "hmi/tests/unit/test_diagnostic_migration.py"
       ],
-      "note": "Bounded active errors and copied component/heap/communication status; read-only GUI health view consumes the snapshot. Physical timing and resource validation pending. Portable checkpoint/DTC core (diagnostic_core.h) with retained startup breadcrumb implemented and host-tested; not yet wired into firmware (#56 increment 3)."
+      "note": "Bounded active errors and copied component/heap/communication status; read-only GUI health view consumes the snapshot. Physical timing and resource validation pending. Portable checkpoint/DTC core (diagnostic_core.h) with retained startup breadcrumb implemented and host-tested; wired in app_main and System Manager (checkpoints and mirrored DTCs, #56 increment 3a); ESP adapter and reset mapping are target-only and hardware-unverified."
     },
     {
       "id": "I-HISTORY",
