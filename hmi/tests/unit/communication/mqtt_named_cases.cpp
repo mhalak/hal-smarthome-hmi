@@ -385,6 +385,46 @@ static void reads_follow_the_registry(const comm_mapping_t *m) {
     CHECK(z == "v1;q6;-0" || z == "v1;q6;0");
 }
 
+// No echo loop (#17): a broker that returns our own publications (a wildcard subscription on the prefix, a bridge) must
+// never turn a reply into a request, a state or telemetry. Every reply the adapter produces is fed back verbatim, also
+// retained and also after a reconnect, and must change nothing: no value, no sequence number, no counter, no new reply.
+static void a_reply_fed_back_is_never_input(const comm_mapping_t *m) {
+    Bench b(m);
+    CHECK(b.set_ok(5, "bench.temp", "21.5"));
+    const std::string ack_topic = b.topic;                                             // <prefix>/<entity>/ack
+    const std::string ack_payload = "v1;" + b.last + ";ok";
+    CHECK(b.req(6, "bench.temp", "read", "v1;r1") == "v1;r1;21.5");
+    const std::string state_topic = b.topic, state_payload = "v1;r1;21.5";             // <prefix>/<entity>/state
+    CHECK(ack_topic == "bench/hmi/bench.temp/ack" && state_topic == "bench/hmi/bench.temp/state");
+    const comm_diagnostics_t before = b.a.diagnostics(7);
+    const gmr_sample_t value = b.get(b.temp, 7);
+    const uint64_t seq_before = b.seq;
+
+    struct Echo { const std::string &topic, &payload; } echoes[] = {{ack_topic, ack_payload}, {state_topic, state_payload}};
+    for (int round = 0; round < 3; round++) {                                          // a loop would grow, so repeat it
+        for (const Echo &e : echoes) {
+            for (bool retained : {false, true}) {
+                CHECK(!b.a.on_mqtt_message(8 + round, e.topic.c_str(), (const uint8_t *)e.payload.data(), e.payload.size(), retained));
+                comm_mqtt_reply_t r;
+                CHECK(!b.a.take_mqtt_reply(&r));                                       // an echo is never answered
+            }
+        }
+    }
+    const comm_diagnostics_t after = b.a.diagnostics(7);
+    CHECK(after.mqtt_named_requests == before.mqtt_named_requests && after.mqtt_named_ok == before.mqtt_named_ok);
+    CHECK(after.mqtt_named_errors == before.mqtt_named_errors && after.mqtt_named_replays == before.mqtt_named_replays);
+    CHECK(after.updates_accepted == before.updates_accepted);
+    const gmr_sample_t now = b.get(b.temp, 7);
+    CHECK(now.value.f64 == value.value.f64 && now.received_ms == value.received_ms && now.quality == value.quality);
+    // The next set still gets the next number: the echoes consumed none and the same ack is not a replay of anything.
+    CHECK(b.set_ok(9, "bench.temp", "22.5") && b.seq == seq_before + 1);
+    // And an ack payload sent to the REQUEST path is refused: it executes nothing and never reads as an acknowledgement.
+    const double written = b.get(b.temp, 10).value.f64;
+    const std::string refused = b.req(10, "bench.temp", "set", ack_payload);
+    CHECK(!b.accepted && refused.find(";ok") == std::string::npos);
+    CHECK(b.get(b.temp, 10).value.f64 == written);
+}
+
 int run_mqtt_named_cases(const comm_mapping_t *m) {
     bad = 0;
     disabled_by_default(m);
@@ -400,5 +440,6 @@ int run_mqtt_named_cases(const comm_mapping_t *m) {
     session_and_connection_fencing(m);
     registry_decides_the_ack(m);
     reads_follow_the_registry(m);
+    a_reply_fed_back_is_never_input(m);
     return bad;
 }
