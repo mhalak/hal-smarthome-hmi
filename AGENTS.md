@@ -14,6 +14,7 @@
 
 - Finish, review, validate and merge each increment before starting dependent work. Parallel independent work requires non-overlapping ownership.
 - Check existing PRs and CI first. Prioritize fixing failures, resolving conflicts and merging ready increments. Do not bypass checks, required reviews or explicit holds.
+- Require the Code coverage workflow to pass (at least 90% line/statement coverage independently for each measured scope; no rounding or averaging).
 - Before merging, verify the current base, exact head SHA and applicable green checks. Use a squash merge pinned to that head. After merge, verify it landed, update linked issues and refresh dependent work from main. Remove merged branches when permitted.
 - Merge, release and physical deployment are separate actions. Merging does not authorize flashing or production deployment.
 
