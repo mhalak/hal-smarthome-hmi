@@ -113,16 +113,21 @@ static void diagnostics_task(void *context)
 static bool create_ui(void *context)
 {
     (void)context;
+    ESP_LOGI("hmi","Create product UI");
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
-    return product_ui_create(monotonic_ms,bench_config);
+    const bool created=product_ui_create(monotonic_ms,bench_config);
 #elif CONFIG_HMI_MANIFEST_TEST_MODE
-    return product_ui_create(monotonic_ms,manifest_owner.config);
+    const bool created=product_ui_create(monotonic_ms,manifest_owner.config);
 #else
-    return product_ui_create(monotonic_ms,NULL);
+    const bool created=product_ui_create(monotonic_ms,NULL);
 #endif
+    if(created)ESP_LOGI("hmi","Product UI created");
+    else ESP_LOGE("hmi","Product UI creation failed");
+    return created;
 }
 void system_manager_start(void)
 {
+    ESP_LOGI("hmi","System startup: reset reason=%d (esp_reset_reason_t)",(int)esp_reset_reason());
     diag=diagnostics_global();
     status.system=HMI_COMPONENT_STARTING;
     status.registry=HMI_COMPONENT_STARTING;status.configuration=HMI_COMPONENT_STARTING;
@@ -170,6 +175,8 @@ void system_manager_start(void)
     }
 #endif
 #endif
+    ESP_LOGI("hmi","Start graphics: free heap=%lu, minimum free heap=%lu",
+        (unsigned long)esp_get_free_heap_size(),(unsigned long)esp_get_minimum_free_heap_size());
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;
     if(graphics!=GRAPHICS_READY){
@@ -179,6 +186,7 @@ void system_manager_start(void)
         ESP_LOGE("hmi","Graphics startup failed: %d",(int)graphics);
     }
     ESP_ERROR_CHECK(graphics==GRAPHICS_READY?ESP_OK:ESP_FAIL);
+    ESP_LOGI("hmi","Graphics startup complete");
 
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     /* Bench firmware owns its registry through the simulator only. It never
