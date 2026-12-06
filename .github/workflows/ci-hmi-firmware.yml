@@ -1,4 +1,5 @@
 name: HMI firmware build
+# Public repository CI bootstrap: preserve existing validation coverage.
 # Build-only check. No flash, deploy or release automation.
 # Independent of ci-hmi.yml (SVG/reference validation).
 on:
