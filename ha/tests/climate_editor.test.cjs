@@ -196,3 +196,18 @@ test('legacy configuration without regions is unaffected and polygon masks coexi
  assert.equal(storedOf(s).masks.room_a.length,1);assert.ok(storedOf(s).regions.lower);
  assert.deepEqual(e.listRegions(fresh(),'ha:f1'),[]);assert.deepEqual(e.listRegions(fresh(),'nope'),[]);
 });
+test('replacing the image keeps the aspect ratio the imported regions were validated against',()=>{
+ const base=run(withImg(),{type:'import_regions',surface:'ha:f1',svg:REGIONS});
+ const square=e.reduce(base,{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
+ assert.equal(square.error,'aspect_mismatch');assert.deepEqual(e.toStored(square),e.toStored(base),'image and regions unchanged');
+ const sameRatio=e.reduce(base,{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/big.png',width:3200,height:1600}});
+ assert.equal(sameRatio.error,null);assert.equal(storedOf(sameRatio).image.ref,'/local/x/big.png');
+ const near=e.reduce(base,{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/near.png',width:1610,height:800}});
+ assert.equal(near.error,null,'within the 1% tolerance of the import check');
+ const noRegions=e.reduce(withImg(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
+ assert.equal(noRegions.error,null,'without regions any image is fine');
+ const firstImage=e.reduce(fresh(),{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/sq.png',width:500,height:500}});
+ assert.equal(firstImage.error,null);
+ const noImage=run(fresh(),{type:'import_regions',surface:'ha:f1',svg:SVG('<path id="p" d="M0 0 H10 V10 Z"/>','0 0 100 100')});
+ assert.equal(e.reduce(noImage,{type:'set_image',surface:'ha:f1',image:{ref:'/local/x/p.png',width:800,height:600}}).error,null,'regions imported without an image cannot be compared');
+});

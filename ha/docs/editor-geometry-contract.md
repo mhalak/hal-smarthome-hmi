@@ -75,3 +75,35 @@ including those of regions that are gone; they re-attach when a region with the 
 too) complete the set. `listRegions(state, surface)` returns `{id, rings, vertices, target}` for the editor list. Several
 regions may share one target. Polygon masks and markers are unaffected. Nothing here uploads files or touches HA: the SVG text
 is supplied by the caller.
+
+`set_image` additionally keeps the aspect ratio the regions were validated against: when the surface already has an image and
+regions, a replacement image whose width/height ratio differs by more than 1% is rejected with `aspect_mismatch` and nothing
+changes. Without regions, or without a current image to compare with, any valid image is accepted.
+
+## Editor panel model (`ha/src/climate-editor-panel.js`, #32/#33)
+
+The DOM-free layer between the reducer and a future DOM editor; not bundled into the card. A host keeps one
+`model = {state, ui: {surface, selected, hover}, status}` from `create(stored, zonesBySurface)` and calls
+`dispatch(model, intent)` for every user action. A rejected intent returns the same `state` with `status = {ok: false, code,
+text, details}`; nothing half-valid is ever applied and the input model is never mutated.
+
+Intents: `select_surface {surface}`, `select_region {region}`, `hover_region {region|null}`, `clear_selection`,
+`import_svg {svg}`, `set_image {image}`, `assign {target}`, `unassign`, `remove_region`, `undo`, `redo`, `mark_saved`,
+`registry {zonesBySurface}`. Selection is dropped whenever its region or surface no longer exists (undo, a replaced import,
+a registry change).
+
+`view(model)` is everything a panel shows, as plain data: `surfaces` (with region counts), `rows` (id, rings, vertices,
+bound, target, selected, highlighted, a text label), `targets` (the surface's zones with how many regions use each and which
+one the selected region has), `orphans` (bindings whose region is not imported right now; they are retained and re-attach on
+re-import), `retained` (stored data of surfaces or zones the registry no longer knows), `dirty`, and `can` (which buttons are
+enabled). `previewPaths(model)` returns render-ready regions in the unit square (`VIEWBOX` `0 0 1 1`): path data built only
+from validated numbers and the letters `M`, `L`, `Z` (at most six decimals, no exponent), `fillRule: 'evenodd'`, the 34%
+default opacity, and `state` = selected | highlighted | bound | unbound. A failed import lists every parser problem found
+(at most five in `status.details`, each plain text such as `Unsupported path command "C"`); messages never echo file content
+beyond a sanitized command or element name. `describeError(code, detail)` maps every reducer and import code to an English
+sentence and never repeats arbitrary text.
+
+Not covered here, and verified separately on a real Home Assistant: rendering these paths in the DOM, the file picker and
+drag and drop, image upload and its authorization, and persisting `toStored(model)` through the card editor's config-changed
+event.
+
