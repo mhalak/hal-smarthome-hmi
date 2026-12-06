@@ -3,6 +3,7 @@
 
 Checks hmi/firmware/architecture/diagnostic_ids.json:
   * 24-bit IDs written as 0x + 6 hex digits; non-zero; high byte is an approved group, local code 1..0xFFFF;
+  * local codes with bit 15 set are DTCs and the others checkpoints (the core derives the kind from the ID);
   * the owner name matches the group; IDs and names are unique; kind is checkpoint or dtc;
   * DTCs carry a severity, checkpoints do not; status is ACTIVE or RETIRED;
   * the bounded context schema has at most 4 fields of known types and at most 12 bytes;
@@ -31,6 +32,7 @@ KINDS = {"checkpoint", "dtc"}
 STATUSES = {"ACTIVE", "RETIRED"}
 SEVERITIES = {"INFO", "WARNING", "ERROR", "CRITICAL"}
 MAX_FIELDS, MAX_CONTEXT_BYTES = 4, 12
+DTC_BIT = 0x8000
 STABLE_KEYS = ("kind", "name", "owner", "context")
 
 
@@ -77,6 +79,8 @@ def check(catalog: dict, header_text: str | None = None, previous: dict | None =
         kind = e.get("kind")
         if kind not in KINDS:
             errors.append(f"{eid}: kind must be checkpoint or dtc")
+        elif (local & DTC_BIT != 0) != (kind == "dtc"):
+            errors.append(f"{eid}: local codes with bit 15 set are DTCs, the others checkpoints")
         if e.get("status") not in STATUSES:
             errors.append(f"{eid}: status must be ACTIVE or RETIRED")
         if not str(e.get("description", "")).strip():

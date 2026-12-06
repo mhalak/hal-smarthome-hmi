@@ -53,6 +53,10 @@ class CatalogRules(unittest.TestCase):
         self.assertTrue(has(run(lambda c: c["entries"][0].update(id="0x000001")), "not an approved group"))
         self.assertTrue(has(run(lambda c: c["entries"][0].update(id=5)), "6 upper-case hex"))
 
+    def test_kind_follows_the_dtc_bit(self):
+        self.assertTrue(has(run(lambda c: c["entries"][0].update(id="0x018002")), "bit 15"))   # checkpoint with DTC bit
+        self.assertTrue(has(run(lambda c: c["entries"][1].update(id="0x010002")), "bit 15"))   # DTC without it
+
     def test_owner_must_match_group(self):
         self.assertTrue(has(run(lambda c: c["entries"][0].update(owner="Graphics")), "does not match group"))
 
