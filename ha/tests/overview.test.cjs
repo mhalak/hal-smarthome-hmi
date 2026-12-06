@@ -3,7 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('nod
 const bundle=fs.readFileSync(path.resolve(__dirname,'../../dist/ha/www/smarthome-climate.js'),'utf8');
 const sandbox={HTMLElement:class {},customElements:{get:()=>undefined,define(){}},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(bundle+'\nglobalThis.api={FLOORS,zoneConfig,overviewAsset,overviewSummary,overviewDelta,overviewSeries,overviewHistoryPath,band,PALETTE,CLIMATE_LABELS};',sandbox);
+vm.runInContext(bundle,sandbox,{filename:path.resolve(__dirname,'../../dist/ha/www/smarthome-climate.js')});
+vm.runInContext('globalThis.api={FLOORS,zoneConfig,overviewAsset,overviewSummary,overviewDelta,overviewSeries,overviewHistoryPath,band,PALETTE,CLIMATE_LABELS};',sandbox);
 const {FLOORS,zoneConfig,overviewAsset,overviewSummary,overviewDelta,overviewSeries,overviewHistoryPath,band,PALETTE,CLIMATE_LABELS}=sandbox.api;
 const root=path.resolve(__dirname,'../..');
 const siteDir=process.env.SMARTHOME_SITE_DIR||(fs.existsSync(path.join(root,'site'))?path.join(root,'site'):path.join(root,'examples/site'));

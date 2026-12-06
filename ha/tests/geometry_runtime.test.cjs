@@ -2,7 +2,8 @@ const {test}=require('node:test'),assert=require('node:assert/strict'),fs=requir
 const bundle=fs.readFileSync(path.resolve(__dirname,'../../dist/ha/www/smarthome-climate.js'),'utf8');
 const sandbox={HTMLElement:class {},customElements:{get:()=>undefined,define(){}},window:{}};
 vm.createContext(sandbox);
-vm.runInContext(bundle+'\nglobalThis.api={discoverLayout,registrySelections,geometryRegistry,geometryPath,geometryTarget,normalizeRegistryGeometry,SmartHomeClimateCard};',sandbox);
+vm.runInContext(bundle,sandbox,{filename:path.resolve(__dirname,'../../dist/ha/www/smarthome-climate.js')});
+vm.runInContext('globalThis.api={discoverLayout,registrySelections,geometryRegistry,geometryPath,geometryTarget,normalizeRegistryGeometry,SmartHomeClimateCard};',sandbox);
 const {discoverLayout,registrySelections,geometryRegistry,geometryPath,geometryTarget,normalizeRegistryGeometry,SmartHomeClimateCard}=sandbox.api;
 const ha={floors:{a:{floor_id:'a',name:'Lower',level:0},b:{floor_id:'b',name:'Upper',level:1}},areas:{room:{area_id:'room',name:'Room',floor_id:'a'},other:{area_id:'other',name:'Other',floor_id:'b'}},states:{'sensor.temp':{state:'0',attributes:{unit_of_measurement:'°C'}}}};
 const floors=discoverLayout(ha);

@@ -1,0 +1,13 @@
+[run]
+branch = True
+parallel = True
+patch = subprocess
+source =
+    tools
+    ha/tools
+    hmi/src
+omit =
+    tools/coverage_compiler.py
+    tools/measure_coverage.py
+[report]
+show_missing = True
