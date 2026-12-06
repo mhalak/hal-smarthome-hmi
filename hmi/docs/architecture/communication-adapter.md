@@ -300,7 +300,7 @@ Still open: consumption of the reserved RTU spans by #53 before boot/activation 
 
 ### Staged manifest delivery over Modbus RTU: the management mailbox (#22, default disabled)
 
-The HMI is a slave and never originates a frame, so a master delivers a manifest through a request/reply mailbox that carries **exactly the same ManifestWire frames and the same shared fixture** as the MQTT ingress; only the framing differs. One deployment setting (`set_rtu_manifest_mailbox_base`; -1 / absent = off, no address is compiled in or assigned by this repository) opens an 83-register span:
+The HMI is a slave and never originates a frame, so a master delivers a manifest through a request/reply mailbox that carries **exactly the same ManifestWire frames and the same shared fixture** as the MQTT ingress; only the framing differs. One deployment setting (`rtu_mbox` in NVS namespace `comm`, forwarded to `set_rtu_manifest_mailbox_base`; -1 / absent = off, no address is compiled in or assigned by this repository) opens an 83-register span:
 
 | Register | Content |
 | --- | --- |
@@ -319,4 +319,4 @@ The HMI is a slave and never originates a frame, so a master delivers a manifest
 - **Spans query:** `comm_rtu_reserved_spans_v2(mapping, directory_base, registry_capacity, mailbox_base, ...)` adds the mailbox (`COMM_SPAN_RTU_MANIFEST_MAILBOX`, 83 words) to the reserved spans, at most three, sorted by address, with the same overlap and range rules; `comm_rtu_reserved_spans` is unchanged.
 - **Counters:** `rtu_mailbox_requests`, `rtu_mailbox_reply_reads`, `rtu_mailbox_denied`, `rtu_mailbox_layout_fault`, `rtu_mailbox_faults`.
 
-Not part of this increment: the composition-root wiring that injects a real principal and connects `claim_manifest()` to the configuration owner (#16/#53), the NVS setting for the mailbox base, and any physical address or gateway change. Provisioning stays disabled in every build. Tests: `hmi/tests/unit/communication/rtu_mailbox_cases.cpp`.
+Not part of this increment: the composition-root wiring that injects a real principal and connects `claim_manifest()` to the configuration owner (#16/#53), and any physical address or gateway change. The optional NVS key `rtu_mbox` is strictly parsed only for RTU; the C service forwards it through the adapter bridge and start-time checks reject invalid spans. The setting alone does not install an authority or open management ingress. Provisioning stays disabled in every build. Tests: `hmi/tests/unit/communication/rtu_mailbox_cases.cpp`.

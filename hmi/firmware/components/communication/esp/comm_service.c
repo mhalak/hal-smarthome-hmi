@@ -248,6 +248,9 @@ comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count
     xSemaphoreTake(s_lock, portMAX_DELAY);
     err = comm_adapter_set_named_mqtt_prefix(s_settings.named_prefix);
     if (err == COMM_OK) err = comm_adapter_set_rtu_directory_base(s_settings.rtu_directory_base);
+    if (err == COMM_OK) err = comm_adapter_set_rtu_manifest_mailbox_base(s_settings.rtu_mailbox_base);
+    /* No authenticated ingress authority is installed by this service yet. The
+     * address reserves a span at start; it does not enable manifest delivery. */
     if (err == COMM_OK) err = comm_adapter_start(&s_settings.config, now_ms());
     xSemaphoreGive(s_lock);
     if (err != COMM_OK) {

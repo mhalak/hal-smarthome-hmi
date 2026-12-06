@@ -372,6 +372,22 @@ static void c_bridge(const comm_mapping_t *m) {
     comm_diagnostics_t dg; comm_adapter_diagnostics(1, &dg); CHECK(dg.mqtt_initialized && !dg.rtu_initialized);
     CHECK(comm_adapter_start(nullptr, 0) == COMM_ERR_NO_MAPPING && !comm_adapter_running());
     comm_adapter_stop(0);
+    CHECK(comm_adapter_set_rtu_manifest_mailbox_base(-2) == COMM_ERR_SETTING);
+    CHECK(comm_adapter_set_rtu_manifest_mailbox_base(65536) == COMM_ERR_SETTING);
+    CHECK(comm_adapter_set_rtu_manifest_mailbox_base(65535) == COMM_OK);
+    comm_config_t rtu = cfg(COMM_TRANSPORT_MODBUS_RTU, m);
+    CHECK(comm_adapter_start(&rtu, 0) == COMM_ERR_LAYOUT && !comm_adapter_running());
+    CHECK(comm_adapter_set_rtu_manifest_mailbox_base(3000) == COMM_OK);
+    CHECK(comm_adapter_start(&rtu, 0) == COMM_OK && comm_adapter_running());
+    // Configured address alone is not authority; management reads stay unavailable.
+    uint8_t request[] = {17, 3, 0x0b, 0xea, 0, 1, 0, 0};
+    const uint16_t crc = crc16(request, 6);
+    request[6] = (uint8_t)crc; request[7] = (uint8_t)(crc >> 8);
+    uint8_t response[256];
+    const size_t n = comm_adapter_on_rtu_frame(1, request, sizeof request, response, sizeof response);
+    CHECK(n == 5 && response[1] == 0x83 && response[2] == 2);
+    CHECK(comm_adapter_stop(2));
+    CHECK(comm_adapter_set_rtu_manifest_mailbox_base(-1) == COMM_OK);
     CHECK(bridge_consumer_ok(m) == 1);   // the same bridge, compiled as C99
     CHECK(std::strcmp(comm_error_name(COMM_ERR_UNASSIGNED_RTU), "unassigned_rtu") == 0);
 }

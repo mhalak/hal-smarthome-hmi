@@ -391,6 +391,7 @@ bool comm_adapter_on_mqtt_message(uint64_t now_ms, const char *topic, const uint
 void comm_adapter_on_mqtt_connection(uint64_t now_ms, bool connected) { instance().on_mqtt_connection(now_ms, connected); }
 comm_error_t comm_adapter_set_named_mqtt_prefix(const char *prefix) { return instance().set_named_mqtt_prefix(prefix); }
 comm_error_t comm_adapter_set_rtu_directory_base(int32_t base) { return instance().set_rtu_directory_base(base); }
+comm_error_t comm_adapter_set_rtu_manifest_mailbox_base(int32_t base) { return instance().set_rtu_manifest_mailbox_base(base); }
 comm_error_t comm_rtu_reserved_spans(const comm_mapping_t *mapping, int32_t directory_base, uint32_t registry_capacity,
                                      comm_span_t *out, size_t out_capacity, size_t *count)
 {

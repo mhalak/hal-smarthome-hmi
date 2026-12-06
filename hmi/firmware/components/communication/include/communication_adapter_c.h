@@ -21,6 +21,9 @@ void comm_adapter_on_mqtt_connection(uint64_t now_ms, bool connected);
 /* MQTT named operations (#70). Set before comm_adapter_start(); null or empty keeps them off. */
 comm_error_t comm_adapter_set_named_mqtt_prefix(const char *prefix);
 comm_error_t comm_adapter_set_rtu_directory_base(int32_t base);
+/* Optional before start. The configured span is checked at start, but without
+ * a separately installed authenticated authority the mailbox remains off. */
+comm_error_t comm_adapter_set_rtu_manifest_mailbox_base(int32_t base);
 /* Pure query (no adapter, no registry access) of the FULL configured RTU spans, sorted by address: the legacy bank
  * (none while mapping->rtu_bank_base < 0) and the directory window (none while directory_base == -1, otherwise
  * 16 + 105 * registry_capacity words, unused slots included). #53 reserves these before boot and activation.

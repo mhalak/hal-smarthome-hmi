@@ -604,6 +604,10 @@
         {
           "name": "comm_adapter_set_rtu_directory_base",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_adapter_set_rtu_manifest_mailbox_base",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
