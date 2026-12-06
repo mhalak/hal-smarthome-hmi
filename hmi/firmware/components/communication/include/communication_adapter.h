@@ -50,11 +50,19 @@ public:
      * is COMM_ERR_SETTING and leaves the previous choice. start() refuses a window that overlaps the
      * legacy bank or a mapped value, or runs past 0xFFFF (COMM_ERR_LAYOUT). Ignored by the MQTT transport. */
     comm_error_t set_rtu_directory_base(int32_t base);
+    /* Optional, before start(): opens the 83-register manifest mailbox (#22) of the Modbus RTU transport at this base
+     * address, the RTU counterpart of the MQTT management topics. -1 (the default) keeps it off; 0..65535 is accepted
+     * as a number and start() refuses (COMM_ERR_LAYOUT) a span that overlaps the legacy bank, the directory window or a
+     * mapped value, or runs past 0xFFFF. It is claimed only when an authority is installed (set_manifest_authority):
+     * default deny. Ignored by the MQTT transport. */
+    comm_error_t set_rtu_manifest_mailbox_base(int32_t base);
     /* Optional, before start(): installs the injected authority of staged manifest delivery (#71, see
      * communication_manifest_handoff.h). Null clears it (the default: disabled, the management topics are not claimed).
-     * An incomplete authority or a running adapter is COMM_ERR_SETTING. start() then requires the MQTT transport and a
-     * named prefix (COMM_ERR_SETTING otherwise): requests arrive on <prefix>/_mgmt/manifest/{begin,chunk,commit,abort}
-     * and replies leave on <prefix>/_mgmt/manifest/reply. Retained requests are ignored. */
+     * An incomplete authority or a running adapter is COMM_ERR_SETTING. start() then requires a management ingress
+     * (COMM_ERR_SETTING otherwise): the MQTT transport with a named prefix, where requests arrive on
+     * <prefix>/_mgmt/manifest/{begin,chunk,commit,abort} and replies leave on <prefix>/_mgmt/manifest/reply (retained
+     * requests are ignored), or the Modbus RTU transport with a mailbox base (communication_rtu_mailbox.h), where one
+     * FC16 carries a request and an FC03 reads the reply, bound to the requesting principal. */
     comm_error_t set_manifest_authority(const ManifestAuthority *authority);
     /* The revision the configuration owner has durably activated; moves forward only (false and unchanged when lower).
      * A delivery must be strictly newer. May be called before start(). */

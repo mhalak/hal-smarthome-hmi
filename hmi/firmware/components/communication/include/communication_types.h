@@ -107,6 +107,11 @@ typedef struct {
     uint32_t rtu_directory_reads;     /* answered reads of the read-only registry directory window (#71) */
     uint32_t rtu_directory_layout_fault; /* 1 while the window overlaps a registry-mapped value: the window is closed (exception 4) */
     uint32_t rtu_directory_faults;    /* requests refused because of that fault */
+    uint32_t rtu_mailbox_requests;    /* accepted-shape requests written to the RTU manifest mailbox (#22): answered by a reply, not an exception */
+    uint32_t rtu_mailbox_reply_reads; /* reads of the mailbox reply window that were served */
+    uint32_t rtu_mailbox_denied;      /* mailbox accesses refused with exception 2 (wrong shape, request area read, reply not for the reader) */
+    uint32_t rtu_mailbox_layout_fault;/* 1 while the mailbox span overlaps a registry-mapped value: the span is closed */
+    uint32_t rtu_mailbox_faults;      /* requests refused because of that fault */
     uint32_t rtu_access_denied;       /* unmapped, partial, not readable/writable, or a legacy-fed entity: exception 2 */
     uint32_t rtu_write_rejected;      /* value not exactly representable or out of range: exception 3 */
     uint32_t rtu_unavailable;         /* read of a value that is not valid, or cannot be encoded: exception 4 */
@@ -124,10 +129,11 @@ typedef struct {
     uint32_t mqtt_sessions, mqtt_oversized, mqtt_malformed_fragments, mqtt_aborted_messages, mqtt_subscribe_failed;
 } comm_diagnostics_t;
 
-/* The configured RTU address spans the transport owns (#71): the legacy bank and the registry directory window.
+/* The configured RTU address spans the transport owns (#71, #22): the legacy bank, the registry directory window and the
+ * manifest mailbox.
  * `first` is the absolute address of the first register, `words` the whole configured extent INCLUDING unused
  * capacity, so the span is [first, first + words - 1]. */
-typedef enum { COMM_SPAN_RTU_LEGACY_BANK = 1, COMM_SPAN_RTU_DIRECTORY = 2 } comm_span_kind_t;
+typedef enum { COMM_SPAN_RTU_LEGACY_BANK = 1, COMM_SPAN_RTU_DIRECTORY = 2, COMM_SPAN_RTU_MANIFEST_MAILBOX = 3 } comm_span_kind_t;
 typedef struct {
     comm_span_kind_t kind;
     uint32_t first;

@@ -231,6 +231,7 @@ class CommunicationAdapterTests(unittest.TestCase):
                                                                TESTS / "manifest_wire_cases.cpp",
                                                                TESTS / "rtu_spans_cases.cpp",
                                                                TESTS / "manifest_ingress_cases.cpp",
+                                                               TESTS / "rtu_mailbox_cases.cpp",
                                                                tmp / "parity_data.cpp",
                                                                tmp / "manifest_data.cpp",
                                                                tmp / "fixture_data.cpp")]

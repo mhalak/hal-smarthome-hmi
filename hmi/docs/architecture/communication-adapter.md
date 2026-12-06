@@ -285,7 +285,7 @@ Still open: consumption of the reserved RTU spans by #53 before boot/activation 
 
 ### Staged manifest delivery over MQTT (#71, default disabled)
 
-`CommunicationAdapter` binds the wire framing to its MQTT ingress. Nothing is enabled by default: without an injected `ManifestAuthority` (`communication_manifest_handoff.h`) the topics below are not claimed at all (no reply, no state, the authority is never asked). `start()` additionally requires the MQTT transport and a named prefix (`COMM_ERR_SETTING` otherwise; RTU has no management ingress yet).
+`CommunicationAdapter` binds the wire framing to its MQTT ingress. Nothing is enabled by default: without an injected `ManifestAuthority` (`communication_manifest_handoff.h`) the topics below are not claimed at all (no reply, no state, the authority is never asked). `start()` additionally requires a management ingress: the MQTT transport with a named prefix, or the RTU transport with a mailbox base (next section); `COMM_ERR_SETTING` otherwise.
 
 | Direction | Topic | Payload |
 | --- | --- | --- |
@@ -296,4 +296,27 @@ Still open: consumption of the reserved RTU spans by #53 before boot/activation 
 - Retained requests are ignored and counted (`mqtt_retained_ignored`); requests while the broker session is down are dropped; any connection change or `stop()` revokes the delivering principal (staging is dropped; an open apply is recorded, never acknowledged) and fences every earlier claim, so an `applied` or `apply_failed` reply never reaches a later broker session.
 - Hand-off to the owner: `claim_manifest()` -> activate outside the adapter (no storage under a transport lock, not on the GUI thread) -> `finish_manifest(status)`. While a claim is open every request is `busy`. `applied` comes only from `finish_manifest(0)`; a failed activation is reported as `apply_failed` and does not advance the floor. `set_manifest_active_revision()` is the monotonic floor owned by configuration. A restart is refused (`COMM_ERR_SETTING`) while a claim is open.
 - Communication includes no configuration header: `ManifestJob` carries opaque bytes, revision, session and principal, and the composition root (#53/#73) wires it to the decoder.
-- The shared `manifest_delivery.json` sessions and frame rejections run through the real `on_mqtt_message` path with the same expected replies as the wire test. Tests: `hmi/tests/unit/communication/manifest_ingress_cases.cpp`. RTU ingress is the next increment.
+- The shared `manifest_delivery.json` sessions and frame rejections run through the real `on_mqtt_message` path with the same expected replies as the wire test. Tests: `hmi/tests/unit/communication/manifest_ingress_cases.cpp`. The RTU ingress is the next section.
+
+### Staged manifest delivery over Modbus RTU: the management mailbox (#22, default disabled)
+
+The HMI is a slave and never originates a frame, so a master delivers a manifest through a request/reply mailbox that carries **exactly the same ManifestWire frames and the same shared fixture** as the MQTT ingress; only the framing differs. One deployment setting (`set_rtu_manifest_mailbox_base`; -1 / absent = off, no address is compiled in or assigned by this repository) opens an 83-register span:
+
+| Register | Content |
+| --- | --- |
+| `base + 0` | opcode: 1 BEGIN, 2 CHUNK, 3 COMMIT, 4 ABORT (the topic suffix of the MQTT ingress) |
+| `base + 1..48` | request bytes, ASCII, high byte first, at most 96, NUL padded |
+| `base + 49` | request length in bytes, 1..96 |
+| `base + 50` | reply length in bytes, 0 = no reply |
+| `base + 51..82` | reply bytes, ASCII, high byte first, at most 64, NUL padded |
+
+- **Writes:** exactly one FC16 of `base+0..49` is a request. FC06, a partial or longer write, a write that starts inside the span or runs out of it, and any write to the reply is exception 2 (a write of more than 64 registers is exception 3 at frame level, like everywhere on this transport). A bad opcode, a length outside 1..96 or a non-zero padding byte is exception 3 and changes nothing; nobody is asked for a principal. A correctly shaped but lexically bad frame is the wire's business and is answered with `v1;0;<step>;err;bad_request` in the reply, never with an exception.
+- **Reads:** FC03 of any part of `base+50..82` is one coherent snapshot. The request area is write only (exception 2), FC04 is exception 1.
+- **Default deny:** without an injected `ManifestAuthority` the span is not claimed at all (its addresses fall through to the mapped path like any unassigned register) and the hooks are never asked. `start()` refuses an authority on the RTU transport without a mailbox base (`COMM_ERR_SETTING`).
+- **Authority:** `principal(ctx, COMM_TRANSPORT_MODBUS_RTU)` is asked for **every request and every reply read**; 0 (unauthenticated) is refused, and `authorize()` is asked at every step as on MQTT. Unauthenticated RTU is therefore never trusted for remote writes: the integration must inject a real principal. A reply is for the principal that made the request (or, for `applied`/`apply_failed`, delivered the manifest); any other reader gets exception 2 (`rtu_mailbox_denied`). A new accepted request replaces the previous reply as a whole; `start()`/`stop()` drop it, and `finish_manifest()` after a stop or restart produces no reply (fence). Reading does not consume the reply.
+- **Hand-off and ACK** are unchanged: `claim_manifest()` -> activate outside the adapter -> `finish_manifest(status)`; `applied` is placed in the reply only from `finish_manifest(0)`, i.e. after the owner reported a durable activation; while a claim is open every request is `busy`.
+- **Fail closed on overlap:** `start()` refuses (`COMM_ERR_LAYOUT`) a span that overlaps the legacy bank, the directory window or a registry-mapped value, or runs past 0xFFFF. The mapped-value check is repeated for every structural revision seen on a request or tick: while an overlap exists the whole span answers exception 4 (reads) / 2 (writes), no mapped operation reaches the conflicting words, `rtu_mailbox_layout_fault` is 1 and `rtu_mailbox_faults` counts the refused requests.
+- **Spans query:** `comm_rtu_reserved_spans_v2(mapping, directory_base, registry_capacity, mailbox_base, ...)` adds the mailbox (`COMM_SPAN_RTU_MANIFEST_MAILBOX`, 83 words) to the reserved spans, at most three, sorted by address, with the same overlap and range rules; `comm_rtu_reserved_spans` is unchanged.
+- **Counters:** `rtu_mailbox_requests`, `rtu_mailbox_reply_reads`, `rtu_mailbox_denied`, `rtu_mailbox_layout_fault`, `rtu_mailbox_faults`.
+
+Not part of this increment: the composition-root wiring that injects a real principal and connects `claim_manifest()` to the configuration owner (#16/#53), the NVS setting for the mailbox base, and any physical address or gateway change. Provisioning stays disabled in every build. Tests: `hmi/tests/unit/communication/rtu_mailbox_cases.cpp`.

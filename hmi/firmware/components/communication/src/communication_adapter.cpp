@@ -8,6 +8,7 @@
 #include "communication_manifest_wire.h"
 #include "communication_mqtt.h"
 #include "communication_rtu.h"
+#include "communication_rtu_mailbox.h"
 
 namespace smarthome {
 
@@ -51,21 +52,47 @@ void put_manifest_reply(comm_mqtt_reply_t &r, const char *prefix, const char *te
     r.length = (uint16_t)length;
 }
 
+/* One management request of either transport: the principal is asked for THIS request, an unauthenticated ingress is
+ * refused before any state, and an accepted begin makes the principal the owner to revoke when its connection goes.
+ * False: `step` is not a management step (nothing to answer). */
+bool manifest_dispatch(ManifestPort &m, comm_transport_t transport, uint64_t now_ms, const char *step, const uint8_t *payload,
+                       size_t length, WireReply *out, uint32_t *principal_out)
+{
+    m.wire.stage().tick(now_ms);
+    const uint32_t principal = m.auth.principal ? m.auth.principal(m.auth.ctx, transport) : 0;
+    if (principal_out) *principal_out = principal;
+    if (principal == 0) {
+        out->length = (size_t)snprintf(out->text, sizeof out->text, "v1;0;%s;err;unauthorized", step);
+        return true;
+    }
+    if (!m.wire.on_message(now_ms, principal, step, payload, length, out)) return false;
+    if (!strcmp(step, "begin") && out->length >= 3 && !strcmp(out->text + out->length - 3, ";ok")) m.owner = principal;
+    return true;
+}
+
 bool manifest_request(ManifestPort &m, comm_diagnostics_t &diag, comm_mqtt_reply_t &reply, const char *prefix, uint64_t now_ms,
                       const char *step, const uint8_t *payload, size_t length, bool retained)
 {
     if (retained) { diag.mqtt_retained_ignored++; return false; }   /* a replayed request is never input */
-    m.wire.stage().tick(now_ms);
-    const uint32_t principal = m.auth.principal ? m.auth.principal(m.auth.ctx, COMM_TRANSPORT_MQTT) : 0;
     WireReply out;
-    if (principal == 0) {
-        out.length = (size_t)snprintf(out.text, sizeof out.text, "v1;0;%s;err;unauthorized", step);
-    } else {
-        if (!m.wire.on_message(now_ms, principal, step, payload, length, &out)) return false;
-        if (!strcmp(step, "begin") && out.length >= 3 && !strcmp(out.text + out.length - 3, ";ok")) m.owner = principal;
-    }
+    if (!manifest_dispatch(m, COMM_TRANSPORT_MQTT, now_ms, step, payload, length, &out, nullptr)) return false;
     put_manifest_reply(reply, prefix, out.text, out.length);
     return true;
+}
+
+/* The RTU mailbox borrows the same port (#22): same principal rule, same wire, same staging machine. */
+uint32_t mailbox_request(void *c, uint64_t now_ms, const char *step, const uint8_t *payload, size_t length, WireReply *out)
+{
+    ManifestPort *m = static_cast<ManifestPort *>(c);
+    uint32_t principal = 0;
+    if (!manifest_dispatch(*m, COMM_TRANSPORT_MODBUS_RTU, now_ms, step, payload, length, out, &principal)) out->length = 0;
+    return principal;
+}
+
+uint32_t mailbox_principal(void *c)
+{
+    ManifestPort *m = static_cast<ManifestPort *>(c);
+    return m->auth.principal ? m->auth.principal(m->auth.ctx, COMM_TRANSPORT_MODBUS_RTU) : 0;
 }
 
 }  // namespace
@@ -80,6 +107,7 @@ struct CommunicationAdapter::Impl {
     bool mqtt_connected = false;
     char named_prefix[detail::kNamedPrefixMax + 1] = {};
     int32_t rtu_dir_base = -1;
+    int32_t rtu_mbox_base = -1;   /* manifest mailbox (#22); -1 = off */
     comm_mqtt_reply_t reply = {};
     bool has_reply = false;
     ManifestPort manifest;
@@ -106,21 +134,27 @@ comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t n
         }
     }
     uint32_t dir_capacity = 0;
-    if (config.transport == COMM_TRANSPORT_MODBUS_RTU && s.rtu_dir_base >= 0) {
-        /* The directory window must be clear of the legacy bank, of every registry-mapped value, and of 0xFFFF. */
-        gmr_versions_t v;
-        if (!config.registry || gmr_versions(config.registry, &v) != GMR_OK) return COMM_ERR_GMR;
-        dir_capacity = (uint32_t)v.capacity;
-        comm_span_t spans[2];
+    const bool rtu = config.transport == COMM_TRANSPORT_MODBUS_RTU;
+    if (rtu && (s.rtu_dir_base >= 0 || s.rtu_mbox_base >= 0)) {
+        /* The directory window and the manifest mailbox must be clear of the legacy bank, of each other, of every
+         * registry-mapped value, and of 0xFFFF. */
+        if (s.rtu_dir_base >= 0) {
+            gmr_versions_t v;
+            if (!config.registry || gmr_versions(config.registry, &v) != GMR_OK) return COMM_ERR_GMR;
+            dir_capacity = (uint32_t)v.capacity;
+        }
+        comm_span_t spans[3];
         size_t span_count = 0;
-        const comm_error_t se = comm_rtu_reserved_spans(config.mapping, s.rtu_dir_base, dir_capacity, spans, 2, &span_count);
+        const comm_error_t se = comm_rtu_reserved_spans_v2(config.mapping, s.rtu_dir_base, dir_capacity, s.rtu_mbox_base, spans, 3, &span_count);
         if (se != COMM_OK) return se;
-        const uint32_t first = (uint32_t)s.rtu_dir_base, last = first + detail::DirectoryOps::words(dir_capacity) - 1;
-        for (uint32_t a = first; a <= last; a++) {
-            gmr_handle_t h;
-            uint16_t offset;
-            if (gmr_find_by_modbus(config.registry, GMR_SYSTEM, GMR_ACCESS_READ, (uint16_t)a, &h, &offset, nullptr, nullptr) != GMR_NOT_FOUND)
-                return COMM_ERR_LAYOUT;
+        for (size_t i = 0; i < span_count && config.registry; i++) {
+            if (spans[i].kind == COMM_SPAN_RTU_LEGACY_BANK) continue;       /* checked above, against the mapped values */
+            for (uint32_t a = spans[i].first; a < spans[i].first + spans[i].words; a++) {
+                gmr_handle_t h;
+                uint16_t offset;
+                if (gmr_find_by_modbus(config.registry, GMR_SYSTEM, GMR_ACCESS_READ, (uint16_t)a, &h, &offset, nullptr, nullptr) != GMR_NOT_FOUND)
+                    return COMM_ERR_LAYOUT;
+            }
         }
     }
     if (config.transport == COMM_TRANSPORT_MQTT && s.named_prefix[0]) {
@@ -130,7 +164,9 @@ comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t n
         for (int i = 0; i < config.mapping->signal_count; i++)
             if (detail::NamedMqtt::topic_under(s.named_prefix, config.mapping->signals[i].mqtt_topic)) return COMM_ERR_DUPLICATE_ID;
     }
-    if (s.manifest.installed && (config.transport != COMM_TRANSPORT_MQTT || !s.named_prefix[0])) return COMM_ERR_SETTING;
+    /* Staged manifest delivery needs a management ingress: the named MQTT prefix, or the RTU mailbox span. */
+    if (s.manifest.installed && !((config.transport == COMM_TRANSPORT_MQTT && s.named_prefix[0]) || (rtu && s.rtu_mbox_base >= 0)))
+        return COMM_ERR_SETTING;
     if (!s.manifest.wire.stage().configure(s.manifest.installed, StageHooks{stage_authorize, &s.manifest}, StageLimits{}))
         return COMM_ERR_SETTING;                    /* an owner activation is still open: do not reconfigure under it */
     s.manifest.enabled = s.manifest.installed;
@@ -141,7 +177,8 @@ comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t n
     s.diag.transport = config.transport;
     s.mqtt_connected = false;
     if (config.transport == COMM_TRANSPORT_MODBUS_RTU) {
-        s.rtu.init(config.mapping, s.rtu_dir_base, dir_capacity);
+        const detail::MailboxHost host = {&s.manifest, mailbox_request, mailbox_principal};
+        s.rtu.init(config.mapping, s.rtu_dir_base, dir_capacity, s.manifest.installed ? s.rtu_mbox_base : -1, &host);   /* default deny */
         s.diag.rtu_initialized = true;
     } else {
         s.mqtt.init(config.mapping, s.named_prefix);
@@ -219,6 +256,13 @@ comm_error_t CommunicationAdapter::set_rtu_directory_base(int32_t base)
     return COMM_OK;
 }
 
+comm_error_t CommunicationAdapter::set_rtu_manifest_mailbox_base(int32_t base)
+{
+    if (base < -1 || base > 0xFFFF) return COMM_ERR_SETTING;
+    impl_->rtu_mbox_base = base;
+    return COMM_OK;
+}
+
 comm_error_t CommunicationAdapter::set_named_mqtt_prefix(const char *prefix)
 {
     Impl &s = *impl_;
@@ -272,9 +316,12 @@ bool CommunicationAdapter::finish_manifest(uint64_t now_ms, const ManifestJob &j
     const StageResult r = s.manifest.wire.finish_apply(sj, status, &out);
     if (r != StageResult::OK && r != StageResult::APPLY_FAILED && r != StageResult::UNAUTHORIZED) return false;
     /* UNAUTHORIZED here means the principal was revoked mid-apply: recorded, never acknowledged. */
-    if (r != StageResult::UNAUTHORIZED && s.running && s.mqtt_connected && job.fence == s.manifest.fence) {
+    if (r == StageResult::UNAUTHORIZED || !s.running || job.fence != s.manifest.fence) return true;
+    if (s.config.transport == COMM_TRANSPORT_MQTT && s.mqtt_connected) {
         put_manifest_reply(s.reply, s.named_prefix, out.text, out.length);
         s.has_reply = true;
+    } else if (s.config.transport == COMM_TRANSPORT_MODBUS_RTU) {
+        s.rtu.mailbox().set_reply(job.principal, out.text, out.length);   /* readable only by the delivering principal */
     }
     return true;
 }
@@ -347,13 +394,19 @@ comm_error_t comm_adapter_set_rtu_directory_base(int32_t base) { return instance
 comm_error_t comm_rtu_reserved_spans(const comm_mapping_t *mapping, int32_t directory_base, uint32_t registry_capacity,
                                      comm_span_t *out, size_t out_capacity, size_t *count)
 {
+    return comm_rtu_reserved_spans_v2(mapping, directory_base, registry_capacity, -1, out, out_capacity, count);
+}
+comm_error_t comm_rtu_reserved_spans_v2(const comm_mapping_t *mapping, int32_t directory_base, uint32_t registry_capacity,
+                                        int32_t mailbox_base, comm_span_t *out, size_t out_capacity, size_t *count)
+{
     if (!count) return COMM_ERR_SETTING;
     *count = 0;
     if (!mapping) return COMM_ERR_NO_MAPPING;
-    if ((!out && out_capacity) || directory_base < -1 || directory_base > 0xFFFF) return COMM_ERR_SETTING;
+    if ((!out && out_capacity) || directory_base < -1 || directory_base > 0xFFFF || mailbox_base < -1 || mailbox_base > 0xFFFF)
+        return COMM_ERR_SETTING;
     if (directory_base >= 0 && registry_capacity == 0) return COMM_ERR_SETTING;
 
-    comm_span_t found[2];
+    comm_span_t found[3];
     size_t n = 0;
     if (mapping->rtu_bank_base >= 0) {
         if (mapping->rtu_commit_offset <= COMM_BANK_HEADER_REGS) return COMM_ERR_LAYOUT;
@@ -366,10 +419,15 @@ comm_error_t comm_rtu_reserved_spans(const comm_mapping_t *mapping, int32_t dire
         if (first + words - 1 > 0xFFFFu) return COMM_ERR_LAYOUT;
         found[n++] = comm_span_t{COMM_SPAN_RTU_DIRECTORY, (uint32_t)first, (uint32_t)words};
     }
-    if (n == 2) {
-        if (found[1].first < found[0].first) { const comm_span_t t = found[0]; found[0] = found[1]; found[1] = t; }
-        if ((uint64_t)found[0].first + found[0].words > found[1].first) return COMM_ERR_LAYOUT;   /* one register of overlap is a conflict */
+    if (mailbox_base >= 0) {
+        const uint64_t first = (uint64_t)mailbox_base, words = smarthome::detail::COMM_MBOX_WORDS;
+        if (first + words - 1 > 0xFFFFu) return COMM_ERR_LAYOUT;
+        found[n++] = comm_span_t{COMM_SPAN_RTU_MANIFEST_MAILBOX, (uint32_t)first, (uint32_t)words};
     }
+    for (size_t i = 1; i < n; i++)                                      /* sort by address (at most three) */
+        for (size_t j = i; j > 0 && found[j].first < found[j - 1].first; j--) { const comm_span_t t = found[j]; found[j] = found[j - 1]; found[j - 1] = t; }
+    for (size_t i = 1; i < n; i++)
+        if ((uint64_t)found[i - 1].first + found[i - 1].words > found[i].first) return COMM_ERR_LAYOUT;   /* one register of overlap is a conflict */
     if (out_capacity < n) { *count = n; return COMM_ERR_RANGE; }
     for (size_t i = 0; i < n; i++) out[i] = found[i];
     *count = n;
