@@ -118,15 +118,15 @@ void fake_log(int level, const char *tag, const char *format, ...)
     vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
     ++log_count;
-    if (phase == 0) {
+    if (phase == 1) {
         assert(level == 2 && !strcmp(buffer, "group=0a Logger initialized"));
-        phase = 1;
+        phase = 2;
     }
 }
 hmi_diagnostics_t *diagnostics_global(void)
 {
-    assert(phase == 1);
-    phase = 2;
+    assert(phase == 0 && logger_global()->sink != NULL);
+    phase = 1;
     return NULL;
 }
 void system_manager_start(void)
