@@ -71,11 +71,22 @@ pairs are not reinterpreted as new IDs.
 | 09 | Diagnostics |
 | 0A | Logger |
 
-The next increment will introduce the machine-readable identifier catalog,
-explicit compatibility mapping, validator and tests before migrating any
-checkpoints or DTC producers. Each catalog entry specifies immutable ID,
-kind, owner, description, bounded context schema and DTC severity where
-appropriate. No installation-specific or sensitive context.
+### Identifier catalog (implemented)
+
+`hmi/firmware/architecture/diagnostic_ids.json` is the version-controlled catalog. Each entry has an immutable
+ID (`0x` plus six upper-case hex digits), a unique name, kind (`checkpoint` or `dtc`), owner (must match the
+group), status (`ACTIVE` or `RETIRED`), description, a DTC severity (`INFO`, `WARNING`, `ERROR`, `CRITICAL`;
+checkpoints have none) and a bounded context schema: at most four named fields of `u8`, `bool`, `u16`, `u32` or
+`i32`, at most 12 bytes. Context is typed numbers only, never free text, so it cannot carry installation data.
+
+The `legacy` section maps each existing source/code pair to a DTC ID explicitly; the old values are not
+reinterpreted. The validator checks every pair against `diagnostics_manager.h`, so the mapping cannot drift.
+
+`python tools/check_diagnostic_ids.py` validates format, groups, owners, duplicates, kinds, severities, schemas
+and the legacy mapping. With `--previous <catalog of main>` it also rejects removing an entry, changing its kind,
+name, owner or context, reviving a retired ID and reusing a name under another ID. Retire an entry instead of
+deleting it. CI runs both forms. The catalog is not yet consumed by firmware; the next increment adds the
+checkpoint/DTC core, and the migration after it moves producers to these IDs.
 
 ## Verification boundary
 

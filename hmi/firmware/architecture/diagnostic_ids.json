@@ -1,0 +1,44 @@
+{
+  "version": 1,
+  "groups": {
+    "01": "System Manager", "02": "BSP", "03": "Graphics", "04": "GMR", "05": "Communication",
+    "06": "Configuration", "07": "Storage", "08": "Application", "09": "Diagnostics", "0A": "Logger"
+  },
+  "legacy_sources": {
+    "SYSTEM": "01", "GRAPHICS": "03", "REGISTRY": "04", "COMMUNICATION": "05", "CONFIGURATION": "06"
+  },
+  "entries": [
+    {"id": "0x010001", "name": "SYS_STARTUP_BEGIN", "kind": "checkpoint", "status": "ACTIVE", "owner": "System Manager",
+     "description": "System Manager startup entered.", "context": []},
+    {"id": "0x010002", "name": "SYS_GRAPHICS_START", "kind": "checkpoint", "status": "ACTIVE", "owner": "System Manager",
+     "description": "Graphics start requested.", "context": []},
+    {"id": "0x010003", "name": "SYS_STARTUP_COMPLETE", "kind": "checkpoint", "status": "ACTIVE", "owner": "System Manager",
+     "description": "System Manager startup finished.", "context": []},
+    {"id": "0x018001", "name": "SYS_DIAG_TASK_UNAVAILABLE", "kind": "dtc", "status": "ACTIVE", "owner": "System Manager",
+     "severity": "ERROR", "description": "The diagnostics publishing task could not be created.", "context": []},
+    {"id": "0x038001", "name": "GFX_START_FAILED", "kind": "dtc", "status": "ACTIVE", "owner": "Graphics",
+     "severity": "CRITICAL", "description": "Graphics did not reach the ready state.",
+     "context": [{"name": "graphics_status", "type": "i32"}]},
+    {"id": "0x048001", "name": "GMR_BOOTSTRAP_FAILED", "kind": "dtc", "status": "ACTIVE", "owner": "GMR",
+     "severity": "ERROR", "description": "Registry bootstrap or registration failed at startup.", "context": []},
+    {"id": "0x058001", "name": "COMM_START_FAILED", "kind": "dtc", "status": "ACTIVE", "owner": "Communication",
+     "severity": "ERROR", "description": "The communication service refused to start.",
+     "context": [{"name": "comm_error", "type": "i32"}]},
+    {"id": "0x058002", "name": "COMM_SOURCE_LOST", "kind": "dtc", "status": "ACTIVE", "owner": "Communication",
+     "severity": "WARNING", "description": "The telemetry source stopped delivering data.", "context": []},
+    {"id": "0x058003", "name": "COMM_DIRECTORY_LAYOUT_FAULT", "kind": "dtc", "status": "ACTIVE", "owner": "Communication",
+     "severity": "WARNING", "description": "The register directory layout conflicts with the mapped registry.", "context": []},
+    {"id": "0x068001", "name": "CFG_BOOT_FAILED", "kind": "dtc", "status": "ACTIVE", "owner": "Configuration",
+     "severity": "ERROR", "description": "The stored configuration could not be loaded or prepared.",
+     "context": [{"name": "config_status", "type": "i32"}]}
+  ],
+  "legacy": [
+    {"source": "SYSTEM", "code": 4, "id": "0x018001"},
+    {"source": "GRAPHICS", "code": 1, "id": "0x038001"},
+    {"source": "REGISTRY", "code": 1, "id": "0x048001"},
+    {"source": "COMMUNICATION", "code": 1, "id": "0x058001"},
+    {"source": "COMMUNICATION", "code": 2, "id": "0x058002"},
+    {"source": "COMMUNICATION", "code": 3, "id": "0x058003"},
+    {"source": "CONFIGURATION", "code": 1, "id": "0x068001"}
+  ]
+}
