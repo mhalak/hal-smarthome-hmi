@@ -6,6 +6,19 @@
 #include "gmr_data.h"
 #include "hmi_time_port.h"
 #include "sdkconfig.h"
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#include "hmi_live_config.h"
+/* Keep the roughly 800-byte boot record off the main task's stack. */
+static hmi_live_config_t live_config;
+static comm_kv_result_t live_value(void *context,const char *key,char *out,size_t cap)
+{
+    switch(hmi_live_config_get(context,key,out,cap)){
+    case HMI_LIVE_VALUE_OK:return COMM_KV_OK;
+    case HMI_LIVE_VALUE_ABSENT:return COMM_KV_ABSENT;
+    default:return COMM_KV_ERROR;
+    }
+}
+#endif
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "hmi_climate_bench.h"
 #include "hmi_storage_port.h"
@@ -242,7 +255,26 @@ void system_manager_start(void)
     size_t reserved_count=0;
     const int *reserved_gpios=hmi_board_reserved_gpios(&reserved_count);
     /* Telemetry input is optional: a refusal to start never affects the display. */
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    const hmi_live_config_status_t loaded=hmi_live_config_load(hmi_storage_comm_nvs(),&live_config);
+    comm_error_t comm;
+    if(loaded==HMI_LIVE_CONFIG_LOADED){
+        status.configuration=HMI_COMPONENT_READY;
+        comm=comm_service_start_with_source(reserved_gpios,reserved_count,live_value,&live_config);
+    }else if(loaded==HMI_LIVE_CONFIG_ABSENT){
+        /* Compatibility: older private provisioning uses separate strings. */
+        comm=comm_service_start(reserved_gpios,reserved_count);
+    }else{
+        status.configuration=HMI_COMPONENT_FAILED;
+        fault_detail(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR,&(const int32_t){(int32_t)loaded});
+        comm=COMM_ERR_SETTING;
+    }
+    /* The driver owns its validated snapshot; avoid retaining a second copy. */
+    volatile unsigned char *secret=(volatile unsigned char *)&live_config;
+    for(size_t i=0;i<sizeof live_config;i++)secret[i]=0;
+#else
     const comm_error_t comm = comm_service_start(reserved_gpios,reserved_count);
+#endif
     status.communication=comm==COMM_OK?HMI_COMPONENT_STARTING:
         comm==COMM_ERR_DISABLED?HMI_COMPONENT_DISABLED:HMI_COMPONENT_FAILED;
     if(comm!=COMM_OK&&comm!=COMM_ERR_DISABLED){

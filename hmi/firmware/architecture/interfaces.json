@@ -592,6 +592,10 @@
         {
           "name": "comm_adapter_finish_manifest",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_service_start_with_source",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
@@ -759,7 +763,8 @@
         "platform_services/configuration/hmi_record_store.h",
         "platform_services/configuration/hmi_climate_schema.h",
         "platform_services/configuration/hmi_climate_bench.h",
-        "platform_services/configuration/hmi_manifest_wire.h"
+        "platform_services/configuration/hmi_manifest_wire.h",
+        "platform_services/configuration/hmi_live_config.h"
       ],
       "operations": [
         {
@@ -813,6 +818,22 @@
         {
           "name": "hmi_manifest_wire_apply",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_config_valid",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_config_get",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_config_load",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_config_save",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
@@ -821,7 +842,8 @@
         "hmi/tests/unit/test_gmr_config_activation.py",
         "hmi/tests/unit/test_climate_boot.py",
         "hmi/tests/unit/test_gmr_collection_query.py",
-        "hmi/tests/unit/test_manifest_wire.py"
+        "hmi/tests/unit/test_manifest_wire.py",
+        "hmi/tests/unit/test_live_config_record.py"
       ]
     },
     {
@@ -1152,10 +1174,15 @@
         {
           "name": "hmi_storage_nvs",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_storage_comm_nvs",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
-        "hmi/tests/unit/test_platform_ports.py"
+        "hmi/tests/unit/test_platform_ports.py",
+        "hmi/tests/unit/test_live_config_nvs.py"
       ]
     },
     {

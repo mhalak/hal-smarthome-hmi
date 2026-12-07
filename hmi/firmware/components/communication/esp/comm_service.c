@@ -277,7 +277,8 @@ static void stop_adapter(void)
     xSemaphoreGive(s_lock);
 }
 
-comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count)
+static comm_error_t start_service(const int *reserved_gpios,size_t reserved_count,
+    comm_kv_get_fn source,void *context)
 {
     if (!COMM_COMPILED_IN) return COMM_ERR_DISABLED;
     if (s_running) return COMM_OK;
@@ -287,7 +288,8 @@ comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count
 #ifdef CONFIG_HMI_MANIFEST_TEST_MODE
     if (!s_manifest_prepared) return COMM_ERR_SETTING;
 #endif
-    comm_error_t err = s_manifest_prepared ? COMM_OK : load_settings();
+    comm_error_t err = s_manifest_prepared ? COMM_OK :
+        source ? comm_settings_load(&s_settings,source,context) : load_settings();
     if (err != COMM_OK) {
         ESP_LOGW(TAG, "not started: %s", comm_error_name(err));
         return err;
@@ -385,4 +387,21 @@ void comm_service_diagnostics(comm_diagnostics_t *out)
         out->mqtt_subscribe_failed = st.subscribe_failed;
     }
     xSemaphoreGive(s_lock);
+}
+
+
+comm_error_t comm_service_start(const int *reserved_gpios,size_t reserved_count)
+{
+    return start_service(reserved_gpios,reserved_count,NULL,NULL);
+}
+comm_error_t comm_service_start_with_source(const int *reserved_gpios,size_t reserved_count,
+    comm_kv_get_fn source,void *context)
+{
+#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    if(!source)return COMM_ERR_SETTING;
+    return start_service(reserved_gpios,reserved_count,source,context);
+#else
+    (void)reserved_gpios;(void)reserved_count;(void)source;(void)context;
+    return COMM_ERR_DISABLED;
+#endif
 }

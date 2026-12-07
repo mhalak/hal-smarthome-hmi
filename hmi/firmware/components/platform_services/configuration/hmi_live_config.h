@@ -1,0 +1,39 @@
+#ifndef HMI_LIVE_CONFIG_H
+#define HMI_LIVE_CONFIG_H
+#include "hmi_record_store.h"
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* V1 wire record: fixed-width ASCII fields, all NUL-terminated and zero-filled
+ * after the first NUL. No native integers, pointers or platform padding.
+ * Contains secrets: never publish, log or copy into the registry. */
+typedef struct {
+    char version[4]; /* exactly HLC1 */
+    char hb_ms[7];
+    char wifi_ssid[33], wifi_pass[64];
+    char mqtt_uri[128], mqtt_user[64], mqtt_pass[64], mqtt_cid[33];
+    char t_hb[96], t0[96], t1[96], t2[96];
+} hmi_live_config_t;
+typedef enum {
+    HMI_LIVE_CONFIG_LOADED=0, HMI_LIVE_CONFIG_ABSENT, HMI_LIVE_CONFIG_FAILED
+} hmi_live_config_status_t;
+typedef enum {
+    HMI_LIVE_VALUE_OK=0, HMI_LIVE_VALUE_ABSENT, HMI_LIVE_VALUE_ERROR
+} hmi_live_value_status_t;
+bool hmi_live_config_valid(const hmi_live_config_t *value);
+hmi_live_value_status_t hmi_live_config_get(const hmi_live_config_t *value,
+    const char *key,char *out,size_t cap);
+/* Only ABSENT permits legacy commissioning fallback. Output unchanged on failure.
+ * The caller serializes access; no automatic repair/erase on corrupted data. */
+hmi_live_config_status_t hmi_live_config_load(const hmi_storage_port_t *port,
+    hmi_live_config_t *out);
+/* expected=NULL means known record absence (legacy or uncommissioned).
+ * Save complete normalized candidate, read back and reconcile before reporting.
+ * NEW does not activate networking; reboot is required. */
+hmi_record_outcome_t hmi_live_config_save(const hmi_storage_port_t *port,
+    const hmi_live_config_t *expected,const hmi_live_config_t *candidate);
+#ifdef __cplusplus
+}
+#endif
+#endif

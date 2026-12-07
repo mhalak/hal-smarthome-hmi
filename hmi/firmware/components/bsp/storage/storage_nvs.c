@@ -8,14 +8,24 @@ static hmi_storage_result_t map_read_error(esp_err_t err)
     if(err==ESP_ERR_NVS_TYPE_MISMATCH)return HMI_STORAGE_BAD_RECORD;
     return HMI_STORAGE_UNAVAILABLE;
 }
+static esp_err_t open_record(void *context,const char *ns,nvs_open_mode_t mode,nvs_handle_t *handle)
+{
+    /* Only the dedicated static provider has a non-null context. */
+    if(context){
+        esp_err_t err=nvs_flash_init_partition("comm_cfg");
+        if(err!=ESP_OK)return ESP_FAIL;
+        return nvs_open_from_partition("comm_cfg",ns,mode,handle);
+    }
+    esp_err_t err=nvs_flash_init();
+    if(err!=ESP_OK)return ESP_FAIL;
+    return nvs_open(ns,mode,handle);
+}
 static hmi_storage_result_t read_record(void *context,const char *ns,const char *key,
                                        uint8_t *out,size_t cap,size_t *written)
 {
-    (void)context;
     /* Never erase or reformat storage; it contains unrelated settings. */
-    if(nvs_flash_init()!=ESP_OK)return HMI_STORAGE_UNAVAILABLE;
     nvs_handle_t handle;
-    esp_err_t err=nvs_open(ns,NVS_READONLY,&handle);
+    esp_err_t err=open_record(context,ns,NVS_READONLY,&handle);
     if(err!=ESP_OK)return map_read_error(err);
     size_t n=0;
     err=nvs_get_blob(handle,key,NULL,&n);
@@ -27,17 +37,15 @@ static hmi_storage_result_t read_record(void *context,const char *ns,const char 
     err=nvs_get_blob(handle,key,out,&actual);
     nvs_close(handle);
     if(err==ESP_ERR_NVS_INVALID_LENGTH){*written=actual;return HMI_STORAGE_BUFFER_TOO_SMALL;}
-    if(err!=ESP_OK)return map_read_error(err);
+    if(err!=ESP_OK)return err==ESP_ERR_NVS_NOT_FOUND?HMI_STORAGE_UNAVAILABLE:map_read_error(err);
     *written=actual;
     return HMI_STORAGE_OK;
 }
 static hmi_storage_result_t commit_record(void *context,const char *ns,const char *key,
                                          const uint8_t *data,size_t size)
 {
-    (void)context;
-    if(nvs_flash_init()!=ESP_OK)return HMI_STORAGE_UNAVAILABLE;
     nvs_handle_t handle;
-    if(nvs_open(ns,NVS_READWRITE,&handle)!=ESP_OK)return HMI_STORAGE_UNAVAILABLE;
+    if(open_record(context,ns,NVS_READWRITE,&handle)!=ESP_OK)return HMI_STORAGE_UNAVAILABLE;
     esp_err_t err=nvs_set_blob(handle,key,data,size);
     if(err==ESP_OK)err=nvs_commit(handle);
     nvs_close(handle);
@@ -47,5 +55,11 @@ static hmi_storage_result_t commit_record(void *context,const char *ns,const cha
 const hmi_storage_port_t *hmi_storage_nvs(void)
 {
     static const hmi_storage_port_t p={NULL,read_record,commit_record};
+    return &p;
+}
+const hmi_storage_port_t *hmi_storage_comm_nvs(void)
+{
+    static char dedicated;
+    static const hmi_storage_port_t p={&dedicated,read_record,commit_record};
     return &p;
 }

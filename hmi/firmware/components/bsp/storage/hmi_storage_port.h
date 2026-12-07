@@ -32,6 +32,8 @@ hmi_storage_result_t hmi_storage_commit(const hmi_storage_port_t *port,const cha
                                        const char *key,const uint8_t *data,size_t size);
 /* ESP-IDF NVS provider (no initialization or I/O until operation). */
 const hmi_storage_port_t *hmi_storage_nvs(void);
+/* Dedicated communication partition; never touches default NVS. */
+const hmi_storage_port_t *hmi_storage_comm_nvs(void);
 #ifdef __cplusplus
 }
 #endif

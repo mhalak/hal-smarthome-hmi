@@ -8,6 +8,7 @@
 #include <stddef.h>
 
 #include "communication_types.h"
+#include "communication_settings.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -18,6 +19,10 @@ extern "C" {
  * reserved_gpios lists the pins the application already uses (display, touch, I2C, ...); the
  * RS485 pins must not be any of them. */
 comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count);
+/* Live-only composition entry point. Source is consumed synchronously and
+ * validated before any network activity. A rejected source never falls back. */
+comm_error_t comm_service_start_with_source(const int *reserved_gpios,size_t reserved_count,
+    comm_kv_get_fn source,void *context);
 /* Before graphics or ingress: boot the durable owner using the same stored
  * settings and all RTU spans. Only the isolated test build can prepare it. */
 typedef struct {
