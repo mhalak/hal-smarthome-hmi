@@ -427,11 +427,11 @@ void energy_overview_render(const energy_display_data_t *d)
     render_consumers(d,&n);
     render_history(d,&n);
 
-    char house_today[48],tariff[48];
-    energy_format_footer(s,house_today,tariff,sizeof s,d);
-    set_text(foot_pv,s,C_PV);
-    set_text(foot_house,house_today,C_HOUSE);
-    set_text(foot_tariff,tariff,C_FOOTER);
+    energy_footer_text_t footer;
+    energy_format_footer(&footer,d);
+    set_text(foot_pv,footer.pv,C_PV);
+    set_text(foot_house,footer.house,C_HOUSE);
+    set_text(foot_tariff,footer.tariff,C_FOOTER);
     show(sim_label,d->simulated);
 
     if(memcmp(&n,&state,sizeof n)){

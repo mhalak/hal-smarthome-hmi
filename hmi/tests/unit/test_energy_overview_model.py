@@ -19,7 +19,8 @@ SOURCE = r"""
 #define Q(v) {ENERGY_DISPLAY_VALID,(v)}
 static int same(const char *a,const char *b){return strcmp(a,b)==0;}
 int main(void){
-    char s[64],h[64],t[64];
+    char s[64];
+    energy_footer_text_t ft;
     energy_display_data_t d={0};
 
     /* Safe defaults: nothing flows, battery hidden, counters unknown. */
@@ -29,10 +30,10 @@ int main(void){
     f=energy_flows(NULL);
     assert(f.grid==ENERGY_FLOW_IDLE);
     assert(!d.battery_installed);
-    energy_format_footer(s,h,t,sizeof s,&d);
-    assert(same(s,"PV TODAY" ENERGY_BULLET "-- kWh"));
-    assert(same(h,"HOUSE TODAY" ENERGY_BULLET "-- kWh"));
-    assert(same(t,"VT -- / NT -- kWh"));
+    energy_format_footer(&ft,&d);
+    assert(same(ft.pv,"PV TODAY" ENERGY_BULLET "-- kWh"));
+    assert(same(ft.house,"HOUSE TODAY" ENERGY_BULLET "-- kWh"));
+    assert(same(ft.tariff,"VT -- / NT -- kWh"));
     assert(energy_battery_soc(&d)==-1);
 
     /* Node power formatting: one decimal, signs, zero and invalid. */
@@ -119,10 +120,10 @@ int main(void){
     d.house_today=(energy_display_quantity_t)Q(0);
     d.tariff_high=(energy_display_quantity_t)Q(12.4);
     d.tariff_low=(energy_display_quantity_t)Q(-1);
-    energy_format_footer(s,h,t,sizeof s,&d);
-    assert(same(s,"PV TODAY" ENERGY_BULLET "18.6 kWh"));
-    assert(same(h,"HOUSE TODAY" ENERGY_BULLET "0.0 kWh"));
-    assert(same(t,"VT 12.4 / NT -- kWh"));
+    energy_format_footer(&ft,&d);
+    assert(same(ft.pv,"PV TODAY" ENERGY_BULLET "18.6 kWh"));
+    assert(same(ft.house,"HOUSE TODAY" ENERGY_BULLET "0.0 kWh"));
+    assert(same(ft.tariff,"VT 12.4 / NT -- kWh"));
     d.tariff_low=(energy_display_quantity_t){ENERGY_DISPLAY_VALID,NAN};
     energy_format_kwh(s,sizeof s,d.tariff_low);
     assert(same(s,"--"));

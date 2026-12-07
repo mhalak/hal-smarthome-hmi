@@ -104,17 +104,18 @@ static inline void energy_format_kwh(char *out,size_t len,energy_display_quantit
     else (void)snprintf(out,len,"%.1f",q.value);
 }
 
-static inline void energy_format_footer(char *pv,char *house,char *tariff,size_t len,
-                                        const energy_display_data_t *d)
+/* Sized so the longest counter ("1000000000.0") always fits. */
+typedef struct { char pv[64],house[64],tariff[64]; } energy_footer_text_t;
+static inline void energy_format_footer(energy_footer_text_t *out,const energy_display_data_t *d)
 {
     char a[24],b[24];
     energy_format_kwh(a,sizeof a,d->pv_today);
-    (void)snprintf(pv,len,"PV TODAY" ENERGY_BULLET "%s kWh",a);
+    (void)snprintf(out->pv,sizeof out->pv,"PV TODAY" ENERGY_BULLET "%s kWh",a);
     energy_format_kwh(a,sizeof a,d->house_today);
-    (void)snprintf(house,len,"HOUSE TODAY" ENERGY_BULLET "%s kWh",a);
+    (void)snprintf(out->house,sizeof out->house,"HOUSE TODAY" ENERGY_BULLET "%s kWh",a);
     energy_format_kwh(a,sizeof a,d->tariff_high);
     energy_format_kwh(b,sizeof b,d->tariff_low);
-    (void)snprintf(tariff,len,"VT %s / NT %s kWh",a,b);
+    (void)snprintf(out->tariff,sizeof out->tariff,"VT %s / NT %s kWh",a,b);
 }
 
 /* History chart: three equal intervals, top=2*step, zero, bottom=-step.
