@@ -259,4 +259,9 @@ void system_manager_start(void)
         ESP_LOGW("hmi","Diagnostics task unavailable; initial snapshot only");
     }
     (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_STARTUP_COMPLETE);
+    /* ESP-IDF reports the minimum unused stack in bytes. Sample the startup
+       task after its synchronous UI and service initialization has returned. */
+    ESP_LOGI("hmi","Startup stack: main minimum unused=%lu bytes of %u",
+        (unsigned long)uxTaskGetStackHighWaterMark(NULL),
+        (unsigned)CONFIG_ESP_MAIN_TASK_STACK_SIZE);
 }
