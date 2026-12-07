@@ -78,10 +78,16 @@ static comm_kv_result_t nothing_stored(void *ctx, const char *key, char *out, si
 
 static comm_error_t load_settings(void)
 {
-    /* Never erase or reformat storage here: it also holds the HMI settings. */
-    if (nvs_flash_init() != ESP_OK) return COMM_ERR_DRIVER;
+    /* Live commissioning owns a separate provisioning partition. Never fall
+     * back to the legacy namespace or erase either partition on failure. */
     nvs_handle_t handle;
+#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    if (nvs_flash_init_partition("comm_cfg") != ESP_OK) return COMM_ERR_DRIVER;
+    const esp_err_t err = nvs_open_from_partition("comm_cfg", NVS_NAMESPACE, NVS_READONLY, &handle);
+#else
+    if (nvs_flash_init() != ESP_OK) return COMM_ERR_DRIVER;
     const esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle);
+#endif
     if (err == ESP_ERR_NVS_NOT_FOUND) return comm_settings_load(&s_settings, nothing_stored, NULL);
     if (err != ESP_OK) return COMM_ERR_DRIVER;
     const comm_error_t result = comm_settings_load(&s_settings, nvs_get, &handle);

@@ -48,6 +48,9 @@ class PartitionLayoutTests(unittest.TestCase):
         self.assertEqual(offset % 0x10000, 0)
         self.assertLessEqual(max(o + n for _, _, o, n in rows.values()), 8 * MIB)
         self.assertFalse([r for r in rows.values() if r[1].startswith("ota")])
+        self.assertEqual(rows["comm_cfg"], ("data", "nvs", 0x410000, 0x6000))
+        spans = sorted((o, o + n) for _, _, o, n in rows.values())
+        self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])))
 
     def test_every_variant_uses_the_table(self):
         for variant in ("production", "bench", "hwtest", "live"):
