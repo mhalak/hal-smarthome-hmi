@@ -40,3 +40,5 @@ A production build renders the Energy view only from evaluated v1 snapshots: `en
 - House power is never derived on the device until the common AC boundary is verified in the source mapping; missing house power stays **Missing**.
 - Host test: `hmi/tests/unit/test_energy_presenter_c.py` runs all shared fixtures through this path.
 
+
+For startup stack acceptance, retain the serial line `Startup stack: main minimum unused=... bytes of 12288`. Require at least 2048 bytes unused on each cold boot; lower headroom or an absent line is not a confirmed stack pass. Keep the canary enabled.
