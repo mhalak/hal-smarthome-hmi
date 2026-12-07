@@ -10,9 +10,18 @@ config HMI_COMM_ENABLE
         hmi/docs/architecture/communication-adapter.md). Receiving telemetry only;
         nothing here can command equipment.
 
+config HMI_LIVE_TELEMETRY_ONLY
+    bool "Allow authenticated MQTT telemetry only"
+    depends on HMI_COMM_ENABLE && !HMI_DEVELOPMENT_SIMULATOR
+    default n
+    help
+        Refuses RTU, named MQTT operations and anonymous broker settings.
+        Requires private NVS configuration and a subscribe-only broker ACL.
+        This is not manifest authentication or equipment control.
+
 config HMI_MANIFEST_TEST_MODE
     bool "Allow isolated unauthenticated manifest integration testing"
-    depends on HMI_COMM_ENABLE && !HMI_DEVELOPMENT_SIMULATOR
+    depends on HMI_COMM_ENABLE && !HMI_DEVELOPMENT_SIMULATOR && !HMI_LIVE_TELEMETRY_ONLY
     default n
     help
         Temporary hardware bring-up only, not authentication. Requires explicit
