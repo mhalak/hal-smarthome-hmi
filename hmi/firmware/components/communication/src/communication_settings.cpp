@@ -204,3 +204,12 @@ extern "C" comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn 
     }
     return comm_validate_config(&out->config);
 }
+
+extern "C" comm_error_t comm_live_mqtt_validate(const comm_settings_t *settings)
+{
+    if (!settings || settings->config.transport != COMM_TRANSPORT_MQTT ||
+        settings->named_prefix[0]) return COMM_ERR_SETTING;
+    if (comm_network_validate(&settings->net) != COMM_OK ||
+        !settings->net.mqtt_user[0] || !settings->net.mqtt_pass[0]) return COMM_ERR_NETWORK;
+    return COMM_OK;
+}
