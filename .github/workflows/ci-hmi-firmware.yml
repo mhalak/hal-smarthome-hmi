@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [production, bench, hwtest]
+        variant: [production, bench, hwtest, live]
     timeout-minutes: 30
     env:
       # espressif/idf:v5.5.6 multi-arch index digest (verified 2026-12-04).
@@ -78,6 +78,7 @@ jobs:
               defaults=sdkconfig.defaults
               if [ "$HMI_VARIANT" = bench ]; then defaults="$defaults;sdkconfig.bench.defaults"; fi
               if [ "$HMI_VARIANT" = hwtest ]; then defaults="$defaults;sdkconfig.hwtest.defaults"; fi
+              if [ "$HMI_VARIANT" = live ]; then defaults="$defaults;sdkconfig.live.defaults"; fi
               idf.py -C hmi/firmware -D SDKCONFIG_DEFAULTS="$defaults" set-target esp32s3
               idf.py -C hmi/firmware -D SDKCONFIG_DEFAULTS="$defaults" build
               # Verify the resolved Kconfig, not just the defaults (#54).
@@ -98,6 +99,12 @@ jobs:
                 grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig
               elif grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig; then
                 echo "Manifest test mode unexpectedly enabled in $HMI_VARIANT" >&2; exit 1
+              fi
+              if [ "$HMI_VARIANT" = live ]; then
+                grep -qx "CONFIG_HMI_COMM_ENABLE=y" hmi/firmware/sdkconfig
+                grep -qx "CONFIG_HMI_LIVE_TELEMETRY_ONLY=y" hmi/firmware/sdkconfig
+              elif grep -qx "CONFIG_HMI_LIVE_TELEMETRY_ONLY=y" hmi/firmware/sdkconfig; then
+                echo "Live telemetry policy unexpectedly enabled in $HMI_VARIANT" >&2; exit 1
               fi
               # Three-page GUI polish scope: no optional overview in default builds.
               if grep -Eq "^CONFIG_HMI_ENABLE_(WATER|HEATING|VRF)=y$" hmi/firmware/sdkconfig; then
