@@ -10,6 +10,9 @@
 #include "hmi_navigation.h"
 #include "hmi_settings_store.h"
 #include "sdkconfig.h"
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#include "hmi_live_editor.h"
+#endif
 #include "hmi_page_scope.h"
 #include "energy_live.h"
 #include "gmr_explorer_view.h"
@@ -89,6 +92,10 @@ static const char *const view_names[VIEW_COUNT]={
 static lv_obj_t *zone_screen;
 #endif
 static bool zones_open;
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+static bool communication_open;
+static void discard_communication(void);
+#endif
 static const int previous_direction=-1,next_direction=1;
 
 static void apply_navigation(void)
@@ -115,6 +122,9 @@ static void navigation_tick(lv_timer_t *timer)
     hmi_nav_observe_activity(&nav,now,idle);
     if(hmi_nav_tick(&nav,now)){
         if(nav.mode==HMI_NAV_AUTO){
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+            if(communication_open)discard_communication();
+#endif
             if(settings.open)hmi_settings_discard(&settings);
             hmi_dashboard_dismiss_details(&dashboards);
             zones_open=false;
@@ -269,6 +279,162 @@ static void setting_row(lv_obj_t *parent,unsigned index,const char *name,const c
     action_button(row,index?"+60":"+10",58,adjust_setting,&changes[index][3]);
 }
 
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+static lv_obj_t *communication_screen,*communication_form,*communication_keyboard;
+static lv_obj_t *communication_status,*communication_apply,*communication_fields[HMI_LIVE_FIELD_COUNT];
+static const char *const communication_labels[HMI_LIVE_FIELD_COUNT]={
+    "Wi-Fi SSID","Wi-Fi password","MQTT broker URI","MQTT username","MQTT password",
+    "MQTT client ID (optional)","Heartbeat timeout (ms)","Heartbeat topic",
+    "PV power topic","Grid power topic","House power topic"
+};
+static bool is_secret_field(unsigned i)
+{
+    return i==HMI_LIVE_WIFI_PASS||i==HMI_LIVE_MQTT_PASS;
+}
+static void hide_communication_keyboard(void)
+{
+    lv_keyboard_set_textarea(communication_keyboard,NULL);
+    lv_obj_add_flag(communication_keyboard,LV_OBJ_FLAG_HIDDEN);
+}
+static void communication_keyboard_done(lv_event_t *event)
+{
+    (void)event;
+    hide_communication_keyboard();
+    product_ui_note_input();
+}
+static void communication_focus(lv_event_t *event)
+{
+    lv_obj_t *field=lv_event_get_target(event);
+    lv_keyboard_set_textarea(communication_keyboard,field);
+    lv_obj_remove_flag(communication_keyboard,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_update_layout(communication_screen);
+    lv_obj_scroll_to_view_recursive(field,LV_ANIM_OFF);
+    product_ui_note_input();
+}
+static void clear_communication_fields(void)
+{
+    hide_communication_keyboard();
+    for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++)
+        lv_textarea_set_text(communication_fields[i],"");
+}
+static void disable_communication_fields(void)
+{
+    lv_obj_add_state(communication_apply,LV_STATE_DISABLED);
+    for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++)
+        lv_obj_add_state(communication_fields[i],LV_STATE_DISABLED);
+}
+static void discard_communication(void)
+{
+    hmi_live_editor_cancel();
+    clear_communication_fields();
+    communication_open=false;
+}
+static void close_communication(lv_event_t *event)
+{
+    (void)event;
+    discard_communication();
+    product_ui_note_input();
+    lv_screen_load(settings_screen);
+}
+static void apply_communication(lv_event_t *event)
+{
+    (void)event;
+    product_ui_note_input();
+    hide_communication_keyboard();
+    for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++){
+        if(!hmi_live_editor_set((hmi_live_field_t)i,lv_textarea_get_text(communication_fields[i]))){
+            lv_label_set_text_fmt(communication_status,"Invalid field: %s",communication_labels[i]);
+            return;
+        }
+    }
+    switch(hmi_live_editor_apply()){
+    case HMI_LIVE_EDIT_SAVED:
+        clear_communication_fields();
+        disable_communication_fields();
+        lv_label_set_text(communication_status,"Saved. Restart HMI to activate.");
+        break;
+    case HMI_LIVE_EDIT_INVALID:
+        lv_label_set_text(communication_status,"Invalid or missing fields; nothing saved.");
+        break;
+    case HMI_LIVE_EDIT_RETRY:
+        lv_label_set_text(communication_status,"Save failed; previous record verified. Retry.");
+        break;
+    default:
+        clear_communication_fields();
+        disable_communication_fields();
+        lv_label_set_text(communication_status,"Storage recovery required; no activation.");
+        break;
+    }
+}
+static void create_communication_screen(void)
+{
+    communication_screen=container(NULL,BACKGROUND,LV_FLEX_FLOW_COLUMN);
+    lv_obj_t *header=container(communication_screen,HEADER,LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(header,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_flex_align(header,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *title=label(header,"Communication Settings",TEXT,&lv_font_montserrat_24);
+    lv_obj_set_flex_grow(title,1);
+    action_button(header,"Cancel / Back",140,close_communication,NULL);
+    communication_apply=action_button(header,"Apply",100,apply_communication,NULL);
+    communication_status=label(communication_screen,"",MUTED,&lv_font_montserrat_16);
+    lv_obj_set_width(communication_status,lv_pct(100));
+    communication_form=container(communication_screen,CARD,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(communication_form,lv_pct(100));
+    lv_obj_set_flex_grow(communication_form,1);
+    lv_obj_add_flag(communication_form,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scroll_dir(communication_form,LV_DIR_VER);
+    for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++){
+        lv_obj_t *row=container(communication_form,CARD,LV_FLEX_FLOW_ROW);
+        lv_obj_set_size(row,lv_pct(100),LV_SIZE_CONTENT);
+        lv_obj_set_style_pad_all(row,4,0);
+        lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+        lv_obj_t *name=label(row,communication_labels[i],TEXT,&lv_font_montserrat_16);
+        lv_obj_set_width(name,220);
+        lv_obj_t *field=lv_textarea_create(row);
+        communication_fields[i]=field;
+        lv_obj_set_size(field,0,46);
+        lv_obj_set_flex_grow(field,1);
+        lv_textarea_set_one_line(field,true);
+        lv_textarea_set_max_length(field,hmi_live_editor_limit((hmi_live_field_t)i));
+        if(is_secret_field(i)){
+            lv_textarea_set_password_mode(field,true);
+            lv_textarea_set_password_show_time(field,0);
+        }
+        lv_obj_add_event_cb(field,communication_focus,LV_EVENT_CLICKED,NULL);
+    }
+    communication_keyboard=lv_keyboard_create(communication_screen);
+    lv_obj_set_size(communication_keyboard,lv_pct(100),176);
+    lv_obj_add_event_cb(communication_keyboard,communication_keyboard_done,LV_EVENT_READY,NULL);
+    lv_obj_add_event_cb(communication_keyboard,communication_keyboard_done,LV_EVENT_CANCEL,NULL);
+    hide_communication_keyboard();
+}
+static void open_communication(lv_event_t *event)
+{
+    (void)event;
+    if(!communication_screen)create_communication_screen();
+    const hmi_live_config_status_t loaded=hmi_live_editor_begin();
+    clear_communication_fields();
+    lv_obj_remove_state(communication_apply,LV_STATE_DISABLED);
+    for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++){
+        lv_obj_t *field=communication_fields[i];
+        lv_obj_remove_state(field,LV_STATE_DISABLED);
+        if(is_secret_field(i)){
+            lv_textarea_set_placeholder_text(field,hmi_live_editor_has_secret((hmi_live_field_t)i)?
+                "Stored - blank keeps password":"Enter password");
+        }else lv_textarea_set_text(field,hmi_live_editor_text((hmi_live_field_t)i));
+    }
+    if(loaded==HMI_LIVE_CONFIG_FAILED){
+        disable_communication_fields();
+        lv_label_set_text(communication_status,"Storage recovery required; editing unavailable.");
+    }else lv_label_set_text(communication_status,loaded==HMI_LIVE_CONFIG_LOADED?
+        "Stored configuration; changes require restart.":"Enter all settings (legacy or unconfigured).");
+    communication_open=true;
+    product_ui_note_input();
+    lv_screen_load(communication_screen);
+    lv_obj_scroll_to_y(communication_form,0,LV_ANIM_OFF);
+}
+#endif
+
 static void create_settings(void)
 {
     settings_screen=container(NULL,BACKGROUND,LV_FLEX_FLOW_COLUMN);
@@ -286,6 +452,9 @@ static void create_settings(void)
     lv_obj_t *actions=container(settings_screen,HEADER,LV_FLEX_FLOW_ROW);
     lv_obj_set_size(actions,lv_pct(100),LV_SIZE_CONTENT);
     lv_obj_set_flex_align(actions,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    action_button(actions,"Communication",180,open_communication,NULL);
+#endif
     action_button(actions,"Cancel",120,cancel_settings,NULL);
     action_button(actions,"Apply",120,apply_settings,NULL);
 }
