@@ -286,6 +286,13 @@ comm_error_t comm_service_start(const int *reserved_gpios, size_t reserved_count
         ESP_LOGW(TAG, "not started: %s", comm_error_name(err));
         return err;
     }
+#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    err = comm_live_mqtt_validate(&s_settings);
+    if (err != COMM_OK) {
+        ESP_LOGW(TAG, "live MQTT settings refused: %s", comm_error_name(err));
+        return err;
+    }
+#endif
     /* The registry owns the values. The same bootstrap the Energy dashboard uses registers the
      * entities (idempotent), so neither side depends on who starts first. */
     gmr_t *registry = gmr_global();
