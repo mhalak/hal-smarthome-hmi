@@ -99,7 +99,8 @@ jobs:
               fi
               # One flash layout for every variant: 4 MiB factory app, no OTA.
               grep -qx "CONFIG_PARTITION_TABLE_CUSTOM=y" hmi/firmware/sdkconfig
-              grep -qx 'CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"' hmi/firmware/sdkconfig
+              # Double quotes: this script is already inside single quotes.
+              grep -qx "CONFIG_PARTITION_TABLE_CUSTOM_FILENAME=\"partitions.csv\"" hmi/firmware/sdkconfig
               git -C "$IDF_PATH" describe --tags > hmi/firmware/build/idf_version.txt
             '
       - name: Verify the dependency lock did not drift
