@@ -1,5 +1,5 @@
 /* Host preview: render the Energy Overview with the real view code and the
- * bench scenarios into raw BGRX frames (800 x 480), one file per scenario.
+ * bench scenarios into raw BGRX frames (800 x 448), one file per scenario.
  * Not firmware; see hmi/preview/README.md. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -10,7 +10,7 @@
 #include "energy_overview.h"
 #include "energy_bench_scenarios.h"
 
-enum { W = 800, H = 480 };
+enum { W = 800, H = 448 };
 static uint8_t frame[W * H * 4];
 
 /* Collaborators of the bench view that are not part of the preview. */
@@ -39,7 +39,15 @@ int main(int argc, char **argv)
     lv_obj_set_style_bg_color(view, lv_color_hex(0x10171F), 0);
     lv_obj_set_style_bg_opa(view, LV_OPA_COVER, 0);
     lv_obj_set_flex_flow(view, LV_FLEX_FLOW_COLUMN);
-    lv_obj_t *mode = hmi_view_header_create(view, "ENERGY OVERVIEW", ENERGY_PAGE, VIEW_COUNT, NULL);
+    const char *const names[VIEW_COUNT] = {
+        [ENERGY_PAGE] = "Energy", [CABINET_PAGE] = "Cabinet", [DIAGNOSTICS_PAGE] = "Diagnostics",
+    };
+    const char *const icons[VIEW_COUNT] = {
+        [ENERGY_PAGE] = LV_SYMBOL_CHARGE, [CABINET_PAGE] = LV_SYMBOL_LIST,
+        [DIAGNOSTICS_PAGE] = LV_SYMBOL_WARNING,
+    };
+    const hmi_view_header_actions_t actions = {.page_names = names, .page_icons = icons};
+    lv_obj_t *mode = hmi_view_header_create(view, "ENERGY OVERVIEW", ENERGY_PAGE, VIEW_COUNT, &actions);
     lv_label_set_text(mode, "MANUAL");
     energy_overview_create(view);
     lv_screen_load(view);

@@ -47,10 +47,31 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
     lv_obj_set_style_bg_color(header, lv_color_hex(HEADER_BG), 0);
     lv_obj_set_style_bg_opa(header, LV_OPA_COVER, 0);
     header_button(header, LV_SYMBOL_LEFT, 0, TOUCH, actions->navigate, actions->previous);
-    header_label(header, title, TEXT, &lv_font_montserrat_20, 46);
-    lv_obj_t *mode = header_label(header, "AUTO", DIM, &lv_font_montserrat_12, 638);
-    lv_obj_t *count = header_label(header, "", DIM, &lv_font_montserrat_12, 707);
-    lv_label_set_text_fmt(count, "%u/%u", page + 1, page_count);
+    if (actions->page_names && actions->page_icons && page_count) {
+        const int32_t slot = 80;
+        const int32_t start = (800 - slot * (int32_t)page_count) / 2;
+        for (unsigned i = 0; i < page_count; ++i) {
+            lv_obj_t *button = lv_button_create(header);
+            lv_obj_remove_style_all(button);
+            lv_obj_set_pos(button, start + slot * (int32_t)i, 0);
+            lv_obj_set_size(button, slot, HMI_VIEW_HEADER_HEIGHT);
+            lv_obj_set_style_bg_color(button, lv_color_hex(PRESSED), LV_STATE_PRESSED);
+            lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
+            lv_obj_t *icon = header_label(button, actions->page_icons[i], i == page ? TEXT : DIM,
+                i == page ? &lv_font_montserrat_18 : &lv_font_montserrat_12, 0);
+            lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, i == page ? 2 : 5);
+            if (i == page) {
+                lv_obj_t *name = header_label(button, actions->page_names[i], TEXT,
+                    &lv_font_montserrat_10, 0);
+                lv_obj_align(name, LV_ALIGN_BOTTOM_MID, 0, -4);
+            }
+            if (actions->select)
+                lv_obj_add_event_cb(button, actions->select, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
+        }
+    } else {
+        header_label(header, title, TEXT, &lv_font_montserrat_20, 46);
+    }
+    lv_obj_t *mode = header_label(header, "AUTO", DIM, &lv_font_montserrat_12, 662);
     header_button(header, LV_SYMBOL_SETTINGS, 728, TOUCH_NARROW, actions->settings, NULL);
     header_button(header, LV_SYMBOL_RIGHT, 764, TOUCH_NARROW, actions->navigate, actions->next);
     return mode;

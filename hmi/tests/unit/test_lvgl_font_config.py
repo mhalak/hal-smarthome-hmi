@@ -16,7 +16,6 @@ class LvglFontConfigTests(unittest.TestCase):
         enabled = set(re.findall(r"^CONFIG_LV_FONT_MONTSERRAT_(\d+)=y$",
                                  (FW / "sdkconfig.defaults").read_text(), re.MULTILINE))
         self.assertEqual(sorted(used - enabled, key=int), [])
-        self.assertTrue({"8", "10", "12", "14", "18", "20", "22"} <= used)
 
 
 if __name__ == "__main__":

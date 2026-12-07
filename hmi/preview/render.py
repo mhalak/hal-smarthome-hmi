@@ -20,7 +20,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = ROOT / "hmi/preview"
 APP = ROOT / "hmi/firmware/components/application"
-W, H = 800, 480
+W, H = 800, 448
 
 
 def png(path, bgrx):

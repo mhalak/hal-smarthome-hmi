@@ -1,5 +1,5 @@
 /* Energy Overview V3 (hmi/docs/design/energy_overview_v3.md).
- * Geometry follows the 800 x 480 reference artwork in hmi/assets/design:
+ * Geometry follows the 800 x 448 logical layout derived from the reference artwork in hmi/assets/design:
  * coordinates below are design (screen) pixels; the body starts under the
  * 43 px shared header. Presentation rules live in energy_overview_model.h.
  */
@@ -22,9 +22,9 @@ enum {
     C_PV=0xEDC35B, C_HOUSE=0x49BDE9, C_GRID=0x65D2A7, C_BATTERY=0xA6A0FA
 };
 enum { HOUSE_LABEL_W=100 };
-enum { HEADER_H=43, BODY_W=800, BODY_H=480-HEADER_H, ROWS=12, ROW_H=35 };
+enum { HEADER_H=43, BODY_W=800, BODY_H=448-HEADER_H, ROWS=12, ROW_H=35 };
 /* Plot area of the 24-hour chart. */
-enum { PLOT_L=52, PLOT_R=772, PLOT_T=330, PLOT_B=438 };
+enum { PLOT_L=52, PLOT_R=772, PLOT_T=330, PLOT_B=406 };
 /* Ring gap between consumer segments, about 3 px on the circumference. */
 #define RING_GAP_DEG 3.6
 
@@ -45,9 +45,9 @@ static draw_state_t state;
 typedef struct { lv_obj_t *row,*dot,*name,*value,*track,*fill; } row_t;
 static row_t rows[ROWS];
 static lv_obj_t *body,*list,*no_consumers,*sim_label;
-static lv_obj_t *pv_value,*pv_caption,*grid_value,*grid_caption;
+static lv_obj_t *pv_value,*pv_state,*grid_value,*grid_state;
 static lv_obj_t *bat_value,*bat_caption,*bat_state,*bat_soc;
-static lv_obj_t *house_value,*house_caption,*scale[4];
+static lv_obj_t *house_value,*house_caption,*house_state,*scale[4];
 static lv_obj_t *foot_pv,*foot_house,*foot_tariff;
 
 /* ---- drawing primitives (design coordinates) ---------------------------- */
@@ -264,8 +264,8 @@ static void draw_body(lv_event_t *e)
     origin.y1-=HEADER_H;
     rect(l,10,51,421,224,6,C_CARD,LV_OPA_COVER,C_RIM,1);
     rect(l,441,51,349,224,6,C_CARD,LV_OPA_COVER,C_RIM,1);
-    rect(l,10,282,780,167,6,C_CARD,LV_OPA_COVER,C_RIM,1);
-    rect(l,0,455,800,25,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
+    rect(l,10,282,780,135,6,C_CARD,LV_OPA_COVER,C_RIM,1);
+    rect(l,0,423,800,25,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
     draw_flow(l);
     draw_chart(l);
 }
@@ -333,15 +333,30 @@ static lv_obj_t *bar(lv_obj_t *parent,int32_t x,int32_t y,int32_t w,uint32_t col
 
 /* ---- render ------------------------------------------------------------------ */
 
-static void render_node(lv_obj_t *value,lv_obj_t *caption,const char *name,
-                        energy_display_reading_t r,energy_flow_t flow,bool signed_power,
-                        bool grid,uint32_t color)
+static void fit_node_power(lv_obj_t *label, const char *text, const lv_font_t *preferred)
 {
-    char s[40];
-    energy_format_node_power(s,sizeof s,r,signed_power);
-    set_text(value,s,energy_display_valid(r)?color:C_MUTED);
-    energy_format_caption(s,sizeof s,name,r,flow,grid);
-    set_text(caption,s,C_CAPTION);
+    const int32_t width = lv_obj_get_style_width(label, 0) - 4;
+    const lv_font_t *font = preferred;
+    if (lv_text_get_width(text, (uint32_t)strlen(text), font, 0) > width)
+        font = &lv_font_montserrat_12;
+    if (lv_text_get_width(text, (uint32_t)strlen(text), font, 0) > width)
+        font = &lv_font_montserrat_10;
+    if (lv_obj_get_style_text_font(label, 0) != font)
+        lv_obj_set_style_text_font(label, font, 0);
+}
+
+static void render_node(lv_obj_t *value, lv_obj_t *status, const char *name,
+                        energy_display_reading_t reading, energy_flow_t flow, bool grid,
+                        uint32_t color, const lv_font_t *font)
+{
+    char text[40];
+    energy_format_node_power(text, sizeof text, reading, grid);
+    fit_node_power(value, text, font);
+    set_text(value, text, energy_display_valid(reading) ? color : C_MUTED);
+
+    energy_format_caption(text, sizeof text, name, reading, flow, grid);
+    const char *suffix = strstr(text, ENERGY_BULLET);
+    set_text(status, suffix ? suffix + sizeof(ENERGY_BULLET) - 1 : "", C_CAPTION);
 }
 
 static void render_consumers(const energy_display_data_t *d,draw_state_t *n)
@@ -405,21 +420,21 @@ void energy_overview_render(const energy_display_data_t *d)
     n.valid_battery=energy_display_valid(d->battery);
     n.soc=energy_battery_soc(d);
 
-    render_node(pv_value,pv_caption,"SOLAR",d->pv,n.flows.pv,false,false,C_PV);
-    render_node(grid_value,grid_caption,"GRID",d->grid,n.flows.grid,true,true,C_GRID);
-    char s[48];
-    energy_format_node_power(s,sizeof s,d->house,false);
-    set_text(house_value,s,energy_display_valid(d->house)?C_WHITE:C_MUTED);
-    energy_format_caption(s,sizeof s,"HOUSE",d->house,ENERGY_FLOW_IDLE,false);
-    set_text(house_caption,s,C_CAPTION);
+    render_node(pv_value,pv_state,"SOLAR",d->pv,n.flows.pv,false,C_PV,&lv_font_montserrat_14);
+    render_node(grid_value,grid_state,"GRID",d->grid,n.flows.grid,true,C_GRID,&lv_font_montserrat_14);
+    render_node(house_value,house_state,"HOUSE",d->house,ENERGY_FLOW_IDLE,false,C_WHITE,
+                &lv_font_montserrat_18);
     const pt_t house=n.battery?HOUSE_BAT_C:HOUSE_C;
-    move_text(house_value,house.x,house.y+23,HOUSE_LABEL_W);
-    move_text(house_caption,house.x,house.y+36,HOUSE_LABEL_W);
+    move_text(house_value,house.x,house.y+22,HOUSE_LABEL_W);
+    move_text(house_caption,house.x,house.y+32,HOUSE_LABEL_W);
+    move_text(house_state,house.x,house.y+41,HOUSE_LABEL_W);
 
+    char s[48];
     lv_obj_t *const battery_labels[]={bat_value,bat_caption,bat_state,bat_soc};
     for(size_t i=0;i<4;i++)show(battery_labels[i],n.battery);
     if(n.battery){
         energy_format_node_power(s,sizeof s,d->battery,true);
+        fit_node_power(bat_value,s,&lv_font_montserrat_14);
         set_text(bat_value,s,n.valid_battery?C_BATTERY:C_MUTED);
         set_text(bat_state,energy_battery_state(d),n.valid_battery?C_BATTERY:C_MUTED);
         if(n.soc>=0)(void)snprintf(s,sizeof s,"%d%%",n.soc);
@@ -460,20 +475,22 @@ void energy_overview_create(lv_obj_t *parent)
     const lv_font_t *f8=&lv_font_montserrat_8,*f10=&lv_font_montserrat_10;
     const lv_font_t *f12=&lv_font_montserrat_12,*f14=&lv_font_montserrat_14;
     const lv_font_t *f16=&lv_font_montserrat_16,*f18=&lv_font_montserrat_18;
-    const lv_font_t *f22=&lv_font_montserrat_22;
     const lv_text_align_t mid=LV_TEXT_ALIGN_CENTER,left=LV_TEXT_ALIGN_LEFT,right=LV_TEXT_ALIGN_RIGHT;
 
     /* Flow nodes: value and caption under the icon. */
-    pv_value=text(body,"-- kW",C_MUTED,f18,PV_C.x,PV_C.y+19,mid,110);
-    pv_caption=text(body,"SOLAR",C_CAPTION,f10,PV_C.x,PV_C.y+34,mid,110);
-    grid_value=text(body,"-- kW",C_MUTED,f18,GRID_C.x,GRID_C.y+19,mid,110);
-    grid_caption=text(body,"GRID",C_CAPTION,f10,GRID_C.x,GRID_C.y+33,mid,110);
+    pv_value=text(body,"-- kW",C_MUTED,f14,PV_C.x,PV_C.y+13,mid,76);
+    text(body,"SOLAR",C_CAPTION,f8,PV_C.x,PV_C.y+24,mid,58);
+    pv_state=text(body,"",C_CAPTION,f8,PV_C.x,PV_C.y+33,mid,52);
+    grid_value=text(body,"-- kW",C_MUTED,f14,GRID_C.x,GRID_C.y+13,mid,76);
+    text(body,"GRID",C_CAPTION,f8,GRID_C.x,GRID_C.y+24,mid,58);
+    grid_state=text(body,"",C_CAPTION,f8,GRID_C.x,GRID_C.y+33,mid,52);
     bat_soc=text(body,"--%",C_MUTED,f12,BAT_C.x+26,BAT_C.y-16,mid,44);
-    bat_value=text(body,"-- kW",C_MUTED,f18,BAT_C.x,BAT_C.y+8,mid,110);
+    bat_value=text(body,"-- kW",C_MUTED,f14,BAT_C.x,BAT_C.y+8,mid,76);
     bat_caption=text(body,"BATTERY",C_CAPTION,f10,BAT_C.x,BAT_C.y+25,mid,90);
     bat_state=text(body,"",C_MUTED,f8,BAT_C.x,BAT_C.y+36,mid,90);
-    house_value=text(body,"-- kW",C_MUTED,f22,HOUSE_C.x,HOUSE_C.y+23,mid,HOUSE_LABEL_W);
-    house_caption=text(body,"HOUSE",C_CAPTION,f10,HOUSE_C.x,HOUSE_C.y+36,mid,HOUSE_LABEL_W);
+    house_value=text(body,"-- kW",C_MUTED,f18,HOUSE_C.x,HOUSE_C.y+23,mid,HOUSE_LABEL_W);
+    house_caption=text(body,"HOUSE",C_CAPTION,f8,HOUSE_C.x,HOUSE_C.y+32,mid,HOUSE_LABEL_W);
+    house_state=text(body,"",C_CAPTION,f8,HOUSE_C.x,HOUSE_C.y+41,mid,HOUSE_LABEL_W);
 
     /* Consumers: dynamic rows in a scrollable list. */
     text(body,"CONSUMERS",C_TEXT,f16,455,75,left,200);
@@ -502,15 +519,15 @@ void energy_overview_create(lv_obj_t *parent)
     text(body,"House",C_CAPTION,f12,510,305,left,70);
     text(body,"Grid",C_CAPTION,f12,659,305,left,70);
     text(body,"kW",C_UNIT,f10,23,323,left,30);
-    for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f10,43,334+36*(int32_t)i,right,40);
+    for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f10,43,PLOT_T+4+(PLOT_B-PLOT_T)*(int32_t)i/3,right,40);
     static const char *const hours[]={"-24h","-18h","-12h","-6h","Now"};
-    for(int32_t i=0;i<5;i++)text(body,hours[i],C_AXIS,f10,PLOT_L+180*i,447,mid,44);
+    for(int32_t i=0;i<5;i++)text(body,hours[i],C_AXIS,f10,PLOT_L+180*i,415,mid,44);
 
     /* Footer day counters. */
-    foot_pv=text(body,"",C_PV,f12,15,472,left,260);
-    foot_house=text(body,"",C_HOUSE,f12,290,472,left,260);
-    foot_tariff=text(body,"",C_FOOTER,f12,785,472,right,220);
-    sim_label=text(body,"SIMULATION - NOT LIVE",C_WARN,f12,560,472,mid,170);
+    foot_pv=text(body,"",C_PV,f12,15,440,left,260);
+    foot_house=text(body,"",C_HOUSE,f12,290,440,left,260);
+    foot_tariff=text(body,"",C_FOOTER,f12,785,440,right,220);
+    sim_label=text(body,"SIMULATION - NOT LIVE",C_WARN,f12,560,440,mid,170);
 
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     /* Bench only: tap the flow card to cycle the demonstration cases. */
