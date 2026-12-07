@@ -2,10 +2,10 @@ name: HMI reference CI
 # Public repository CI bootstrap: preserve existing validation coverage.
 on:
   pull_request:
-    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/live_mqtt_provision.py', 'requirements-hmi.txt', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
+    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/live_mqtt_provision.py', 'tools/live_device_backup.py', 'requirements-hmi.txt', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
   push:
     branches: [main]
-    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/live_mqtt_provision.py', 'requirements-hmi.txt', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
+    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/live_mqtt_provision.py', 'tools/live_device_backup.py', 'requirements-hmi.txt', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
   workflow_dispatch:
 permissions:
   contents: read
