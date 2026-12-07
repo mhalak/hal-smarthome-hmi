@@ -5,7 +5,7 @@ from pathlib import Path
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
-from live_mqtt_provision import config_rows, write_csv
+from live_mqtt_provision import config_rows, write_csv, load_config, export_yaml
 
 
 class LiveProvisionTests(unittest.TestCase):
@@ -36,6 +36,28 @@ class LiveProvisionTests(unittest.TestCase):
             with self.subTest(missing=key), self.assertRaises(ValueError):
                 config_rows({k:v for k,v in self.GOOD.items() if k != key})
 
+    def test_yaml_roundtrip_and_redaction(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "config.yaml"
+            full = export_yaml(self.GOOD, include_secrets=True)
+            p.write_text(full)
+            self.assertEqual(config_rows(load_config(p)), config_rows(self.GOOD))
+            redacted = export_yaml(self.GOOD)
+            self.assertNotIn(self.GOOD["wifi_pass"], redacted)
+            self.assertNotIn(self.GOOD["mqtt_pass"], redacted)
+            p.write_text(redacted)
+            with self.assertRaises(ValueError):
+                load_config(p)
+            for invalid in (full.replace("schema_version: 1", "schema_version: 2"),
+                            full + "\nschema_version: 1\n",
+                            full.replace("complete: true", "complete: false"),
+                            full.replace("wifi_ssid:", "wifi_ssid: &alias") + "\nextra: *alias\n",
+                            "!!python/object:example {}"):
+                p.write_text(invalid)
+                with self.assertRaises(ValueError):
+                    load_config(p)
+
     def test_cli_generation_and_failure(self):
         import json
         import subprocess
@@ -56,6 +78,17 @@ class LiveProvisionTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(dest.stat().st_size, 0x6000)
             self.assertNotIn(self.GOOD["mqtt_pass"], result.stdout + result.stderr)
+            backup = root / "backup.yaml"
+            export_cmd = cmd[:3] + [str(backup), "--export-yaml"]
+            self.assertEqual(subprocess.run(export_cmd, capture_output=True).returncode, 0)
+            self.assertNotIn(self.GOOD["wifi_pass"], backup.read_text())
+            self.assertNotIn(self.GOOD["mqtt_pass"], backup.read_text())
+            backup.unlink()
+            self.assertEqual(subprocess.run(export_cmd + ["--include-secrets"], capture_output=True).returncode, 0)
+            self.assertEqual(config_rows(load_config(backup)), config_rows(self.GOOD))
+            yaml_dest = root / "yaml.bin"
+            self.assertEqual(subprocess.run(cmd[:2] + [str(backup), str(yaml_dest)] + cmd[4:], capture_output=True).returncode, 0)
+            self.assertEqual(yaml_dest.stat().st_size, 0x6000)
             self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
             dest.unlink()
             gen.write_text("raise SystemExit(1)")
