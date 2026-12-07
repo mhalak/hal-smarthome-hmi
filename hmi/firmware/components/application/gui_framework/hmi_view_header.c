@@ -1,4 +1,5 @@
 #include "hmi_view_header.h"
+#include <stdbool.h>
 
 /* Geometry from the 800 x 480 reference artwork. Touch targets stay at
  * least 36 x 43 px although the glyphs are small. */
@@ -77,10 +78,27 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
             lv_obj_set_size(button, slot, HMI_VIEW_HEADER_HEIGHT);
             lv_obj_set_style_bg_color(button, lv_color_hex(PRESSED), LV_STATE_PRESSED);
             lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
-            lv_obj_t *icon = header_label(button, actions->page_icons[i], i == page ? TEXT : DIM,
-                i == page ? &lv_font_montserrat_18 : &lv_font_montserrat_12, 0);
-            lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, i == page ? 2 : 5);
-            if (i == page) {
+            const bool selected = i == page;
+            const uint32_t color = actions->page_colors ? actions->page_colors[i]
+                                                        : (selected ? TEXT : DIM);
+            if (selected) {
+                lv_obj_t *frame = lv_obj_create(button);
+                lv_obj_remove_style_all(frame);
+                lv_obj_remove_flag(frame, LV_OBJ_FLAG_CLICKABLE);
+                lv_obj_set_size(frame, slot - 8, HMI_VIEW_HEADER_HEIGHT - 4);
+                lv_obj_center(frame);
+                lv_obj_set_style_radius(frame, 6, 0);
+                lv_obj_set_style_bg_color(frame, lv_color_hex(SELECTED_BG), 0);
+                lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
+                lv_obj_set_style_border_color(frame, lv_color_hex(SELECTED_BORDER), 0);
+                lv_obj_set_style_border_width(frame, 1, 0);
+            }
+            lv_obj_t *icon = header_label(button, actions->page_icons[i], color,
+                selected ? SELECTED_ICON_FONT : ICON_FONT, 0);
+            /* Other pages stay coloured but slightly muted. */
+            if (!selected) lv_obj_set_style_text_opa(icon, LV_OPA_70, 0);
+            lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, selected ? 3 : 7);
+            if (selected) {
                 lv_obj_t *name = header_label(button, actions->page_names[i], TEXT,
                     &lv_font_montserrat_10, 0);
                 lv_obj_align(name, LV_ALIGN_BOTTOM_MID, 0, -4);
