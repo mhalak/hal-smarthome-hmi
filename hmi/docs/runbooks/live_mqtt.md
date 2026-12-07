@@ -110,7 +110,30 @@ No normal firmware flash writes `comm_cfg`.
 The configuration service validates a full candidate, writes one blob and
 re-reads it. It reports verified new, verified old or recovery required.
 The new snapshot takes effect at the next boot, not during an active session.
-The record API is not yet exposed through the Settings GUI or device export.
+The record API is exposed through the live Settings GUI; device export is still pending.
 An explicit partition-only factory provisioning write replaces its entire
 contents, including a previous transactional record; retain a private
 backup before that operation.
+
+
+## On-device communication settings
+
+On the live firmware only, open the gear menu and choose Communication.
+Enter the Wi-Fi SSID and password, MQTT URI/user/password, optional client ID,
+heartbeat timeout in milliseconds, and four exact topic names. Scroll the
+form and use the on-screen keyboard; both password fields are masked.
+For a previously saved transactional record, a blank password retains the
+stored password. On a legacy-only or uncommissioned device, enter all fields;
+the legacy strings remain usable until a valid transactional record is saved.
+
+Apply validates and saves the entire record, then verifies read-back.
+Cancel/Back or navigation timeout discards the unsaved draft. If the screen
+reports recovery required, do not erase the partition; retain a backup and
+investigate. A successful save shows a restart-required message; restart the
+HMI manually to activate the new credentials and topics. The running MQTT
+session is not modified by the editor.
+
+Validate on the actual panel: scrolling, keyboard and masked input, cancel,
+invalid candidate, persisted valid changes and restart, unchanged configuration
+after normal application firmware flash, and stack headroom. Host-side YAML
+export still represents the provisioning input rather than a device readback.

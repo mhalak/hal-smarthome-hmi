@@ -1,4 +1,4 @@
-set(config_sources "hmi_settings_store.c" "hmi_record_store.c" "hmi_live_config.c" "hmi_gmr_config.cpp" "hmi_manifest_wire.cpp" "hmi_climate_schema.c")
+set(config_sources "hmi_settings_store.c" "hmi_record_store.c" "hmi_live_config.c" "hmi_live_editor.c" "hmi_gmr_config.cpp" "hmi_manifest_wire.cpp" "hmi_climate_schema.c")
 if(CONFIG_HMI_DEVELOPMENT_SIMULATOR)
     list(APPEND config_sources "hmi_climate_bench.c")
 endif()

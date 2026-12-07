@@ -8,6 +8,7 @@
 #include "sdkconfig.h"
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
 #include "hmi_live_config.h"
+#include "hmi_live_editor.h"
 /* Keep the roughly 800-byte boot record off the main task's stack. */
 static hmi_live_config_t live_config;
 static comm_kv_result_t live_value(void *context,const char *key,char *out,size_t cap)
@@ -234,6 +235,11 @@ void system_manager_start(void)
     ESP_LOGI("hmi","Start graphics: free heap=%lu, minimum free heap=%lu",
         (unsigned long)esp_get_free_heap_size(),(unsigned long)esp_get_minimum_free_heap_size());
     (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_GRAPHICS_START);
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    /* Capture boot configuration before the editor becomes interactive. */
+    const hmi_live_config_status_t loaded=hmi_live_config_load(hmi_storage_comm_nvs(),&live_config);
+    hmi_live_editor_bind(hmi_storage_comm_nvs());
+#endif
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;
     if(graphics!=GRAPHICS_READY){
@@ -256,7 +262,6 @@ void system_manager_start(void)
     const int *reserved_gpios=hmi_board_reserved_gpios(&reserved_count);
     /* Telemetry input is optional: a refusal to start never affects the display. */
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
-    const hmi_live_config_status_t loaded=hmi_live_config_load(hmi_storage_comm_nvs(),&live_config);
     comm_error_t comm;
     if(loaded==HMI_LIVE_CONFIG_LOADED){
         status.configuration=HMI_COMPONENT_READY;
@@ -269,9 +274,6 @@ void system_manager_start(void)
         fault_detail(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR,&(const int32_t){(int32_t)loaded});
         comm=COMM_ERR_SETTING;
     }
-    /* The driver owns its validated snapshot; avoid retaining a second copy. */
-    volatile unsigned char *secret=(volatile unsigned char *)&live_config;
-    for(size_t i=0;i<sizeof live_config;i++)secret[i]=0;
 #else
     const comm_error_t comm = comm_service_start(reserved_gpios,reserved_count);
 #endif
@@ -282,6 +284,11 @@ void system_manager_start(void)
         ESP_LOGW("hmi","communication service not started: %s",comm_error_name(comm));
     }
     }else status.communication=HMI_COMPONENT_DISABLED;
+#endif
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    /* The driver owns its validated snapshot; avoid retaining a second copy. */
+    volatile unsigned char *secret=(volatile unsigned char *)&live_config;
+    for(size_t i=0;i<sizeof live_config;i++)secret[i]=0;
 #endif
     publish_status();
     if(xTaskCreate(diagnostics_task,"hmi_diag",4096,NULL,tskIDLE_PRIORITY+1,NULL)!=pdPASS){
