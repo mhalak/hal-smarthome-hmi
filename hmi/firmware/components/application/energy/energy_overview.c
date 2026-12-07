@@ -1,7 +1,12 @@
+/* Energy Overview V3 (hmi/docs/design/energy_overview_v3.md).
+ * Geometry follows the 800 x 480 reference artwork in hmi/assets/design:
+ * coordinates below are design (screen) pixels; the body starts under the
+ * 43 px shared header. Presentation rules live in energy_overview_model.h.
+ */
 #include "energy_overview.h"
-#include "energy_consumer_breakdown.h"
-#include "energy_flow_motion.h"
+#include "energy_overview_model.h"
 #include "sdkconfig.h"
+#include <string.h>
 
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "energy_live.h"
@@ -9,285 +14,430 @@
 #endif
 
 enum {
-    BG=0x10171F, PANEL=0x151E28, RIM=0x344251, TEXT=0xEDF3F7,
-    MUTED=0xA9BCCB, PV=0xEDC35B, HOME=0x49BDE9, GRID=0x65D2A7,
-    WARN=0xEDAA53
+    C_BG=0x10171F, C_HEADER=0x202B37, C_CARD=0x151E28, C_RIM=0x344251,
+    C_NODE=0x1D2835, C_RING_FILL=0x202D3A, C_RING_TRACK=0x374653,
+    C_BAR=0x354150, C_JUNCTION=0xD1DCE6, C_TEXT=0xEEEEEE, C_WHITE=0xFFFFFF,
+    C_CAPTION=0xDDDDDD, C_MUTED=0xA9BCCB, C_AXIS=0xB6C1CB, C_UNIT=0x9EAFBD,
+    C_ZERO=0xA7B6C4, C_FOOTER=0xC2CCD5, C_ICON=0xF2F5F8, C_WARN=0xEDAA53,
+    C_PV=0xEDC35B, C_HOUSE=0x49BDE9, C_GRID=0x65D2A7, C_BATTERY=0xA6A0FA
 };
-typedef struct { lv_obj_t *circle,*value,*state; } node_t;
-static node_t pv,house,grid;
-static lv_obj_t *status,*pv_arrow,*grid_arrow,*grid_caption,*consumers,*chart;
-static lv_obj_t *scale_hi,*scale_lo,*history_status,*consumer_ring;
-static lv_chart_series_t *series[3];
+enum { HEADER_H=43, BODY_W=800, BODY_H=480-HEADER_H, ROWS=12, ROW_H=35 };
+/* Plot area of the 24-hour chart. */
+enum { PLOT_L=52, PLOT_R=772, PLOT_T=330, PLOT_B=438 };
+/* Ring gap between consumer segments, about 3 px on the circumference. */
+#define RING_GAP_DEG 3.6
 
+typedef struct { int32_t x,y; } pt_t;
+typedef struct { int32_t a,b; uint32_t color; } segment_t;
+/* Everything the custom draw needs, copied: input arrays are borrowed. */
 typedef struct {
-    lv_obj_t *rail,*dots[ENERGY_MOTION_DOTS];
-    energy_motion_direction_t direction;
-    uint32_t started;
-} flow_motion_t;
-static flow_motion_t solar_motion,grid_motion;
-static lv_timer_t *motion_timer;
+    bool battery,valid_pv,valid_grid,valid_battery;
+    energy_flows_t flows;
+    int soc;
+    size_t segments;
+    segment_t segment[ROWS];
+    int32_t step;
+    energy_display_hour_t history[ENERGY_HISTORY_HOURS];
+} draw_state_t;
+static draw_state_t state;
 
-static void motion_draw(flow_motion_t *m,uint32_t now)
+typedef struct { lv_obj_t *row,*dot,*name,*value,*track,*fill; } row_t;
+static row_t rows[ROWS];
+static lv_obj_t *body,*list,*no_consumers,*sim_label;
+static lv_obj_t *pv_value,*pv_caption,*grid_value,*grid_caption;
+static lv_obj_t *bat_value,*bat_caption,*bat_state,*bat_soc;
+static lv_obj_t *house_value,*house_caption,*scale[4];
+static lv_obj_t *foot_pv,*foot_house,*foot_tariff;
+
+/* ---- drawing primitives (design coordinates) ---------------------------- */
+
+static lv_area_t origin;   /* body coordinates; y shifted by the header */
+
+static void line(lv_layer_t *l,pt_t a,pt_t b,uint32_t color,int32_t width)
 {
-    const int travel=lv_obj_get_width(m->rail)-4;
-    for(unsigned i=0;i<ENERGY_MOTION_DOTS;i++){
-        const int x=energy_motion_position(m->direction,
-            energy_motion_elapsed(now,m->started),travel,i);
-        if(x<0 || travel<8)lv_obj_add_flag(m->dots[i],LV_OBJ_FLAG_HIDDEN);
-        else {
-            lv_obj_set_x(m->dots[i],x);
-            lv_obj_remove_flag(m->dots[i],LV_OBJ_FLAG_HIDDEN);
-        }
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color=lv_color_hex(color);
+    d.width=width;
+    d.opa=LV_OPA_COVER;
+    d.round_start=1;
+    d.round_end=1;
+    d.p1.x=origin.x1+a.x; d.p1.y=origin.y1+a.y;
+    d.p2.x=origin.x1+b.x; d.p2.y=origin.y1+b.y;
+    lv_draw_line(l,&d);
+}
+
+static void polyline(lv_layer_t *l,const pt_t *p,size_t n,uint32_t color,int32_t width)
+{
+    for(size_t i=1;i<n;i++)line(l,p[i-1],p[i],color,width);
+}
+
+/* Filled arrowhead with its tip on `tip`, pointing along (dx,dy). */
+static void arrow(lv_layer_t *l,pt_t tip,int dx,int dy,uint32_t color)
+{
+    lv_draw_triangle_dsc_t d;
+    lv_draw_triangle_dsc_init(&d);
+    d.color=lv_color_hex(color);
+    d.opa=LV_OPA_COVER;
+    const int32_t len=13,half=8,x=origin.x1+tip.x,y=origin.y1+tip.y;
+    d.p[0].x=x; d.p[0].y=y;
+    d.p[1].x=x-dx*len-dy*half; d.p[1].y=y-dy*len-dx*half;
+    d.p[2].x=x-dx*len+dy*half; d.p[2].y=y-dy*len+dx*half;
+    lv_draw_triangle(l,&d);
+}
+
+static void rect(lv_layer_t *l,int32_t x,int32_t y,int32_t w,int32_t h,int32_t radius,
+                 uint32_t fill,lv_opa_t fill_opa,uint32_t border,int32_t border_w)
+{
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius=radius;
+    d.bg_color=lv_color_hex(fill);
+    d.bg_opa=fill_opa;
+    d.border_color=lv_color_hex(border);
+    d.border_width=border_w;
+    d.border_opa=border_w?LV_OPA_COVER:LV_OPA_TRANSP;
+    const lv_area_t a={origin.x1+x,origin.y1+y,origin.x1+x+w-1,origin.y1+y+h-1};
+    lv_draw_rect(l,&d,&a);
+}
+
+static void circle(lv_layer_t *l,pt_t c,int32_t r,uint32_t fill,uint32_t border,int32_t width)
+{
+    rect(l,c.x-r,c.y-r,2*r+1,2*r+1,LV_RADIUS_CIRCLE,fill,LV_OPA_COVER,border,width);
+}
+
+/* Arc in degrees clockwise from 12 o'clock; `radius` is the outer edge. */
+static void arc(lv_layer_t *l,pt_t c,int32_t radius,int32_t width,
+                int32_t from,int32_t to,uint32_t color)
+{
+    lv_draw_arc_dsc_t d;
+    lv_draw_arc_dsc_init(&d);
+    d.color=lv_color_hex(color);
+    d.opa=LV_OPA_COVER;
+    d.width=width;
+    d.radius=(uint16_t)radius;
+    d.center.x=origin.x1+c.x;
+    d.center.y=origin.y1+c.y;
+    d.start_angle=(from+270)%360;
+    d.end_angle=to-from>=360?d.start_angle+360:(to+270)%360;
+    lv_draw_arc(l,&d);
+}
+
+/* ---- node icons (offsets from the artwork, relative to node centre) ----- */
+
+static pt_t at(pt_t c,int32_t dx,int32_t dy){ return (pt_t){c.x+dx,c.y+dy}; }
+
+static void solar_icon(lv_layer_t *l,pt_t c,uint32_t color)
+{
+    arc(l,at(c,0,-25),8,2,0,360,color);
+    line(l,at(c,0,-36),at(c,0,-40),color,2);
+    line(l,at(c,-11,-25),at(c,-15,-25),color,2);
+    line(l,at(c,11,-25),at(c,15,-25),color,2);
+    const pt_t panel[]={at(c,-12,-11),at(c,12,-11),at(c,18,1),at(c,-18,1),at(c,-12,-11)};
+    polyline(l,panel,5,color,2);
+    line(l,at(c,-5,-11),at(c,-7,1),color,2);
+    line(l,at(c,5,-11),at(c,7,1),color,2);
+    line(l,at(c,-14,-5),at(c,15,-5),color,2);
+}
+
+static void grid_icon(lv_layer_t *l,pt_t c,uint32_t color)
+{
+    const pt_t tower[]={at(c,-14,-7),at(c,0,-40),at(c,14,-7)};
+    polyline(l,tower,3,color,2);
+    line(l,at(c,-10,-19),at(c,10,-19),color,2);
+    line(l,at(c,-15,-31),at(c,15,-31),color,2);
+    line(l,at(c,-12,-12),at(c,12,-12),color,2);
+    line(l,at(c,0,-40),at(c,0,-7),color,2);
+}
+
+static void battery_icon(lv_layer_t *l,pt_t c,uint32_t color,int soc)
+{
+    rect(l,c.x-27,c.y-28,26,14,2,C_NODE,LV_OPA_TRANSP,color,2);
+    rect(l,c.x,c.y-24,3,6,0,color,LV_OPA_COVER,color,0);
+    if(soc>0)rect(l,c.x-24,c.y-25,(int32_t)((20*soc+50)/100),8,0,color,LV_OPA_COVER,color,0);
+}
+
+static void house_icon(lv_layer_t *l,pt_t c)
+{
+    const pt_t roof[]={at(c,-18,-15),at(c,0,-32),at(c,18,-15)};
+    const pt_t walls[]={at(c,-13,-19),at(c,-13,0),at(c,13,0),at(c,13,-19)};
+    const pt_t door[]={at(c,-4,0),at(c,-4,-11),at(c,4,-11),at(c,4,0)};
+    polyline(l,roof,3,C_ICON,3);
+    polyline(l,walls,4,C_ICON,3);
+    polyline(l,door,4,C_ICON,3);
+}
+
+/* ---- flow diagram ------------------------------------------------------- */
+
+static const pt_t PV_C={82,105},GRID_C={82,220},BAT_C={342,105};
+static const pt_t HOUSE_BAT_C={342,220},HOUSE_C={332,161},JUNCTION={224,161};
+
+static uint32_t flow_color(energy_flow_t f,uint32_t color)
+{
+    return f==ENERGY_FLOW_IDLE?C_RIM:color;
+}
+
+static void draw_flow(lv_layer_t *l)
+{
+    const energy_flows_t f=state.flows;
+    const pt_t pv[]={{125,105},{180,105},{180,161},{224,161}};
+    const pt_t grid[]={{125,220},{180,220},{180,161}};
+    polyline(l,pv,4,flow_color(f.pv,C_PV),3);
+    polyline(l,grid,3,flow_color(f.grid,C_GRID),3);
+    if(f.pv==ENERGY_FLOW_TO_BUS)arrow(l,pv[3],1,0,C_PV);
+    if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
+    if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[2],0,-1,C_GRID);
+    pt_t house=HOUSE_C;
+    int32_t ring=59;
+    if(state.battery){
+        const pt_t bat[]={{299,105},{224,105},{224,161}};
+        const pt_t load[]={{224,161},{224,220},{290,220}};
+        polyline(l,bat,3,flow_color(f.battery,C_BATTERY),3);
+        polyline(l,load,3,flow_color(f.house,C_HOUSE),3);
+        if(f.battery==ENERGY_FLOW_FROM_BUS)arrow(l,bat[0],1,0,C_BATTERY);
+        if(f.battery==ENERGY_FLOW_TO_BUS)arrow(l,bat[2],0,1,C_BATTERY);
+        if(f.house==ENERGY_FLOW_FROM_BUS)arrow(l,load[2],1,0,C_HOUSE);
+        house=HOUSE_BAT_C;
+        ring=47;
+    }else{
+        const pt_t load[]={{224,161},{275,161}};
+        polyline(l,load,2,flow_color(f.house,C_HOUSE),3);
+        if(f.house==ENERGY_FLOW_FROM_BUS)arrow(l,load[1],1,0,C_HOUSE);
+    }
+    circle(l,JUNCTION,5,C_JUNCTION,C_JUNCTION,0);
+
+    circle(l,PV_C,44,C_NODE,state.valid_pv?C_PV:C_RIM,3);
+    solar_icon(l,PV_C,state.valid_pv?C_PV:C_MUTED);
+    circle(l,GRID_C,44,C_NODE,state.valid_grid?C_GRID:C_RIM,3);
+    grid_icon(l,GRID_C,state.valid_grid?C_GRID:C_MUTED);
+    if(state.battery){
+        circle(l,BAT_C,44,C_NODE,state.valid_battery?C_BATTERY:C_RIM,3);
+        battery_icon(l,BAT_C,state.valid_battery?C_BATTERY:C_MUTED,state.soc);
+    }
+    /* House: filled disc, neutral track, then consumer segments. */
+    circle(l,house,ring,C_RING_FILL,C_RING_FILL,0);
+    arc(l,house,ring+5,9,0,360,C_RING_TRACK);
+    for(size_t i=0;i<state.segments;i++)
+        arc(l,house,ring+5,9,state.segment[i].a,state.segment[i].b,state.segment[i].color);
+    house_icon(l,house);
+}
+
+/* ---- 24-hour chart -------------------------------------------------------- */
+
+static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
+{
+    bool have=false;
+    pt_t previous={0,0};
+    for(size_t i=0;i<ENERGY_HISTORY_HOURS;i++){
+        const energy_display_hour_t *h=&state.history[i];
+        const energy_display_reading_t r=which==0?h->pv:which==1?h->house:h->grid;
+        if(!energy_display_valid(r)){have=false;continue;}
+        const pt_t p={energy_chart_x(i,ENERGY_HISTORY_HOURS,PLOT_L,PLOT_R-PLOT_L),
+                      energy_chart_y(r.watts,state.step,PLOT_T,PLOT_B-PLOT_T)};
+        if(have)line(l,previous,p,color,2);
+        previous=p;
+        have=true;
     }
 }
 
-static void motion_tick(lv_timer_t *timer)
+static void draw_chart(lv_layer_t *l)
 {
-    (void)timer;
-    if(lv_screen_active()!=lv_obj_get_screen(solar_motion.rail))return;
-    if(solar_motion.direction==ENERGY_MOTION_STOP &&
-       grid_motion.direction==ENERGY_MOTION_STOP)return;
-    const uint32_t now=lv_tick_get();
-    motion_draw(&solar_motion,now);
-    motion_draw(&grid_motion,now);
-}
-
-static void motion_set(flow_motion_t *m,energy_motion_direction_t direction)
-{
-    const uint32_t now=lv_tick_get();
-    if(m->direction!=direction){
-        m->direction=direction;
-        m->started=now;
+    line(l,(pt_t){345,301},(pt_t){369,301},C_PV,3);
+    line(l,(pt_t){479,301},(pt_t){503,301},C_HOUSE,3);
+    line(l,(pt_t){628,301},(pt_t){652,301},C_GRID,3);
+    for(int32_t x=PLOT_L;x<=PLOT_R;x+=(PLOT_R-PLOT_L)/4)
+        line(l,(pt_t){x,PLOT_T},(pt_t){x,PLOT_B},C_RIM,1);
+    for(int32_t k=0;k<4;k++){
+        const int32_t y=PLOT_T+k*(PLOT_B-PLOT_T)/3;
+        line(l,(pt_t){PLOT_L,y},(pt_t){PLOT_R,y},k==2?C_ZERO:C_RIM,1);
     }
-    motion_draw(m,now);
+    draw_series(l,0,C_PV);
+    draw_series(l,1,C_HOUSE);
+    draw_series(l,2,C_GRID);
 }
 
-static void motion_create(flow_motion_t *m,lv_obj_t *parent,uint32_t color)
+static void draw_body(lv_event_t *e)
 {
-    m->rail=lv_obj_create(parent);
-    lv_obj_remove_style_all(m->rail);
-    lv_obj_remove_flag(m->rail,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_remove_flag(m->rail,LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_size(m->rail,lv_pct(100),6);
-    for(unsigned i=0;i<ENERGY_MOTION_DOTS;i++){
-        lv_obj_t *dot=lv_obj_create(m->rail);
-        lv_obj_remove_style_all(dot);
-        lv_obj_remove_flag(dot,LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_remove_flag(dot,LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_size(dot,4,4);
-        lv_obj_set_y(dot,1);
-        lv_obj_set_style_radius(dot,LV_RADIUS_CIRCLE,0);
-        lv_obj_set_style_bg_color(dot,lv_color_hex(color),0);
-        lv_obj_set_style_bg_opa(dot,LV_OPA_COVER,0);
-        lv_obj_add_flag(dot,LV_OBJ_FLAG_HIDDEN);
-        m->dots[i]=dot;
-    }
+    lv_layer_t *l=lv_event_get_layer(e);
+    lv_obj_get_coords(body,&origin);
+    origin.y1-=HEADER_H;
+    rect(l,10,51,421,224,6,C_CARD,LV_OPA_COVER,C_RIM,1);
+    rect(l,441,51,349,224,6,C_CARD,LV_OPA_COVER,C_RIM,1);
+    rect(l,10,282,780,167,6,C_CARD,LV_OPA_COVER,C_RIM,1);
+    rect(l,0,455,800,25,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
+    draw_flow(l);
+    draw_chart(l);
 }
 
+/* ---- labels ----------------------------------------------------------------- */
 
-static lv_obj_t *make_label(lv_obj_t *parent,const char *s,uint32_t color,const lv_font_t *font)
+/* Text placed by its design baseline; `align` anchors x (left, centre, right). */
+static lv_obj_t *text(lv_obj_t *parent,const char *s,uint32_t color,const lv_font_t *font,
+                      int32_t x,int32_t baseline,lv_text_align_t align,int32_t width)
 {
-    lv_obj_t *l=lv_label_create(parent);
-    lv_label_set_text(l,s);
-    lv_obj_set_style_text_color(l,lv_color_hex(color),0);
-    lv_obj_set_style_text_font(l,font,0);
-    return l;
+    lv_obj_t *t=lv_label_create(parent);
+    lv_label_set_text(t,s);
+    lv_label_set_long_mode(t,LV_LABEL_LONG_MODE_CLIP);
+    lv_obj_set_style_text_color(t,lv_color_hex(color),0);
+    lv_obj_set_style_text_font(t,font,0);
+    lv_obj_set_style_text_align(t,align,0);
+    lv_obj_set_width(t,width);
+    const int32_t left=align==LV_TEXT_ALIGN_CENTER?x-width/2:
+                       align==LV_TEXT_ALIGN_RIGHT?x-width:x;
+    const int32_t ascent=lv_font_get_line_height(font)-font->base_line;
+    lv_obj_set_pos(t,left,baseline-ascent-(parent==body?HEADER_H:0));
+    return t;
 }
 
-static lv_obj_t *box(lv_obj_t *parent,uint32_t color,lv_flex_flow_t flow,int pad,int gap)
+static void move_text(lv_obj_t *t,int32_t x,int32_t baseline)
+{
+    const lv_font_t *font=lv_obj_get_style_text_font(t,0);
+    const int32_t ascent=lv_font_get_line_height(font)-font->base_line;
+    lv_obj_set_pos(t,x-lv_obj_get_width(t)/2,baseline-ascent-HEADER_H);
+}
+
+static void set_text(lv_obj_t *t,const char *s,uint32_t color)
+{
+    if(strcmp(lv_label_get_text(t),s))lv_label_set_text(t,s);
+    lv_obj_set_style_text_color(t,lv_color_hex(color),0);
+}
+
+static void show(lv_obj_t *o,bool visible)
+{
+    if(visible)lv_obj_remove_flag(o,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(o,LV_OBJ_FLAG_HIDDEN);
+}
+
+static lv_obj_t *plain(lv_obj_t *parent,int32_t x,int32_t y,int32_t w,int32_t h)
 {
     lv_obj_t *o=lv_obj_create(parent);
     lv_obj_remove_style_all(o);
     lv_obj_remove_flag(o,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_remove_flag(o,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_pos(o,x,y);
+    lv_obj_set_size(o,w,h);
+    return o;
+}
+
+static lv_obj_t *bar(lv_obj_t *parent,int32_t x,int32_t y,int32_t w,uint32_t color)
+{
+    lv_obj_t *o=plain(parent,x,y,w,5);
+    lv_obj_set_style_radius(o,2,0);
     lv_obj_set_style_bg_color(o,lv_color_hex(color),0);
     lv_obj_set_style_bg_opa(o,LV_OPA_COVER,0);
-    lv_obj_set_style_radius(o,8,0);
-    lv_obj_set_style_pad_all(o,pad,0);
-    lv_obj_set_style_pad_gap(o,gap,0);
-    lv_obj_set_flex_flow(o,flow);
     return o;
 }
 
-static node_t make_node(lv_obj_t *row,const char *name,uint32_t color)
+/* ---- render ------------------------------------------------------------------ */
+
+static void render_node(lv_obj_t *value,lv_obj_t *caption,const char *name,
+                        energy_display_reading_t r,energy_flow_t flow,bool signed_power,
+                        bool grid,uint32_t color)
 {
-    lv_obj_t *o=box(row,BG,LV_FLEX_FLOW_COLUMN,2,2);
-    lv_obj_set_size(o,118,118);
-    lv_obj_set_style_radius(o,LV_RADIUS_CIRCLE,0);
-    lv_obj_set_style_border_width(o,3,0);
-    lv_obj_set_style_border_color(o,lv_color_hex(RIM),0);
-    lv_obj_set_flex_align(o,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    make_label(o,name,MUTED,&lv_font_montserrat_16);
-    node_t n={o,make_label(o,"-- kW",color,&lv_font_montserrat_16),
-                make_label(o,"Missing",MUTED,&lv_font_montserrat_16)};
-    return n;
+    char s[40];
+    energy_format_node_power(s,sizeof s,r,signed_power);
+    set_text(value,s,energy_display_valid(r)?color:C_MUTED);
+    energy_format_caption(s,sizeof s,name,r,flow,grid);
+    set_text(caption,s,C_CAPTION);
 }
 
-static lv_obj_t *arrow_box(lv_obj_t *row)
-{
-    lv_obj_t *o=box(row,PANEL,LV_FLEX_FLOW_COLUMN,0,2);
-    lv_obj_set_height(o,100);
-    lv_obj_set_flex_grow(o,1);
-    lv_obj_set_flex_align(o,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    return o;
-}
-
-static const char *state_text(energy_display_reading_t r)
-{
-    if(energy_display_valid(r))return "";
-    switch(r.state){
-    case ENERGY_DISPLAY_STALE:return "Stale";
-    case ENERGY_DISPLAY_INVALID:
-    case ENERGY_DISPLAY_VALID:return "Invalid";
-    default:return "Missing";
-    }
-}
-
-static void set_node(node_t n,energy_display_reading_t r,uint32_t color,const char *valid_state)
-{
-    char s[32];
-    energy_format_power(s,sizeof s,r);
-    lv_label_set_text(n.value,s);
-    const bool valid=energy_display_valid(r);
-    lv_obj_set_style_border_color(n.circle,lv_color_hex(valid?color:RIM),0);
-    lv_obj_set_style_text_color(n.value,lv_color_hex(valid?color:MUTED),0);
-    lv_label_set_text(n.state,valid?valid_state:state_text(r));
-}
-
-static void set_arrow(lv_obj_t *o,const char *text,uint32_t color)
-{
-    lv_label_set_text(o,text);
-    lv_obj_set_style_text_color(o,lv_color_hex(color),0);
-}
-
-static void render_ring(const energy_display_data_t *d,bool available)
-{
-    lv_obj_clean(consumer_ring);
-    if(!available)return;
-    double cumulative=0.0;
-    int previous=0;
-    for(size_t i=0;i<d->consumer_count;i++){
-        const double share=energy_consumer_share(d,i);
-        if(share<=0)continue;
-        cumulative+=share;
-        const int end=(int)round(cumulative*360.0);
-        if(end<=previous)continue;
-        lv_obj_t *arc=lv_arc_create(consumer_ring);
-        lv_obj_remove_style_all(arc);
-        lv_obj_remove_flag(arc,LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_remove_flag(arc,LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_size(arc,lv_pct(100),lv_pct(100));
-        lv_obj_center(arc);
-        lv_arc_set_rotation(arc,270);
-        lv_arc_set_bg_angles(arc,previous,end);
-        lv_obj_set_style_arc_color(arc,lv_color_hex(energy_consumer_color(d->consumers[i].name)),LV_PART_MAIN);
-        lv_obj_set_style_arc_width(arc,6,LV_PART_MAIN);
-        lv_obj_set_style_arc_opa(arc,LV_OPA_COVER,LV_PART_MAIN);
-        lv_obj_set_style_arc_rounded(arc,false,LV_PART_MAIN);
-        previous=end;
-    }
-}
-
-static void render_consumers(const energy_display_data_t *d)
+static void render_consumers(const energy_display_data_t *d,draw_state_t *n)
 {
     const bool available=energy_breakdown_available(d);
-    render_ring(d,available);
-    lv_obj_clean(consumers);
-    if(!d->consumers || d->consumer_count==0){
-        make_label(consumers,"No consumer data",MUTED,&lv_font_montserrat_16);
-        return;
-    }
-    for(size_t i=0;i<d->consumer_count;i++){
+    const size_t count=d->consumers?(d->consumer_count<ROWS?d->consumer_count:ROWS):0;
+    show(no_consumers,count==0);
+    for(size_t i=0;i<ROWS;i++){
+        row_t *r=&rows[i];
+        show(r->row,i<count);
+        if(i>=count)continue;
         const energy_display_consumer_t *c=&d->consumers[i];
-        lv_obj_t *entry=box(consumers,BG,LV_FLEX_FLOW_COLUMN,5,2);
-        lv_obj_set_size(entry,lv_pct(100),LV_SIZE_CONTENT);
-        lv_obj_t *row=box(entry,BG,LV_FLEX_FLOW_ROW,0,4);
-        lv_obj_set_size(row,lv_pct(100),LV_SIZE_CONTENT);
-        const uint32_t color=energy_consumer_color(c->name);
-        lv_obj_t *dot=lv_obj_create(row);
-        lv_obj_remove_style_all(dot);
-        lv_obj_set_size(dot,7,7);
-        lv_obj_set_style_radius(dot,LV_RADIUS_CIRCLE,0);
-        lv_obj_set_style_bg_color(dot,lv_color_hex(color),0);
-        lv_obj_set_style_bg_opa(dot,LV_OPA_COVER,0);
-        lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-        lv_obj_t *name=make_label(row,c->name?c->name:"Unnamed",TEXT,&lv_font_montserrat_16);
-        lv_label_set_long_mode(name,LV_LABEL_LONG_DOT);
-        lv_obj_set_width(name,0);
-        lv_obj_set_flex_grow(name,1);
-        char value[32];
-        energy_format_power(value,sizeof value,c->power);
-        make_label(row,value,energy_display_valid(c->power)?color:MUTED,&lv_font_montserrat_16);
+        const uint32_t color=energy_consumer_slot_color(i,c->name);
+        lv_obj_set_style_bg_color(r->dot,lv_color_hex(color),0);
+        set_text(r->name,c->name?c->name:"Unnamed",C_TEXT);
+        char s[32];
+        energy_format_power(s,sizeof s,c->power);
+        set_text(r->value,s,energy_display_valid(c->power)?C_TEXT:C_MUTED);
         const double share=available?energy_consumer_share(d,i):-1;
-        if(share>=0){
-            lv_obj_t *track=lv_obj_create(entry);
-            lv_obj_remove_style_all(track);
-            lv_obj_remove_flag(track,LV_OBJ_FLAG_SCROLLABLE);
-            lv_obj_set_size(track,lv_pct(100),4);
-            lv_obj_set_style_bg_color(track,lv_color_hex(RIM),0);
-            lv_obj_set_style_bg_opa(track,LV_OPA_COVER,0);
-            if(share>0){
-                lv_obj_t *fill=lv_obj_create(track);
-                lv_obj_remove_style_all(fill);
-                lv_obj_set_size(fill,lv_pct((int)round(share*100)),4);
-                lv_obj_set_style_bg_color(fill,lv_color_hex(color),0);
-                lv_obj_set_style_bg_opa(fill,LV_OPA_COVER,0);
-            }
+        show(r->track,share>=0);
+        show(r->fill,share>0);
+        if(share>0){
+            lv_obj_set_width(r->fill,(int32_t)lround(share*303)<1?1:(int32_t)lround(share*303));
+            lv_obj_set_style_bg_color(r->fill,lv_color_hex(color),0);
         }
+        double a,b;
+        if(energy_ring_segment(d,i,RING_GAP_DEG,&a,&b))
+            n->segment[n->segments++]=(segment_t){(int32_t)lround(a),(int32_t)lround(b),color};
     }
 }
 
-static int32_t plot_value(energy_display_reading_t r)
+static void render_history(const energy_display_data_t *d,draw_state_t *n)
 {
-    return energy_display_valid(r)?(int32_t)round(r.watts):LV_CHART_POINT_NONE;
-}
-
-static void render_history(const energy_display_data_t *d)
-{
-    const int limit=energy_history_limit(d);
-    lv_chart_set_range(chart,LV_CHART_AXIS_PRIMARY_Y,-limit,limit);
-    lv_label_set_text_fmt(scale_hi,"+%d kW",limit/1000);
-    lv_label_set_text_fmt(scale_lo,"-%d kW",limit/1000);
-    const size_t count=d->history? (d->history_count<ENERGY_HISTORY_HOURS?
-                                  d->history_count:ENERGY_HISTORY_HOURS):0;
-    for(size_t i=0;i<ENERGY_HISTORY_HOURS;i++){
-        energy_display_hour_t h={0};
-        if(i>=ENERGY_HISTORY_HOURS-count)h=d->history[i-(ENERGY_HISTORY_HOURS-count)];
-        lv_chart_set_value_by_id(chart,series[0],(uint32_t)i,plot_value(h.pv));
-        lv_chart_set_value_by_id(chart,series[1],(uint32_t)i,plot_value(h.house));
-        lv_chart_set_value_by_id(chart,series[2],(uint32_t)i,plot_value(h.grid));
+    n->step=energy_chart_step(d);
+    const size_t count=d->history?(d->history_count<ENERGY_HISTORY_HOURS?
+                                   d->history_count:ENERGY_HISTORY_HOURS):0;
+    for(size_t i=0;i<count;i++)n->history[ENERGY_HISTORY_HOURS-count+i]=d->history[i];
+    const int32_t kw=n->step/1000;
+    char s[16];
+    const int32_t values[]={2*kw,kw,0,-kw};
+    for(size_t i=0;i<4;i++){
+        (void)snprintf(s,sizeof s,"%ld",(long)values[i]);
+        set_text(scale[i],s,C_AXIS);
     }
-    lv_label_set_text(history_status,count?(d->simulated?"Sample history":"Hourly samples"):"No history");
-    lv_chart_refresh(chart);
 }
 
 void energy_overview_render(const energy_display_data_t *d)
 {
-    if(!status)return;
+    if(!body)return;
     const energy_display_data_t empty={0};
     if(!d)d=&empty;
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->simulated)d=&empty;
 #endif
-    lv_label_set_text(status,d->simulated?"SIMULATION - NOT LIVE":
-                      "Live Energy");
-    lv_obj_set_style_text_color(status,lv_color_hex(d->simulated?WARN:TEXT),0);
-    set_node(pv,d->pv,PV,"Solar");
-    set_node(house,d->house,HOME,"Load");
-    const energy_grid_direction_t dir=energy_grid_direction(d->grid);
-    const char *grid_state=dir==ENERGY_DIR_IMPORT?"Import":
-                           dir==ENERGY_DIR_EXPORT?"Export":"Zero";
-    set_node(grid,d->grid,GRID,grid_state);
-    const bool solar_active=energy_display_valid(d->pv)&&d->pv.watts>0;
-    set_arrow(pv_arrow,solar_active?LV_SYMBOL_RIGHT:"--",solar_active?PV:RIM);
-    set_arrow(grid_arrow,dir==ENERGY_DIR_IMPORT?LV_SYMBOL_LEFT:
-              dir==ENERGY_DIR_EXPORT?LV_SYMBOL_RIGHT:"--",
-              (dir==ENERGY_DIR_IMPORT||dir==ENERGY_DIR_EXPORT)?GRID:RIM);
-    lv_label_set_text(grid_caption,dir==ENERGY_DIR_IMPORT?"Import":
-                      dir==ENERGY_DIR_EXPORT?"Export":dir==ENERGY_DIR_ZERO?"Zero":"Unknown");
-    motion_set(&solar_motion,energy_pv_motion(d->pv));
-    motion_set(&grid_motion,energy_grid_motion(d->grid));
-    render_consumers(d);
-    render_history(d);
+    draw_state_t n;
+    memset(&n,0,sizeof n);   /* padding too: the state is compared bytewise */
+    n.battery=d->battery_installed;
+    n.flows=energy_flows(d);
+    n.valid_pv=energy_display_valid(d->pv);
+    n.valid_grid=energy_display_valid(d->grid);
+    n.valid_battery=energy_display_valid(d->battery);
+    n.soc=energy_battery_soc(d);
+
+    render_node(pv_value,pv_caption,"SOLAR",d->pv,n.flows.pv,false,false,C_PV);
+    render_node(grid_value,grid_caption,"GRID",d->grid,n.flows.grid,true,true,C_GRID);
+    char s[48];
+    energy_format_node_power(s,sizeof s,d->house,false);
+    set_text(house_value,s,energy_display_valid(d->house)?C_WHITE:C_MUTED);
+    energy_format_caption(s,sizeof s,"HOUSE",d->house,ENERGY_FLOW_IDLE,false);
+    set_text(house_caption,s,C_CAPTION);
+    const pt_t house=n.battery?HOUSE_BAT_C:HOUSE_C;
+    move_text(house_value,house.x,house.y+23);
+    move_text(house_caption,house.x,house.y+36);
+
+    lv_obj_t *const battery_labels[]={bat_value,bat_caption,bat_state,bat_soc};
+    for(size_t i=0;i<4;i++)show(battery_labels[i],n.battery);
+    if(n.battery){
+        energy_format_node_power(s,sizeof s,d->battery,true);
+        set_text(bat_value,s,n.valid_battery?C_BATTERY:C_MUTED);
+        set_text(bat_state,energy_battery_state(d),n.valid_battery?C_BATTERY:C_MUTED);
+        if(n.soc>=0)(void)snprintf(s,sizeof s,"%d%%",n.soc);
+        else (void)snprintf(s,sizeof s,"--%%");
+        set_text(bat_soc,s,n.soc>=0?C_WHITE:C_MUTED);
+    }
+
+    render_consumers(d,&n);
+    render_history(d,&n);
+
+    char house_today[48],tariff[48];
+    energy_format_footer(s,house_today,tariff,sizeof s,d);
+    set_text(foot_pv,s,C_PV);
+    set_text(foot_house,house_today,C_HOUSE);
+    set_text(foot_tariff,tariff,C_FOOTER);
+    show(sim_label,d->simulated);
+
+    if(memcmp(&n,&state,sizeof n)){
+        state=n;
+        lv_obj_invalidate(body);
+    }
 }
 
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
@@ -301,103 +451,75 @@ static void cycle_bench(lv_event_t *event)
 
 void energy_overview_create(lv_obj_t *parent)
 {
-    lv_obj_t *body=box(parent,BG,LV_FLEX_FLOW_COLUMN,0,6);
-    lv_obj_set_width(body,lv_pct(100));
-    lv_obj_set_flex_grow(body,1);
+    body=plain(parent,0,0,BODY_W,BODY_H);
+    lv_obj_add_event_cb(body,draw_body,LV_EVENT_DRAW_MAIN,NULL);
 
-    lv_obj_t *top=box(body,BG,LV_FLEX_FLOW_ROW,0,8);
-    lv_obj_set_size(top,lv_pct(100),186);
-    lv_obj_t *flow=box(top,PANEL,LV_FLEX_FLOW_COLUMN,8,4);
-    lv_obj_set_height(flow,lv_pct(100));
-    lv_obj_set_flex_grow(flow,1);
-    lv_obj_t *heading=box(flow,PANEL,LV_FLEX_FLOW_ROW,0,4);
-    lv_obj_set_size(heading,lv_pct(100),36);
-    lv_obj_set_flex_align(heading,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    status=make_label(heading,"Live Energy",TEXT,&lv_font_montserrat_16);
-    lv_obj_set_flex_grow(status,1);
+    const lv_font_t *f8=&lv_font_montserrat_8,*f10=&lv_font_montserrat_10;
+    const lv_font_t *f12=&lv_font_montserrat_12,*f14=&lv_font_montserrat_14;
+    const lv_font_t *f16=&lv_font_montserrat_16,*f18=&lv_font_montserrat_18;
+    const lv_font_t *f22=&lv_font_montserrat_22;
+    const lv_text_align_t mid=LV_TEXT_ALIGN_CENTER,left=LV_TEXT_ALIGN_LEFT,right=LV_TEXT_ALIGN_RIGHT;
+
+    /* Flow nodes: value and caption under the icon. */
+    pv_value=text(body,"-- kW",C_MUTED,f18,PV_C.x,PV_C.y+19,mid,110);
+    pv_caption=text(body,"SOLAR",C_CAPTION,f10,PV_C.x,PV_C.y+34,mid,110);
+    grid_value=text(body,"-- kW",C_MUTED,f18,GRID_C.x,GRID_C.y+19,mid,110);
+    grid_caption=text(body,"GRID",C_CAPTION,f10,GRID_C.x,GRID_C.y+33,mid,110);
+    bat_soc=text(body,"--%",C_MUTED,f12,BAT_C.x+26,BAT_C.y-16,mid,44);
+    bat_value=text(body,"-- kW",C_MUTED,f18,BAT_C.x,BAT_C.y+8,mid,110);
+    bat_caption=text(body,"BATTERY",C_CAPTION,f10,BAT_C.x,BAT_C.y+25,mid,90);
+    bat_state=text(body,"",C_MUTED,f8,BAT_C.x,BAT_C.y+36,mid,90);
+    house_value=text(body,"-- kW",C_MUTED,f22,HOUSE_C.x,HOUSE_C.y+23,mid,100);
+    house_caption=text(body,"HOUSE",C_CAPTION,f10,HOUSE_C.x,HOUSE_C.y+36,mid,100);
+
+    /* Consumers: dynamic rows in a scrollable list. */
+    text(body,"CONSUMERS",C_TEXT,f16,455,75,left,200);
+    list=plain(body,441,84-HEADER_H,349,186);
+    lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(list,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scroll_dir(list,LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_AUTO);
+    no_consumers=text(list,"No consumer data",C_MUTED,f14,32,17,left,280);
+    for(size_t i=0;i<ROWS;i++){
+        row_t *r=&rows[i];
+        r->row=plain(list,0,(int32_t)i*ROW_H,349,ROW_H);
+        r->dot=plain(r->row,15,8,9,9);
+        lv_obj_set_style_radius(r->dot,LV_RADIUS_CIRCLE,0);
+        lv_obj_set_style_bg_opa(r->dot,LV_OPA_COVER,0);
+        r->name=text(r->row,"",C_TEXT,f14,32,17,left,200);
+        r->value=text(r->row,"",C_TEXT,f14,335,17,right,100);
+        r->track=bar(r->row,32,25,303,C_BAR);
+        r->fill=bar(r->row,32,25,0,C_HOUSE);
+        show(r->row,false);
+    }
+
+    /* 24-hour chart labels; lines and grid are drawn in draw_chart(). */
+    text(body,"LAST 24 HOURS",C_TEXT,f18,23,306,left,220);
+    text(body,"Solar",C_CAPTION,f12,376,305,left,70);
+    text(body,"House",C_CAPTION,f12,510,305,left,70);
+    text(body,"Grid",C_CAPTION,f12,659,305,left,70);
+    text(body,"kW",C_UNIT,f10,23,323,left,30);
+    for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f10,43,334+36*(int32_t)i,right,40);
+    static const char *const hours[]={"-24h","-18h","-12h","-6h","Now"};
+    for(int32_t i=0;i<5;i++)text(body,hours[i],C_AXIS,f10,PLOT_L+180*i,447,mid,44);
+
+    /* Footer day counters. */
+    foot_pv=text(body,"",C_PV,f12,15,472,left,260);
+    foot_house=text(body,"",C_HOUSE,f12,290,472,left,260);
+    foot_tariff=text(body,"",C_FOOTER,f12,785,472,right,220);
+    sim_label=text(body,"SIMULATION - NOT LIVE",C_WARN,f12,560,472,mid,170);
+
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
-    lv_obj_t *next=lv_button_create(heading);
-    lv_obj_set_size(next,124,32);
-    lv_obj_center(make_label(next,"Next case",TEXT,&lv_font_montserrat_16));
+    /* Bench only: tap the flow card to cycle the demonstration cases. */
+    lv_obj_t *next=plain(body,10,51-HEADER_H,421,224);
+    lv_obj_add_flag(next,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(next,cycle_bench,LV_EVENT_CLICKED,NULL);
 #endif
-    lv_obj_t *row=box(flow,PANEL,LV_FLEX_FLOW_ROW,0,2);
-    lv_obj_set_width(row,lv_pct(100));
-    lv_obj_set_flex_grow(row,1);
-    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    pv=make_node(row,"PV",PV);
-    lv_obj_t *pa=arrow_box(row);
-    pv_arrow=make_label(pa,"--",MUTED,&lv_font_montserrat_24);
-    motion_create(&solar_motion,pa,PV);
-    house=make_node(row,"Home",HOME);
-    consumer_ring=lv_obj_create(house.circle);
-    lv_obj_remove_style_all(consumer_ring);
-    lv_obj_remove_flag(consumer_ring,LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(consumer_ring,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(consumer_ring,LV_OBJ_FLAG_IGNORE_LAYOUT);
-    lv_obj_set_size(consumer_ring,lv_pct(100),lv_pct(100));
-    lv_obj_center(consumer_ring);
-    lv_obj_t *ga=arrow_box(row);
-    grid_arrow=make_label(ga,"--",MUTED,&lv_font_montserrat_24);
-    motion_create(&grid_motion,ga,GRID);
-    grid_caption=make_label(ga,"Unknown",MUTED,&lv_font_montserrat_16);
-    grid=make_node(row,"Grid",GRID);
 
-    lv_obj_t *right=box(top,PANEL,LV_FLEX_FLOW_COLUMN,8,4);
-    lv_obj_set_size(right,230,lv_pct(100));
-    make_label(right,"Consumers",TEXT,&lv_font_montserrat_16);
-    consumers=box(right,PANEL,LV_FLEX_FLOW_COLUMN,0,3);
-    lv_obj_set_width(consumers,lv_pct(100));
-    lv_obj_set_flex_grow(consumers,1);
-    lv_obj_add_flag(consumers,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_set_scroll_dir(consumers,LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(consumers,LV_SCROLLBAR_MODE_AUTO);
-
-    lv_obj_t *history=box(body,PANEL,LV_FLEX_FLOW_COLUMN,8,3);
-    lv_obj_set_width(history,lv_pct(100));
-    lv_obj_set_flex_grow(history,1);
-    lv_obj_t *legend=box(history,PANEL,LV_FLEX_FLOW_ROW,0,12);
-    lv_obj_set_size(legend,lv_pct(100),22);
-    make_label(legend,"24h power",TEXT,&lv_font_montserrat_16);
-    make_label(legend,"PV",PV,&lv_font_montserrat_16);
-    make_label(legend,"Home",HOME,&lv_font_montserrat_16);
-    make_label(legend,"Grid",GRID,&lv_font_montserrat_16);
-    history_status=make_label(legend,"No history",MUTED,&lv_font_montserrat_16);
-    lv_obj_t *plot=box(history,PANEL,LV_FLEX_FLOW_ROW,0,5);
-    lv_obj_set_width(plot,lv_pct(100));
-    lv_obj_set_flex_grow(plot,1);
-    lv_obj_t *axis=box(plot,PANEL,LV_FLEX_FLOW_COLUMN,0,0);
-    lv_obj_set_size(axis,88,lv_pct(100));
-    lv_obj_set_flex_align(axis,LV_FLEX_ALIGN_SPACE_BETWEEN,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_CENTER);
-    scale_hi=make_label(axis,"+1 kW",MUTED,&lv_font_montserrat_16);
-    make_label(axis,"0",MUTED,&lv_font_montserrat_16);
-    scale_lo=make_label(axis,"-1 kW",MUTED,&lv_font_montserrat_16);
-    chart=lv_chart_create(plot);
-    lv_obj_set_height(chart,lv_pct(100));
-    lv_obj_set_flex_grow(chart,1);
-    lv_obj_set_style_bg_color(chart,lv_color_hex(BG),0);
-    lv_obj_set_style_border_color(chart,lv_color_hex(RIM),0);
-    lv_obj_set_style_line_color(chart,lv_color_hex(RIM),LV_PART_MAIN);
-    lv_obj_set_style_pad_all(chart,0,0);
-    lv_obj_set_style_size(chart,0,0,LV_PART_INDICATOR);
-    lv_chart_set_type(chart,LV_CHART_TYPE_LINE);
-    lv_chart_set_point_count(chart,ENERGY_HISTORY_HOURS);
-    lv_chart_set_div_line_count(chart,5,0);
-    const uint32_t colors[]={PV,HOME,GRID};
-    for(size_t i=0;i<3;i++)series[i]=lv_chart_add_series(chart,lv_color_hex(colors[i]),LV_CHART_AXIS_PRIMARY_Y);
-    lv_obj_t *time=box(history,PANEL,LV_FLEX_FLOW_ROW,0,0);
-    lv_obj_set_size(time,lv_pct(100),18);
-    lv_obj_set_style_pad_left(time,93,0);
-    lv_obj_set_flex_align(time,LV_FLEX_ALIGN_SPACE_BETWEEN,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-    make_label(time,"-24h",MUTED,&lv_font_montserrat_16);
-    make_label(time,"-12h",MUTED,&lv_font_montserrat_16);
-    make_label(time,"Now",MUTED,&lv_font_montserrat_16);
-
+    memset(&state,0xFF,sizeof state);   /* force the first invalidation */
     energy_display_data_t d={0};
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     d.simulated=true;
 #endif
-    motion_timer=lv_timer_create(motion_tick,80,NULL);
-    (void)motion_timer;
     energy_overview_render(&d);
 }

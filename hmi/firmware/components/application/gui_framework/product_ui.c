@@ -1,5 +1,6 @@
 #include "product_ui.h"
 #include "hmi_dashboard.h"
+#include "hmi_view_header.h"
 #include "energy_overview.h"
 #include "water_overview.h"
 #include "heating_overview.h"
@@ -80,8 +81,6 @@ static void apply_navigation(void)
 {
     for(unsigned i=0;i<VIEW_COUNT;i++){
         lv_label_set_text(mode_labels[i],nav.mode==HMI_NAV_MANUAL?"MANUAL":"AUTO");
-        lv_obj_set_style_text_color(mode_labels[i],
-            lv_color_hex(nav.mode==HMI_NAV_MANUAL?HOUSE:MUTED),0);
     }
     if(settings.open || zones_open)hmi_dashboard_hide(&dashboards);
     else (void)hmi_dashboard_show(&dashboards,nav.page);
@@ -283,67 +282,60 @@ static void navigate(lv_event_t *event)
     apply_navigation();
 }
 
-static void nav_button(lv_obj_t *header, const char *text, const int *direction)
-{
-    lv_obj_t *button = lv_button_create(header);
-    lv_obj_set_size(button, 52, 48);
-    lv_obj_set_style_bg_color(button, lv_color_hex(BORDER), 0);
-    lv_obj_center(label(button, text, TEXT, &lv_font_montserrat_24));
-    lv_obj_add_event_cb(button, navigate, LV_EVENT_CLICKED, (void *)direction);
-}
-
 static void view_header(lv_obj_t *view, const char *title, unsigned page)
 {
-    lv_obj_t *header = container(view, HEADER, LV_FLEX_FLOW_ROW);
-    lv_obj_set_size(header, lv_pct(100), LV_SIZE_CONTENT);
-    lv_obj_set_flex_align(header, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    nav_button(header, LV_SYMBOL_LEFT, &previous_direction);
-    lv_obj_t *heading = label(header, title, TEXT, &lv_font_montserrat_24);
-    lv_obj_set_flex_grow(heading, 1);
-    mode_labels[page]=label(header,"AUTO",MUTED,&lv_font_montserrat_16);
-    lv_obj_t *count=label(header,"",MUTED,&lv_font_montserrat_16);
-    lv_label_set_text_fmt(count,"%u/%u",page+1,(unsigned)VIEW_COUNT);
-    action_button(header,LV_SYMBOL_SETTINGS,52,open_settings,NULL);
-    nav_button(header, LV_SYMBOL_RIGHT, &next_direction);
+    const hmi_view_header_actions_t actions = {
+        navigate, (void *)&previous_direction, (void *)&next_direction, open_settings
+    };
+    mode_labels[page] = hmi_view_header_create(view, title, page, VIEW_COUNT, &actions);
+}
+
+/* Content area under the header for views that keep the padded layout. */
+static lv_obj_t *view_content(lv_obj_t *view)
+{
+    lv_obj_t *content = container(view, BACKGROUND, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(content, lv_pct(100));
+    lv_obj_set_flex_grow(content, 1);
+    return content;
 }
 
 static void energy_view(lv_obj_t *view)
 {
-    view_header(view, "Energy", 0);
+    view_header(view, "ENERGY OVERVIEW", 0);
     energy_overview_create(view);
     energy_live_start(energy_clock);
 }
 
 static void water_view(lv_obj_t *view)
 {
-    view_header(view, "Water", 1);
-    water_overview_create(view);
+    view_header(view, "WATER", 1);
+    water_overview_create(view_content(view));
 }
 
 static void heating_view(lv_obj_t *view)
 {
-    view_header(view, "Heating", 2);
-    heating_overview_create(view);
+    view_header(view, "HEATING", 2);
+    heating_overview_create(view_content(view));
 }
 
 #if CONFIG_HMI_ENABLE_VRF
 static void vrf_view(lv_obj_t *view)
 {
     view_header(view, "VRF", 3);
-    vrf_overview_create(view);
+    vrf_overview_create(view_content(view));
 }
 #endif
 
 static void cabinet_view(lv_obj_t *view)
 {
-    view_header(view, "Electrical Cabinet", CABINET_PAGE);
-    cabinet_overview_create(view);
+    view_header(view, "ELECTRICAL CABINET", CABINET_PAGE);
+    cabinet_overview_create(view_content(view));
 }
 
 static void touch_view(lv_obj_t *view)
 {
-    view_header(view, "Diagnostics / GMR", DIAGNOSTICS_PAGE);
-    gmr_explorer_view_create(view,energy_clock);
+    view_header(view, "DIAGNOSTICS / GMR", DIAGNOSTICS_PAGE);
+    gmr_explorer_view_create(view_content(view),energy_clock);
 }
 
 typedef struct {
@@ -368,6 +360,8 @@ static bool dashboard_create(void *context)
     const dashboard_context_t *d=context;
     views[d->page]=container(NULL,BACKGROUND,LV_FLEX_FLOW_COLUMN);
     if(!views[d->page])return false;
+    lv_obj_set_style_pad_all(views[d->page],0,0);
+    lv_obj_set_style_pad_gap(views[d->page],0,0);
     d->build(views[d->page]);
     return true;
 }

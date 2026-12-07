@@ -1,6 +1,6 @@
 # Energy Overview bench acceptance
 
-This increment is a **three-node, English UI test candidate**, independent of CommunicationAdapter (#16). It does not read live data yet. A production build uses the default config; missing readings remain missing, and no demo history or consumers are displayed.
+The view implements the [Energy Overview V3 design](../design/energy_overview_v3.md): shared 43 px header, circular flow nodes with an optional battery, consumer list with matching ring segments, 24-hour chart and day-counter footer. It is independent of CommunicationAdapter (#16) and does not read live consumers, history, battery or day counters yet. A production build uses the default config; missing readings remain missing, the battery node stays hidden and no demo history, consumers or counters are displayed.
 
 ## Build the isolated bench variant
 
@@ -15,17 +15,21 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
 
 ## Physical acceptance
 
-- Cold boot: Energy, prominent SIMULATION - NOT LIVE label; no clipping/overlap at 800x480.
-- Next case cycles import (PV 1.80, house 4.30, grid +2.50 kW), export (5.20, 2.20, -3.00 kW), zero exchange (1.20, 1.20, 0.00 kW), missing/stale/invalid; verify directional arrows and distinct states. Return to first scenario.
-- Consumer list changes from four entries to two to empty; unavailable ventilation remains --, not 0; scroll if needed.
-- Three history lines, visible zero reference, grid above and below zero and gap at the missing sample. History is synthetic and clearly marked Sample history.
-- Both navigation arrows reach Diagnostics and return; one tap increments the counter once.
-- Production build: no simulator button, missing readings, no history and no consumers; no synthetic values.
+- Cold boot: ENERGY OVERVIEW, SIMULATION - NOT LIVE in the footer; compare with the reference SVGs for clipping, overlap and text that leaves a node circle at 800x480.
+- Tapping the flow card cycles four cases; verify arrows, captions and node borders, then return to the first case:
+  1. Charging, battery shown: solar 5.0 kW, grid -1.0 kW GRID • EXPORT (arrow toward grid), battery 72 %, -1.5 kW CHARGING (arrow into battery), house 2.5 kW.
+  2. Export, battery hidden and its space reclaimed: solar 5.0 kW, grid -2.5 kW, larger house ring.
+  3. Night: solar 0.0 kW with a muted line and no arrow, grid +0.7 kW GRID • IMPORT (arrow up to the junction), battery +1.8 kW DISCHARGING (arrow down to the junction).
+  4. Faults: SOLAR • STALE, GRID • INVALID, HOUSE • MISSING, all -- kW with muted borders; No consumer data; footer counters --.
+- Consumers: five rows with colored dots, kW values and proportional bars; the house ring shows the same colors in the same order with small gaps, and Other is grey.
+- Chart: three lines, labelled axis (8/4/0/-4 kW for the design data), brighter zero line, gap at the missing hour in case 4. Data is synthetic.
+- Header: both chevrons reach Diagnostics and return; one tap moves one page; the gear opens settings; other pages show the slimmer header with their previous content.
+- Production build: no flow-card tap action, missing readings, no battery, no history, no consumers and -- counters; no synthetic values.
 - Record screenshots/photo if available; check responsiveness and repeat navigation.
 
 ## Scope and next integration
 
-The presentation input accepts borrowed arrays of consumers and hourly history slots, consumed synchronously on the LVGL thread. Actual LiveData mapping, history transport/time alignment, animated flows, battery node/settings and final visual refinement are follow-ups. No network or equipment writes.
+The presentation input accepts borrowed arrays of consumers and hourly history slots, consumed synchronously on the LVGL thread. Actual LiveData mapping, history transport/time alignment, battery and day-counter sources, the Energy settings toggle for the battery node (HMI-ENG-013), animated flows and a bold display font are follow-ups. Built-in LVGL Montserrat has no bold weight, so headings render in the medium weight. No network or equipment writes.
 
 ## Production data path (snapshot contract v1)
 

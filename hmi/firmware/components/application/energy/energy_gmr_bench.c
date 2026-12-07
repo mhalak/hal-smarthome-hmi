@@ -49,5 +49,10 @@ gmr_result_t energy_gmr_bench_case(gmr_t *r,unsigned scenario,uint64_t now,energ
     out->consumers=fixture.consumers;out->consumer_count=fixture.consumer_count;
     out->history=fixture.history;out->history_count=fixture.history_count;
     out->consumer_boundaries_verified=fixture.consumer_boundaries_verified;
+    /* Battery and day counters have no GMR contract yet: demonstration only. */
+    out->battery_installed=fixture.battery_installed;
+    out->battery=fixture.battery;out->battery_soc=fixture.battery_soc;
+    out->pv_today=fixture.pv_today;out->house_today=fixture.house_today;
+    out->tariff_high=fixture.tariff_high;out->tariff_low=fixture.tariff_low;
     return GMR_OK;
 }
