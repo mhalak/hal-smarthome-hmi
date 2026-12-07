@@ -97,3 +97,20 @@ the current device contents; no device export or on-screen editor is implied.
 The live firmware reads namespace `comm` from `comm_cfg` only; it will not
 fall back to any legacy settings. Bench and hwtest retain their previous
 configuration paths. No separate provisioning data is shipped in CI.
+
+## Transactional configuration record
+
+The live firmware checks the dedicated partition's `comm/live_config` blob
+first. Its fixed-size V1 record carries the complete MQTT configuration; the
+magic/version is part of the blob, not the NVS key. Only a missing blob
+permits the older per-key commissioning input. A malformed, unsupported,
+or unreadable blob refuses communication rather than using old settings.
+No normal firmware flash writes `comm_cfg`.
+
+The configuration service validates a full candidate, writes one blob and
+re-reads it. It reports verified new, verified old or recovery required.
+The new snapshot takes effect at the next boot, not during an active session.
+The record API is not yet exposed through the Settings GUI or device export.
+An explicit partition-only factory provisioning write replaces its entire
+contents, including a previous transactional record; retain a private
+backup before that operation.
