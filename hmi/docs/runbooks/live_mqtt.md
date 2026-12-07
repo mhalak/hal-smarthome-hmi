@@ -1,0 +1,76 @@
+# Initial live MQTT Energy commissioning (#68)
+
+The CI live variant runs the real telemetry adapter, not the development
+simulator. The device accepts only MQTT with credentials and no named
+management prefix. Broker-side authorization is still required: grant a
+dedicated subscriber read access to exactly four telemetry topics; deny
+publication and all control topics. Prefer verified TLS; do not disable
+certificate checks. Never commit the credentials, private topic map,
+generated image or board backups. The NVS image is **not encrypted** by
+this tool; protect it and the physical device accordingly.
+
+## Source contract
+
+Verify the source meter boundary, sign, unit and freshness on site. Map
+PV, signed grid and whole-house active power to integer watts. Positive grid
+means import, negative export. Do not infer whole-house load without verifying
+the metering topology. Publish a monotonic unsigned heartbeat counter and a
+fresh complete refresh of all three signals at an interval shorter than the
+configured timeout (suggested 5 s, timeout 30 s). Do not retain these messages.
+If a source is unavailable or stale, send `null`; never manufacture zero or
+re-publish stale data as fresh. Republish all signals after reconnect.
+The caller must validate the source's independent freshness, not simply
+the publisher's heartbeat.
+
+## Offline provisioning
+
+Create a private JSON file outside every Git worktree, using the following
+synthetic shape. Replace each example using verified local settings:
+
+```json
+{
+  "wifi_ssid": "Example WiFi",
+  "wifi_pass": "example-password",
+  "mqtt_uri": "mqtts://broker.example:8883",
+  "mqtt_user": "hmi-reader",
+  "mqtt_pass": "example-secret",
+  "t_hb": "example/hb",
+  "t0": "example/pv",
+  "t1": "example/grid",
+  "t2": "example/house",
+  "hb_ms": 30000
+}
+```
+
+An optional `mqtt_cid` may override the generated client ID. The tool refuses
+unknown keys (including control settings), duplicate topics and malformed
+values. Use the locked ESP-IDF 5.5.6 environment:
+```
+python tools/live_mqtt_provision.py /private/config.json /private/comm.bin
+```
+The tool uses the SDK's NVS generator, suppresses generator output, and
+writes only a 0x6000-byte file in a private directory. It never flashes.
+Keep the folder restricted to the operator.
+
+## Authorized USB commissioning only
+
+1. Require green CI for the exact selected merged SHA and download its
+   live artifact. Verify the artifact and binary hashes and confirm the
+   partition table contains `comm_cfg` at 0x410000 size 0x6000. This is a new
+   partition layout; flash the packaged bootloader, table and app together.
+2. Identify the bench board, disconnect equipment paths, and keep a private
+   verified full 8 MiB rollback image. This includes sensitive stored data.
+3. Flash the exact live artifact with its packaged flash arguments. Separately
+   program the generated 0x6000-byte image **only** into the verified
+   `comm_cfg` partition at 0x410000. Do not erase the entire flash or replace
+   the existing UI NVS at 0x9000. Confirm board identity, offsets and bounds
+   before writing. Perform physical writes only with separate owner approval.
+4. Cold boot; confirm the correct version, display and touch stability, MQTT
+   connection, actual values matching the trusted source, signed grid,
+   valid zero, stale/missing and reconnect. No demo numbers or control.
+   Record main-task unused stack >= 2048 B. Restore the private rollback
+   image if acceptance fails. Do not upload sensitive logs or images.
+
+The live firmware reads namespace `comm` from `comm_cfg` only; it will not
+fall back to any legacy settings. Bench and hwtest retain their previous
+configuration paths. No separate provisioning data is shipped in CI.
