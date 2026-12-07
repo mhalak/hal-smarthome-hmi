@@ -21,6 +21,7 @@ enum {
     C_ZERO=0xA7B6C4, C_FOOTER=0xC2CCD5, C_ICON=0xF2F5F8, C_WARN=0xEDAA53,
     C_PV=0xEDC35B, C_HOUSE=0x49BDE9, C_GRID=0x65D2A7, C_BATTERY=0xA6A0FA
 };
+enum { HOUSE_LABEL_W=100 };
 enum { HEADER_H=43, BODY_W=800, BODY_H=480-HEADER_H, ROWS=12, ROW_H=35 };
 /* Plot area of the 24-hour chart. */
 enum { PLOT_L=52, PLOT_R=772, PLOT_T=330, PLOT_B=438 };
@@ -289,11 +290,13 @@ static lv_obj_t *text(lv_obj_t *parent,const char *s,uint32_t color,const lv_fon
     return t;
 }
 
-static void move_text(lv_obj_t *t,int32_t x,int32_t baseline)
+/* Centre on x with a known width: lv_obj_get_width() is 0 until the first
+ * layout pass, so it cannot be used during creation or the first render. */
+static void move_text(lv_obj_t *t,int32_t x,int32_t baseline,int32_t width)
 {
     const lv_font_t *font=lv_obj_get_style_text_font(t,0);
     const int32_t ascent=lv_font_get_line_height(font)-font->base_line;
-    lv_obj_set_pos(t,x-lv_obj_get_width(t)/2,baseline-ascent-HEADER_H);
+    lv_obj_set_pos(t,x-width/2,baseline-ascent-HEADER_H);
 }
 
 static void set_text(lv_obj_t *t,const char *s,uint32_t color)
@@ -410,8 +413,8 @@ void energy_overview_render(const energy_display_data_t *d)
     energy_format_caption(s,sizeof s,"HOUSE",d->house,ENERGY_FLOW_IDLE,false);
     set_text(house_caption,s,C_CAPTION);
     const pt_t house=n.battery?HOUSE_BAT_C:HOUSE_C;
-    move_text(house_value,house.x,house.y+23);
-    move_text(house_caption,house.x,house.y+36);
+    move_text(house_value,house.x,house.y+23,HOUSE_LABEL_W);
+    move_text(house_caption,house.x,house.y+36,HOUSE_LABEL_W);
 
     lv_obj_t *const battery_labels[]={bat_value,bat_caption,bat_state,bat_soc};
     for(size_t i=0;i<4;i++)show(battery_labels[i],n.battery);
@@ -469,8 +472,8 @@ void energy_overview_create(lv_obj_t *parent)
     bat_value=text(body,"-- kW",C_MUTED,f18,BAT_C.x,BAT_C.y+8,mid,110);
     bat_caption=text(body,"BATTERY",C_CAPTION,f10,BAT_C.x,BAT_C.y+25,mid,90);
     bat_state=text(body,"",C_MUTED,f8,BAT_C.x,BAT_C.y+36,mid,90);
-    house_value=text(body,"-- kW",C_MUTED,f22,HOUSE_C.x,HOUSE_C.y+23,mid,100);
-    house_caption=text(body,"HOUSE",C_CAPTION,f10,HOUSE_C.x,HOUSE_C.y+36,mid,100);
+    house_value=text(body,"-- kW",C_MUTED,f22,HOUSE_C.x,HOUSE_C.y+23,mid,HOUSE_LABEL_W);
+    house_caption=text(body,"HOUSE",C_CAPTION,f10,HOUSE_C.x,HOUSE_C.y+36,mid,HOUSE_LABEL_W);
 
     /* Consumers: dynamic rows in a scrollable list. */
     text(body,"CONSUMERS",C_TEXT,f16,455,75,left,200);
