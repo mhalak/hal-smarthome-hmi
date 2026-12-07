@@ -2,10 +2,10 @@ name: HMI reference CI
 # Public repository CI bootstrap: preserve existing validation coverage.
 on:
   pull_request:
-    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
+    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/live_mqtt_provision.py', 'requirements-hmi.txt', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
   push:
     branches: [main]
-    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
+    paths: ['hmi/**', 'shared/**', 'tools/validate_hmi.py', 'tools/live_mqtt_provision.py', 'requirements-hmi.txt', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,6 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - run: python -m pip install -r requirements-hmi.txt
       - run: python tools/validate_hmi.py
       - run: python tools/check_architecture.py
       - run: python tools/check_interface_catalog.py
