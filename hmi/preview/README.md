@@ -1,0 +1,14 @@
+# HMI host preview
+
+Renders HMI views on a development host with the real LVGL view code, so a design change can be reviewed before it reaches the panel. CI runs it as the `hmi-preview` job of the HMI reference workflow and uploads the PNGs as the `hmi-preview` artifact.
+
+```sh
+git clone --depth 1 --branch v9.3.0 https://github.com/lvgl/lvgl.git /tmp/lvgl
+python hmi/preview/render.py --lvgl /tmp/lvgl --out build/preview
+```
+
+Use the LVGL version locked in `hmi/firmware/main/idf_component.yml`. It needs a C compiler (`CC`, default `cc`).
+
+Currently rendered: the Energy Overview with the shared header, one image per bench scenario (`energy_0.png` to `energy_3.png`).
+
+Limits: host rendering uses a 32-bit framebuffer instead of the RGB565 panel, and has no touch, timing or memory constraints of the device. A preview is not a firmware build or a physical check, and must not be reported as either.

@@ -23,6 +23,8 @@ typedef struct {
 typedef struct {
     energy_display_reading_t pv,house,grid;
 } energy_display_hour_t;
+/* A non-power quantity (energy in kWh, state of charge in %). */
+typedef struct { energy_display_state_t state; double value; } energy_display_quantity_t;
 /* Borrowed arrays are consumed synchronously by the LVGL view. History
  * slots are hourly buckets in oldest-to-newest order; missing slots remain gaps.
  * No transport IDs, register offsets, or topic names belong here.
@@ -37,7 +39,20 @@ typedef struct {
     /* True only when monitored loads are verified non-overlapping subsets
      * of the measured house total, on the same measurement boundary. */
     bool consumer_boundaries_verified;
+    /* Optional stationary battery. Hidden unless installed (safe default).
+     * Battery power: positive discharge, negative charge. */
+    bool battery_installed;
+    energy_display_reading_t battery;
+    energy_display_quantity_t battery_soc;      /* percent, 0..100 */
+    /* Footer day counters in kWh; no live source yet, shown as "--". */
+    energy_display_quantity_t pv_today,house_today,tariff_high,tariff_low;
 } energy_display_data_t;
+
+static inline bool energy_quantity_valid(energy_display_quantity_t q)
+{
+    return q.state==ENERGY_DISPLAY_VALID && isfinite(q.value) &&
+           fabs(q.value)<=1000000000.0;
+}
 
 static inline bool energy_display_valid(energy_display_reading_t r)
 {

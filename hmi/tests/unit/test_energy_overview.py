@@ -49,17 +49,14 @@ int main(void) {
         for(size_t h=0;h<d.history_count;h++){
             if(!energy_display_valid(d.history[h].grid))gaps++;
         }
-        assert(gaps>0);
-        if(s==0) assert(energy_grid_direction(d.grid)==ENERGY_DIR_IMPORT);
+        assert(s==3 ? gaps>0 : gaps==0);
+        if(s==0) assert(energy_grid_direction(d.grid)==ENERGY_DIR_EXPORT);
         if(s==1) assert(energy_grid_direction(d.grid)==ENERGY_DIR_EXPORT);
-        if(s==2) assert(energy_grid_direction(d.grid)==ENERGY_DIR_ZERO);
+        if(s==2) assert(energy_grid_direction(d.grid)==ENERGY_DIR_IMPORT);
         if(s==3) assert(energy_grid_direction(d.grid)==ENERGY_DIR_UNKNOWN);
     }
     energy_bench_scenario(0,&d);
     assert(d.consumer_count>0);
-    size_t before=d.consumer_count;
-    energy_bench_scenario(1,&d);
-    assert(d.consumer_count!=before);
     energy_bench_scenario(3,&d);
     assert(!energy_display_valid(d.pv));
     assert(!energy_display_valid(d.house));

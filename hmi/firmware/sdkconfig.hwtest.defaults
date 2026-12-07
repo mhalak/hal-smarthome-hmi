@@ -3,6 +3,3 @@
 CONFIG_HMI_COMM_ENABLE=y
 CONFIG_HMI_MANIFEST_TEST_MODE=y
 CONFIG_HMI_MANIFEST_TEST_BASE=-1
-# The real communication stack exceeds the default 1 MiB factory app.
-# Keep the standard NVS/PHY layout; use the IDF 1.5 MiB factory app only here.
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y

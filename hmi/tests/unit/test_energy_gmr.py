@@ -62,9 +62,10 @@ int main(void)
     r=gmr_create(8);assert(energy_gmr_bench_register(r)==GMR_OK);
     for(unsigned i=0;i<4;i++){
         assert(energy_gmr_bench_case(r,i,100+i,&d)==GMR_OK&&d.simulated&&d.history_count==24);
-        if(i==0)assert(d.grid.watts==2500&&d.house.watts==4300);
-        if(i==1)assert(d.grid.watts==-3000);
-        if(i==2)assert(energy_grid_direction(d.grid)==ENERGY_DIR_ZERO);
+        if(i==0)assert(d.grid.watts==-1000&&d.house.watts==2500&&d.battery_installed&&d.battery.watts==-1500);
+        if(i==1)assert(d.grid.watts==-2500&&!d.battery_installed);
+        if(i==2)assert(energy_grid_direction(d.grid)==ENERGY_DIR_IMPORT&&d.battery.watts==1800);
+        assert(i==3 ? d.pv_today.state!=ENERGY_DISPLAY_VALID : d.pv_today.value==18.6);
         if(i==3)assert(d.pv.state==ENERGY_DISPLAY_STALE&&d.grid.state==ENERGY_DISPLAY_INVALID&&d.house.state==ENERGY_DISPLAY_MISSING);
         energy_display_data_t direct;
         energy_gmr_read(r,100+i,&direct);

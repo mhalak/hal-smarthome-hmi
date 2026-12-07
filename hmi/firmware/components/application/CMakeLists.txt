@@ -1,5 +1,5 @@
 set(app_sources
-    "gui_framework/product_ui.c" "gui_framework/hmi_dashboard.c" "gui_framework/gmr_explorer_model.c" "gui_framework/gmr_explorer_view.c"
+    "gui_framework/product_ui.c" "gui_framework/hmi_view_header.c" "gui_framework/hmi_dashboard.c" "gui_framework/gmr_explorer_model.c" "gui_framework/gmr_explorer_view.c"
     "diagnostics/diagnostics_status_model.c"
     "energy/energy_overview.c" "energy/energy_live.c" "energy/energy_gmr.c"
     "water/water_overview.c" "heating/heating_overview.c"

@@ -1,0 +1,25 @@
+#pragma once
+#include "lvgl.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Shared V3 information-view header (hmi/docs/design/energy_overview_v3.md):
+ * 43 px bar with previous/next chevrons, title, AUTO/MANUAL indicator,
+ * page count and settings gear. LVGL thread only. */
+enum { HMI_VIEW_HEADER_HEIGHT = 43 };
+
+typedef struct {
+    lv_event_cb_t navigate;      /* user data: the previous/next context */
+    void *previous, *next;
+    lv_event_cb_t settings;      /* user data: NULL */
+} hmi_view_header_actions_t;
+
+/* Returns the mode label so the caller can show AUTO or MANUAL. */
+lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned page,
+                                 unsigned page_count, const hmi_view_header_actions_t *actions);
+
+#ifdef __cplusplus
+}
+#endif

@@ -1,0 +1,216 @@
+"""Host tests for the Energy Overview V3 presentation rules."""
+from pathlib import Path
+import os
+import shlex
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[3]
+MAIN = ROOT / "hmi/firmware/components/application/energy"
+
+SOURCE = r"""
+#include <assert.h>
+#include <math.h>
+#include <string.h>
+#include "energy_overview_model.h"
+#include "energy_bench_scenarios.h"
+#define V(w) {ENERGY_DISPLAY_VALID,(w)}
+#define Q(v) {ENERGY_DISPLAY_VALID,(v)}
+static int same(const char *a,const char *b){return strcmp(a,b)==0;}
+int main(void){
+    char s[64];
+    energy_footer_text_t ft;
+    energy_display_data_t d={0};
+
+    /* Safe defaults: nothing flows, battery hidden, counters unknown. */
+    energy_flows_t f=energy_flows(&d);
+    assert(f.pv==ENERGY_FLOW_IDLE&&f.grid==ENERGY_FLOW_IDLE&&
+           f.battery==ENERGY_FLOW_IDLE&&f.house==ENERGY_FLOW_IDLE);
+    f=energy_flows(NULL);
+    assert(f.grid==ENERGY_FLOW_IDLE);
+    assert(!d.battery_installed);
+    energy_format_footer(&ft,&d);
+    assert(same(ft.pv,"PV TODAY" ENERGY_BULLET "-- kWh"));
+    assert(same(ft.house,"HOUSE TODAY" ENERGY_BULLET "-- kWh"));
+    assert(same(ft.tariff,"VT -- / NT -- kWh"));
+    assert(energy_battery_soc(&d)==-1);
+
+    /* Node power formatting: one decimal, signs, zero and invalid. */
+    energy_format_node_power(s,sizeof s,d.pv,false);
+    assert(same(s,"-- kW"));
+    energy_format_node_power(s,sizeof s,(energy_display_reading_t)V(5000),false);
+    assert(same(s,"5.0 kW"));
+    energy_format_node_power(s,sizeof s,(energy_display_reading_t)V(700),true);
+    assert(same(s,"+0.7 kW"));
+    energy_format_node_power(s,sizeof s,(energy_display_reading_t)V(-1000),true);
+    assert(same(s,"-1.0 kW"));
+    energy_format_node_power(s,sizeof s,(energy_display_reading_t)V(-49),true);
+    assert(same(s,"0.0 kW"));
+    energy_format_node_power(s,sizeof s,(energy_display_reading_t)V(0),true);
+    assert(same(s,"0.0 kW"));
+    energy_format_node_power(s,sizeof s,(energy_display_reading_t){ENERGY_DISPLAY_VALID,NAN},true);
+    assert(same(s,"-- kW"));
+
+    /* Flow directions with the 50 W threshold on both signs. */
+    d.pv=(energy_display_reading_t)V(5000);
+    d.grid=(energy_display_reading_t)V(-1000);
+    d.house=(energy_display_reading_t)V(2500);
+    d.battery=(energy_display_reading_t)V(-1500);
+    f=energy_flows(&d);
+    assert(f.pv==ENERGY_FLOW_TO_BUS&&f.grid==ENERGY_FLOW_FROM_BUS&&f.house==ENERGY_FLOW_FROM_BUS);
+    assert(f.battery==ENERGY_FLOW_IDLE);          /* not installed */
+    d.battery_installed=true;
+    f=energy_flows(&d);
+    assert(f.battery==ENERGY_FLOW_FROM_BUS);
+    d.battery.watts=1800;d.grid.watts=700;d.pv.watts=0;
+    f=energy_flows(&d);
+    assert(f.battery==ENERGY_FLOW_TO_BUS&&f.grid==ENERGY_FLOW_TO_BUS&&f.pv==ENERGY_FLOW_IDLE);
+    d.grid.watts=49;d.pv.watts=-200;d.house.watts=-100;
+    f=energy_flows(&d);
+    assert(f.grid==ENERGY_FLOW_IDLE&&f.pv==ENERGY_FLOW_IDLE&&f.house==ENERGY_FLOW_IDLE);
+    d.grid.watts=-50;
+    assert(energy_flows(&d).grid==ENERGY_FLOW_FROM_BUS);
+    d.grid.state=ENERGY_DISPLAY_STALE;
+    assert(energy_flows(&d).grid==ENERGY_FLOW_IDLE);
+
+    /* Captions name the direction or the data state. */
+    energy_format_caption(s,sizeof s,"GRID",d.grid,energy_signed_flow(d.grid),true);
+    assert(same(s,"GRID" ENERGY_BULLET "STALE"));
+    d.grid=(energy_display_reading_t)V(-2500);
+    energy_format_caption(s,sizeof s,"GRID",d.grid,energy_signed_flow(d.grid),true);
+    assert(same(s,"GRID" ENERGY_BULLET "EXPORT"));
+    d.grid.watts=700;
+    energy_format_caption(s,sizeof s,"GRID",d.grid,energy_signed_flow(d.grid),true);
+    assert(same(s,"GRID" ENERGY_BULLET "IMPORT"));
+    d.grid.watts=0;
+    energy_format_caption(s,sizeof s,"GRID",d.grid,energy_signed_flow(d.grid),true);
+    assert(same(s,"GRID"));
+    energy_format_caption(s,sizeof s,"SOLAR",(energy_display_reading_t)V(10),ENERGY_FLOW_IDLE,false);
+    assert(same(s,"SOLAR"));
+    energy_format_caption(s,sizeof s,"SOLAR",(energy_display_reading_t){ENERGY_DISPLAY_MISSING,0},
+                          ENERGY_FLOW_IDLE,false);
+    assert(same(s,"SOLAR" ENERGY_BULLET "MISSING"));
+    energy_format_caption(s,sizeof s,"SOLAR",(energy_display_reading_t){ENERGY_DISPLAY_INVALID,0},
+                          ENERGY_FLOW_IDLE,false);
+    assert(same(s,"SOLAR" ENERGY_BULLET "INVALID"));
+
+    /* Battery state and state of charge. */
+    d.battery=(energy_display_reading_t)V(-1500);
+    assert(same(energy_battery_state(&d),"CHARGING"));
+    d.battery.watts=1800;
+    assert(same(energy_battery_state(&d),"DISCHARGING"));
+    d.battery.watts=0;
+    assert(same(energy_battery_state(&d),"IDLE"));
+    d.battery.state=ENERGY_DISPLAY_STALE;
+    assert(same(energy_battery_state(&d),"STALE"));
+    d.battery_soc=(energy_display_quantity_t)Q(72.4);
+    assert(energy_battery_soc(&d)==72);
+    d.battery_soc.value=0;
+    assert(energy_battery_soc(&d)==0);
+    d.battery_soc.value=100.4;
+    assert(energy_battery_soc(&d)==-1);
+    d.battery_soc.value=-1;
+    assert(energy_battery_soc(&d)==-1);
+    d.battery_soc=(energy_display_quantity_t){ENERGY_DISPLAY_STALE,50};
+    assert(energy_battery_soc(&d)==-1);
+
+    /* Footer counters: valid zero is shown, negative and NaN are not. */
+    d.pv_today=(energy_display_quantity_t)Q(18.6);
+    d.house_today=(energy_display_quantity_t)Q(0);
+    d.tariff_high=(energy_display_quantity_t)Q(12.4);
+    d.tariff_low=(energy_display_quantity_t)Q(-1);
+    energy_format_footer(&ft,&d);
+    assert(same(ft.pv,"PV TODAY" ENERGY_BULLET "18.6 kWh"));
+    assert(same(ft.house,"HOUSE TODAY" ENERGY_BULLET "0.0 kWh"));
+    assert(same(ft.tariff,"VT 12.4 / NT -- kWh"));
+    d.tariff_low=(energy_display_quantity_t){ENERGY_DISPLAY_VALID,NAN};
+    energy_format_kwh(s,sizeof s,d.tariff_low);
+    assert(same(s,"--"));
+
+    /* Chart scale: 1/2/4/5 x 10^n W steps; positive values use two steps. */
+    energy_display_data_t c={0};
+    assert(energy_chart_step(&c)==1000);
+    assert(energy_chart_step(NULL)==1000);
+    energy_display_hour_t hist[3]={
+        {V(6200),V(3500),V(-3800)},{V(0),V(1000),V(0)},
+        {{ENERGY_DISPLAY_MISSING,0},{ENERGY_DISPLAY_STALE,9e5},V(100)}
+    };
+    c.history=hist;c.history_count=3;
+    assert(energy_chart_step(&c)==4000);
+    hist[0].grid.watts=-4100;
+    assert(energy_chart_step(&c)==5000);
+    hist[0].grid.watts=-5100;
+    assert(energy_chart_step(&c)==10000);
+    hist[0].pv.watts=1999000;
+    assert(energy_chart_step(&c)==1000000);
+    hist[0].grid.watts=-1999000;
+    assert(energy_chart_step(&c)==2000000);
+    assert(energy_chart_y(8000,4000,330,108)==330);
+    assert(energy_chart_y(0,4000,330,108)==402);
+    assert(energy_chart_y(-4000,4000,330,108)==438);
+    assert(energy_chart_y(1e9,4000,330,108)==330);
+    assert(energy_chart_y(-1e9,4000,330,108)==438);
+    assert(energy_chart_y(0,0,0,30)==20);
+    assert(energy_chart_x(0,24,52,720)==52);
+    assert(energy_chart_x(23,24,52,720)==772);
+    assert(energy_chart_x(5,1,52,720)==52);
+
+    /* Consumer colors follow list position; "Other" is neutral grey. */
+    assert(energy_consumer_slot_color(0,"Heat pump")==0x49BDE9);
+    assert(energy_consumer_slot_color(1,"Dishwasher")==0xC295ED);
+    assert(energy_consumer_slot_color(4,"Other")==ENERGY_OTHER_COLOR);
+    assert(energy_consumer_slot_color(5,NULL)==0x49BDE9);
+    assert(energy_consumer_slot_color(4,"Others")!=ENERGY_OTHER_COLOR);
+
+    /* Ring segments only for a verified breakdown; gaps and tiny shares. */
+    energy_display_consumer_t k[]={{"A",V(1000)},{"B",{ENERGY_DISPLAY_STALE,0}},
+                                   {"C",V(500)},{"D",V(1)}};
+    energy_display_data_t r={.house=V(2000),.consumers=k,.consumer_count=4};
+    double a=0,b=0;
+    assert(!energy_ring_segment(&r,0,0,&a,&b));
+    r.consumer_boundaries_verified=true;
+    assert(energy_ring_segment(&r,0,4,&a,&b)&&a==0&&b==176);
+    assert(!energy_ring_segment(&r,1,4,&a,&b));
+    assert(energy_ring_segment(&r,2,4,&a,&b)&&a==180&&b==266);
+    assert(!energy_ring_segment(&r,3,4,&a,&b));
+    assert(!energy_ring_segment(&r,4,4,&a,&b));
+
+    /* Bench scenarios reproduce the design states, all marked simulated. */
+    for(unsigned i=0;i<ENERGY_BENCH_SCENARIO_COUNT;i++){
+        energy_bench_scenario(i,&d);
+        assert(d.simulated&&d.history_count==ENERGY_HISTORY_HOURS);
+    }
+    energy_bench_scenario(0,&d);
+    assert(d.battery_installed&&energy_battery_soc(&d)==72);
+    assert(same(energy_battery_state(&d),"CHARGING"));
+    assert(fabs(d.pv.watts+d.grid.watts+d.battery.watts-d.house.watts)<1e-9);
+    assert(energy_breakdown_available(&d)&&d.consumer_count==5);
+    energy_bench_scenario(1,&d);
+    assert(!d.battery_installed&&energy_grid_direction(d.grid)==ENERGY_DIR_EXPORT);
+    assert(fabs(d.pv.watts+d.grid.watts-d.house.watts)<1e-9);
+    energy_bench_scenario(2,&d);
+    assert(d.battery_installed&&same(energy_battery_state(&d),"DISCHARGING"));
+    assert(energy_grid_direction(d.grid)==ENERGY_DIR_IMPORT&&energy_flows(&d).pv==ENERGY_FLOW_IDLE);
+    assert(fabs(d.pv.watts+d.grid.watts+d.battery.watts-d.house.watts)<1e-9);
+    return 0;
+}
+"""
+
+
+class EnergyOverviewModelTests(unittest.TestCase):
+    def test_presentation_rules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "test.c"
+            exe = Path(tmp) / ("test.exe" if os.name == "nt" else "test")
+            p.write_text(SOURCE, encoding="utf-8")
+            cmd = shlex.split(os.environ.get("CC", "cc")) + [
+                "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                "-I", str(MAIN), str(p), str(MAIN / "energy_bench_scenarios.c"),
+                "-lm", "-o", str(exe)]
+            subprocess.run(cmd, check=True)
+            subprocess.run([str(exe)], check=True)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -98,11 +98,16 @@
       "owner": "unresolved",
       "issue": "unresolved",
       "headers": [
-        "application/gui_framework/product_ui.h"
+        "application/gui_framework/product_ui.h",
+        "application/gui_framework/hmi_view_header.h"
       ],
       "operations": [
         {
           "name": "product_ui_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_view_header_create",
           "state": "IMPLEMENTED"
         },
         {

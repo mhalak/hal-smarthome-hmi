@@ -21,9 +21,11 @@ site credentials, addresses or production configuration in Git.
   method and permission; no blanket NVS erase.
 - [ ] Obtain explicit USB bench-flash authorization first. Disconnect all
   live bus/network/equipment paths. Use only the matching artifact flash
-  arguments and authorized firmware variant. `hwtest` has a larger factory
-  app partition than production/bench: use its matching partition table and
-  restore the known-good layout and image together during recovery. Record serial boot logs. Flash
+  arguments and authorized firmware variant. All variants use the 4 MiB
+  factory app layout in `hmi/firmware/partitions.csv` (no OTA). Images built
+  before that change used a 1 MiB or 1.5 MiB app: always flash the partition
+  table with its image, and restore the known-good layout and image together
+  during recovery. Record serial boot logs. Flash
   success alone is not evidence of working UI.
 
 ## Test matrix

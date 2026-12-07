@@ -30,3 +30,25 @@ jobs:
           fi
       - run: python -m unittest discover -s hmi/tests/unit -v
       - run: python tools/energy_contract.py
+  hmi-preview:
+    # Visual aid for review: renders the real LVGL view code on the host.
+    # It is not a firmware build and does not replace a check on the panel.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Fetch LVGL locked by the firmware
+        run: |
+          version=$(sed -n 's/^ *lvgl\/lvgl: *"\(.*\)"/\1/p' hmi/firmware/main/idf_component.yml)
+          git clone --quiet --depth 1 --branch "v$version" https://github.com/lvgl/lvgl.git "$RUNNER_TEMP/lvgl"
+      - run: python hmi/preview/render.py --lvgl "$RUNNER_TEMP/lvgl" --out build/preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hmi-preview
+          path: build/preview/*.png
+          if-no-files-found: error
+          retention-days: 14
