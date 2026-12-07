@@ -119,7 +119,7 @@ Network keys, read only for `transport=mqtt` (all strings; an absent key is "una
 | `mqtt_prefix` | optional topic prefix of the MQTT named operations (#70); absent = off |
 | `mqtt_cid` | client id, 1-32 of `A-Za-z0-9_-`; absent derives `hmi-<last 3 MAC bytes>` |
 
-Credentials live only in NVS: never in Git, never logged, never in diagnostics. Wi-Fi is configured with `WIFI_STORAGE_RAM` so the driver does not copy them anywhere else. Topics alone are not enough: without SSID and broker the driver reports `network` and starts nothing. How the namespace gets provisioned on a real board (and who owns that) is an open item.
+Credentials live only in NVS: never in Git, never logged, never in diagnostics. Wi-Fi is configured with `WIFI_STORAGE_RAM` so the driver does not copy them anywhere else. Topics alone are not enough: without SSID and broker the driver reports `network` and starts nothing. The live-only variant reads from the dedicated `comm_cfg` partition at 0x410000 (size 0x6000), never the default NVS. See the [private USB provisioning runbook](../runbooks/live_mqtt.md). Other variants retain the legacy default NVS path.
 
 ## MQTT driver (`esp/comm_mqtt_driver.c`, logic in `src/communication_mqtt_session.cpp`)
 
