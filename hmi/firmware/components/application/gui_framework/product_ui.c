@@ -298,10 +298,35 @@ static void navigate(lv_event_t *event)
     apply_navigation();
 }
 
+static void select_view(lv_event_t *event)
+{
+    const unsigned page = (unsigned)(uintptr_t)lv_event_get_user_data(event);
+    hmi_dashboard_dismiss_details(&dashboards);
+    hmi_nav_select(&nav, page, lv_tick_get());
+    apply_navigation();
+}
+
+static const char *const view_icons[VIEW_COUNT] = {
+    [ENERGY_PAGE] = LV_SYMBOL_CHARGE,
+#if CONFIG_HMI_ENABLE_WATER
+    [WATER_PAGE] = LV_SYMBOL_TINT,
+#endif
+#if CONFIG_HMI_ENABLE_HEATING
+    [HEATING_PAGE] = LV_SYMBOL_PLUS,
+#endif
+#if CONFIG_HMI_ENABLE_VRF
+    [VRF_PAGE] = LV_SYMBOL_REFRESH,
+#endif
+    [CABINET_PAGE] = LV_SYMBOL_LIST,
+    [DIAGNOSTICS_PAGE] = LV_SYMBOL_WARNING,
+};
+
 static void view_header(lv_obj_t *view, const char *title, unsigned page)
 {
     const hmi_view_header_actions_t actions = {
-        navigate, (void *)&previous_direction, (void *)&next_direction, open_settings
+         .navigate = navigate, .previous = (void *)&previous_direction,
+        .next = (void *)&next_direction, .settings = open_settings,
+        .select = select_view, .page_names = view_names, .page_icons = view_icons
     };
     mode_labels[page] = hmi_view_header_create(view, title, page, VIEW_COUNT, &actions);
 }
@@ -386,7 +411,13 @@ static bool dashboard_create(void *context)
     if(!views[d->page])return false;
     lv_obj_set_style_pad_all(views[d->page],0,0);
     lv_obj_set_style_pad_gap(views[d->page],0,0);
-    d->build(views[d->page]);
+    lv_obj_t *canvas = container(views[d->page], BACKGROUND, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_size(canvas, 800, 448);
+    lv_obj_set_style_pad_all(canvas, 0, 0);
+    lv_obj_set_style_pad_gap(canvas, 0, 0);
+    /* 448 logical rows mapped to 480 native rows, in LVGL 8.8 units. */
+    lv_obj_set_style_transform_scale_y(canvas, 274, 0);
+    d->build(canvas);
     return true;
 }
 static void dashboard_activate(void *context)
@@ -438,6 +469,7 @@ bool product_ui_create(bool (*monotonic_ms)(uint64_t *),struct hmi_gmr_config *c
                      settings.effective.manual_seconds*1000u,lv_tick_get())){
         if(!hmi_nav_init(&nav,VIEW_COUNT,30000,600000,lv_tick_get()))return false;
     }
+    hmi_nav_set_auto_page(&nav, ENERGY_PAGE);
     if(!lv_timer_create(navigation_tick,100,NULL))return false;
     if(!lv_timer_create(refresh_climate,1000,NULL))return false;
     refresh_climate(NULL);

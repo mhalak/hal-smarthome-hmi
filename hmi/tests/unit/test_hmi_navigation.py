@@ -43,6 +43,16 @@ int main(void){
     assert(hmi_nav_init(&n,1,1000,2000,0));
     hmi_nav_move(&n,-1,100);
     assert(n.page==0 && n.mode==HMI_NAV_MANUAL);
+    assert(hmi_nav_init(&n,3,2000,5000,0));
+    hmi_nav_set_auto_page(&n,0);
+    assert(!hmi_nav_tick(&n,10000) && n.page==0);
+    hmi_nav_select(&n,2,10001);
+    assert(n.mode==HMI_NAV_MANUAL && n.page==2);
+    hmi_nav_select(&n,3,10002);
+    assert(n.page==2 && n.anchor==10001);
+    assert(!hmi_nav_tick(&n,15000));
+    assert(hmi_nav_tick(&n,15001) && n.mode==HMI_NAV_AUTO && n.page==0);
+    assert(!hmi_nav_tick(&n,25000) && n.page==0);
     return 0;
 }
 """

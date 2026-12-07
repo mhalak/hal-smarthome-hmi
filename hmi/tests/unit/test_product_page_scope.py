@@ -48,4 +48,4 @@ class ProductPageScopeTests(unittest.TestCase):
                                [f"-DCONFIG_HMI_ENABLE_{name}={enabled}" for name, enabled in zip(FLAGS, flags)] +
                                ["-"], input=check, text=True, capture_output=True, check=True)
         preview = (ROOT / "hmi/preview/energy_preview.c").read_text()
-        self.assertIn("VIEW_COUNT, NULL", preview)
+        self.assertIn("VIEW_COUNT, &actions", preview)
