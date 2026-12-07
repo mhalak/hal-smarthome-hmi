@@ -5,6 +5,8 @@
 #include <stdlib.h>
 #include "lvgl.h"
 #include "hmi_view_header.h"
+#include "sdkconfig.h"
+#include "hmi_page_scope.h"
 #include "energy_overview.h"
 #include "energy_bench_scenarios.h"
 
@@ -37,7 +39,7 @@ int main(int argc, char **argv)
     lv_obj_set_style_bg_color(view, lv_color_hex(0x10171F), 0);
     lv_obj_set_style_bg_opa(view, LV_OPA_COVER, 0);
     lv_obj_set_flex_flow(view, LV_FLEX_FLOW_COLUMN);
-    lv_obj_t *mode = hmi_view_header_create(view, "ENERGY OVERVIEW", 0, 4, NULL);
+    lv_obj_t *mode = hmi_view_header_create(view, "ENERGY OVERVIEW", ENERGY_PAGE, VIEW_COUNT, NULL);
     lv_label_set_text(mode, "MANUAL");
     energy_overview_create(view);
     lv_screen_load(view);

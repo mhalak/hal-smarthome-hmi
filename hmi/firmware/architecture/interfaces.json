@@ -99,7 +99,8 @@
       "issue": "unresolved",
       "headers": [
         "application/gui_framework/product_ui.h",
-        "application/gui_framework/hmi_view_header.h"
+        "application/gui_framework/hmi_view_header.h",
+        "application/gui_framework/hmi_page_scope.h"
       ],
       "operations": [
         {
@@ -123,7 +124,9 @@
           "state": "IMPLEMENTED"
         }
       ],
-      "tests": []
+      "tests": [
+        "hmi/tests/unit/test_product_page_scope.py"
+      ]
     },
     {
       "id": "I-NAVIGATION",
