@@ -266,7 +266,7 @@ void system_manager_start(void)
         comm=comm_service_start(reserved_gpios,reserved_count);
     }else{
         status.configuration=HMI_COMPONENT_FAILED;
-        fault(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR);
+        fault_detail(HMI_DIAG_CONFIGURATION,HMI_DIAG_ERR_BOOT,HMI_DIAG_ERROR,&(const int32_t){(int32_t)loaded});
         comm=COMM_ERR_SETTING;
     }
     /* The driver owns its validated snapshot; avoid retaining a second copy. */
