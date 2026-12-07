@@ -1,0 +1,103 @@
+"""Generate a private ESP-IDF NVS image for the live-only comm_cfg partition.
+
+No device or broker access; never include the input/output in source control.
+"""
+import argparse
+import csv
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+PARTITION_SIZE = 0x6000
+ROOT = Path(__file__).resolve().parents[1]
+REQUIRED = {"wifi_ssid", "wifi_pass", "mqtt_uri", "mqtt_user", "mqtt_pass",
+            "t_hb", "t0", "t1", "t2"}
+OPTIONAL = {"hb_ms", "mqtt_cid"}
+
+
+def config_rows(config):
+    """Fail closed; errors identify fields but never contain their values."""
+    if not isinstance(config, dict) or not REQUIRED <= config.keys() or config.keys() - REQUIRED - OPTIONAL:
+        raise ValueError("Missing or unsupported configuration keys")
+    result = {"transport": "mqtt", "hb_ms": str(config.get("hb_ms", 30000))}
+    for key in sorted(config.keys() - {"hb_ms"}):
+        value = config[key]
+        limits = {"wifi_ssid": (1, 32), "wifi_pass": (8, 63), "mqtt_uri": (1, 127),
+                  "mqtt_user": (1, 63), "mqtt_pass": (1, 63), "mqtt_cid": (1, 32)}
+        lo, hi = limits.get(key, (1, 95))
+        if not isinstance(value, str) or not lo <= len(value.encode("utf-8")) <= hi:
+            raise ValueError("Invalid length/type: " + key)
+        if not all(32 <= ord(ch) <= 126 for ch in value):
+            raise ValueError("Unsupported character: " + key)
+        if key in {"t_hb", "t0", "t1", "t2"} and any(ch in " #+" for ch in value):
+            raise ValueError("Topic must be exact: " + key)
+        if key == "mqtt_uri":
+            m = re.fullmatch(r"mqtts?://[A-Za-z0-9.-]+(?::([0-9]{1,5}))?", value)
+            if not m or (m[1] and not 1 <= int(m[1]) <= 65535):
+                raise ValueError("Invalid broker URI")
+        if key == "mqtt_cid" and not re.fullmatch(r"[A-Za-z0-9_-]+", value):
+            raise ValueError("Invalid client ID")
+        result[key] = value
+    hb = result["hb_ms"]
+    if not re.fullmatch(r"[0-9]{1,6}", hb) or not 1000 <= int(hb) <= 600000:
+        raise ValueError("Invalid heartbeat timeout")
+    if len({result[k] for k in ("t_hb", "t0", "t1", "t2")}) != 4:
+        raise ValueError("Topics must be distinct")
+    return result
+
+
+def write_csv(stream, rows):
+    writer = csv.writer(stream, lineterminator="\n")
+    writer.writerow(("key", "type", "encoding", "value"))
+    writer.writerow(("comm", "namespace", "", ""))
+    for key, value in rows.items():
+        writer.writerow((key, "data", "string", value))
+
+
+def private_path(path):
+    path = path.resolve()
+    if path.is_relative_to(ROOT) or any((p / ".git").exists() for p in path.parents):
+        raise ValueError("Keep provisioning files outside Git worktrees")
+    return path
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path, help="Private JSON input")
+    parser.add_argument("output", type=Path, help="New private NVS binary")
+    parser.add_argument("--idf-path", type=Path, default=os.environ.get("IDF_PATH"))
+    args = parser.parse_args()
+    try:
+        src, dest = private_path(args.config), private_path(args.output)
+        if dest.exists():
+            raise ValueError("Output already exists")
+        if not args.idf_path:
+            raise ValueError("ESP-IDF path required")
+        generator = args.idf_path / "components/nvs_flash/nvs_partition_generator/nvs_partition_gen.py"
+        if not generator.is_file():
+            raise ValueError("ESP-IDF NVS generator not found")
+        # Temporary files remain in the private destination directory, never the repo.
+        rows = config_rows(json.loads(src.read_text(encoding="utf-8")))
+        with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+            csv_path, bin_path = Path(tmp) / "input.csv", Path(tmp) / "comm.bin"
+            with csv_path.open("w", encoding="utf-8", newline="") as stream:
+                write_csv(stream, rows)
+            invocation = [sys.executable, str(generator), "generate", str(csv_path),
+                          str(bin_path), hex(PARTITION_SIZE)]
+            result = subprocess.run(invocation, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if result.returncode or not bin_path.is_file() or bin_path.stat().st_size != PARTITION_SIZE:
+                raise ValueError("ESP-IDF NVS image generation failed")
+            with os.fdopen(os.open(dest, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
+                stream.write(bin_path.read_bytes())
+        print("Private comm_cfg NVS image generated (not flashed).")
+    except (OSError, ValueError, UnicodeError):
+        # Do not print JSON parsing errors, paths or subprocess output containing secrets.
+        parser.exit(1, "Provisioning failed; check private paths, field schema and ESP-IDF installation.\n")
+
+
+if __name__ == "__main__":
+    main()
