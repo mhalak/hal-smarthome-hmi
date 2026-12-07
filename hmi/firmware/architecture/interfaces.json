@@ -764,7 +764,8 @@
         "platform_services/configuration/hmi_climate_schema.h",
         "platform_services/configuration/hmi_climate_bench.h",
         "platform_services/configuration/hmi_manifest_wire.h",
-        "platform_services/configuration/hmi_live_config.h"
+        "platform_services/configuration/hmi_live_config.h",
+        "platform_services/configuration/hmi_live_editor.h"
       ],
       "operations": [
         {
@@ -834,6 +835,38 @@
         {
           "name": "hmi_live_config_save",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_bind",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_begin",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_limit",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_has_secret",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_text",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_set",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_apply",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_cancel",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
@@ -843,7 +876,8 @@
         "hmi/tests/unit/test_climate_boot.py",
         "hmi/tests/unit/test_gmr_collection_query.py",
         "hmi/tests/unit/test_manifest_wire.py",
-        "hmi/tests/unit/test_live_config_record.py"
+        "hmi/tests/unit/test_live_config_record.py",
+        "hmi/tests/unit/test_live_editor.py"
       ]
     },
     {
