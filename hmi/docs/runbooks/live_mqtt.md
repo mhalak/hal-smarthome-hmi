@@ -110,7 +110,7 @@ No normal firmware flash writes `comm_cfg`.
 The configuration service validates a full candidate, writes one blob and
 re-reads it. It reports verified new, verified old or recovery required.
 The new snapshot takes effect at the next boot, not during an active session.
-The record API is exposed through the live Settings GUI; device export is still pending.
+The record API is exposed through the live Settings GUI. See the private USB readback procedure below.
 An explicit partition-only factory provisioning write replaces its entire
 contents, including a previous transactional record; retain a private
 backup before that operation.
@@ -136,4 +136,40 @@ session is not modified by the editor.
 Validate on the actual panel: scrolling, keyboard and masked input, cancel,
 invalid candidate, persisted valid changes and restart, unchanged configuration
 after normal application firmware flash, and stack headroom. Host-side YAML
-export still represents the provisioning input rather than a device readback.
+export can also use a verified private device readback as described below.
+
+
+## Private YAML backup of the current device configuration
+
+After separate owner authorization for USB readback, confirm the board and
+its actual partition table, disconnect equipment paths and stop the firmware
+(ROM downloader). Keep the device quiescent during readback. Read only the
+verified dedicated `comm_cfg` partition to a restricted local directory:
+
+```
+python -m esptool --chip esp32s3 -p PORT read_flash 0x410000 0x6000 /private/comm-readback.bin
+python tools/live_device_backup.py /private/comm-readback.bin /private/current.yaml
+```
+
+The host reader accepts stable unencrypted ESP-IDF NVS v1/v2 images only;
+it verifies written page, entry and data CRCs, ignores erased entries,
+reassembles the indexed blob across pages, and validates the canonical HLC1
+record. Legacy provisioning is accepted only when no transactional record
+or chunks exist. Ambiguous/incomplete writes, corruption, unknown data or
+unsupported formats fail closed; do not erase or attempt automatic repair.
+The raw readback contains credentials, including possibly erased historical
+values. Do not upload it, log its contents or store it in Git.
+
+The default YAML is redacted (`complete: false`). To make a restorable
+plaintext backup, explicitly add `--include-secrets` and choose a new
+private output path. Files are never overwritten. Use restricted local
+storage (or encryption at rest); on Windows enforce directory ACLs.
+
+To restore without partition flashing, validate the complete YAML using the
+existing host provisioning schema, enter its fields in Communication
+Settings and explicitly Apply, then restart. This uses the device's verified
+transactional record write and leaves unrelated settings untouched. An
+automated YAML-to-device transactional import is not yet implemented; a
+whole-partition factory provisioning flash is **not** an atomic restore.
+Physical readback, restoration, and ordinary firmware flash persistence
+remain hardware acceptance items.
