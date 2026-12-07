@@ -86,6 +86,21 @@ static void settings() {
     CHECK(load(&st, mq_ok) == COMM_OK && st.config.transport == COMM_TRANSPORT_MQTT);
     CHECK(!std::strcmp(st.mapping.signals[1].mqtt_topic, "site/a/grid") && !std::strcmp(st.mapping.mqtt_heartbeat_topic, "site/a/hb"));
     CHECK(a.start(withreg(st.config), 0) == COMM_OK); a.stop(0);
+    // Live telemetry commissioning must never activate RTU, named operations or anonymous access.
+    CHECK(comm_live_mqtt_validate(nullptr) == COMM_ERR_SETTING);
+    CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_NETWORK);
+    const Kv live[] = {{"transport", "mqtt"}, {"t_hb", "test/hb"}, {"t0", "test/pv"},
+        {"t1", "test/grid"}, {"t2", "test/house"}, {"wifi_ssid", "test-network"},
+        {"mqtt_uri", "mqtts://broker.example"}, {"mqtt_user", "reader"}, {"mqtt_pass", "test-secret"}};
+    CHECK(load(&st, live) == COMM_OK);
+    CHECK(comm_live_mqtt_validate(&st) == COMM_OK);
+    std::strcpy(st.named_prefix, "test/management");
+    CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_SETTING);
+    st.named_prefix[0] = 0;
+    st.net.mqtt_pass[0] = 0;
+    CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_NETWORK);
+    CHECK(load(&st, rtu_ok) == COMM_OK);
+    CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_SETTING);
     const Kv mq_missing[] = {{"transport", "mqtt"}, {"t_hb", "site/a/hb"}, {"t0", "site/a/pv"}, {"t1", "site/a/grid"}};
     CHECK(load(&st, mq_missing) == COMM_ERR_UNASSIGNED_MQTT);
     const Kv mq_nohb[] = {{"transport", "mqtt"}, {"t0", "a"}, {"t1", "b"}, {"t2", "c"}};
