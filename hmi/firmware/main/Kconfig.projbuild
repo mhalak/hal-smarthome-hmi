@@ -14,9 +14,20 @@ config HMI_MANUAL_TIMEOUT_S
     int "MANUAL inactivity timeout (seconds)"
     range 1 86400
     default 600
+config HMI_ENABLE_WATER
+    bool "Enable Water overview"
+    default n
+    help
+        Disabled during the three-page GUI polish milestone.
+
+config HMI_ENABLE_HEATING
+    bool "Enable Heating overview"
+    default n
+    help
+        Disabled during the three-page GUI polish milestone.
+
 config HMI_ENABLE_VRF
     bool "Enable VRF overview in information rotation"
-    default y if HMI_DEVELOPMENT_SIMULATOR
     default n
     help
         Keep disabled on production installations until the VRF equipment

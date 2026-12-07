@@ -97,6 +97,10 @@ jobs:
               elif grep -qx "CONFIG_HMI_MANIFEST_TEST_MODE=y" hmi/firmware/sdkconfig; then
                 echo "Manifest test mode unexpectedly enabled in $HMI_VARIANT" >&2; exit 1
               fi
+              # Three-page GUI polish scope: no optional overview in default builds.
+              if grep -Eq "^CONFIG_HMI_ENABLE_(WATER|HEATING|VRF)=y$" hmi/firmware/sdkconfig; then
+                echo "Optional GUI page enabled in $HMI_VARIANT" >&2; exit 1
+              fi
               # One flash layout for every variant: 4 MiB factory app, no OTA.
               grep -qx "CONFIG_PARTITION_TABLE_CUSTOM=y" hmi/firmware/sdkconfig
               # Double quotes: this script is already inside single quotes.

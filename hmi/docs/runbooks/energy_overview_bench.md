@@ -23,7 +23,7 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
   4. Faults: SOLAR • STALE, GRID • INVALID, HOUSE • MISSING, all -- kW with muted borders; No consumer data; footer counters --.
 - Consumers: five rows with colored dots, kW values and proportional bars; the house ring shows the same colors in the same order with small gaps, and Other is grey.
 - Chart: three lines, labelled axis (8/4/0/-4 kW for the design data), brighter zero line, gap at the missing hour in case 4. Data is synthetic.
-- Header: both chevrons reach Diagnostics and return; one tap moves one page; the gear opens settings; other pages show the slimmer header with their previous content.
+- Header: both chevrons reach Diagnostics and return; one tap moves one page; the gear opens settings; the default rotation is Energy (1/3), Cabinet (2/3), Diagnostics (3/3). Water, Heating and VRF are not created or reachable until individually enabled via Kconfig.
 - Production build: no flow-card tap action, missing readings, no battery, no history, no consumers and -- counters; no synthetic values.
 - Record screenshots/photo if available; check responsiveness and repeat navigation.
 

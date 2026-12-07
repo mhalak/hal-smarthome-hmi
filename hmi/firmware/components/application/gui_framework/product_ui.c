@@ -10,6 +10,7 @@
 #include "hmi_navigation.h"
 #include "hmi_settings_store.h"
 #include "sdkconfig.h"
+#include "hmi_page_scope.h"
 #include "energy_live.h"
 #include "gmr_explorer_view.h"
 #include "climate_gmr.h"
@@ -32,11 +33,6 @@ enum {
     GRID = 0x65D2A7,
 };
 
-#if CONFIG_HMI_ENABLE_VRF
-enum { VIEW_COUNT=6,CABINET_PAGE=4,DIAGNOSTICS_PAGE=5 };
-#else
-enum { VIEW_COUNT=5,CABINET_PAGE=3,DIAGNOSTICS_PAGE=4 };
-#endif
 static lv_obj_t *views[VIEW_COUNT],*mode_labels[VIEW_COUNT];
 static hmi_nav_t nav;
 static hmi_dashboard_registry_t dashboards;
@@ -54,26 +50,44 @@ static void refresh_climate(lv_timer_t *timer)
     const bool time_ok=energy_clock&&energy_clock(&now);
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     const climate_gmr_producer_fn producer=climate_gmr_bench_publish;
-    const bool simulated=true;
 #else
     const climate_gmr_producer_fn producer=NULL;
+#endif
+    /* Keep climate GMR/bench data available to Diagnostics even when
+       no climate GUI is enabled. Only render an existing zone view. */
+    const bool changed=climate_gmr_poll(&climate_poll,climate_config,gmr_global(),time_ok,now,
+                                       &climate_work,&climate_snapshot,producer);
+#if CONFIG_HMI_ENABLE_HEATING || CONFIG_HMI_ENABLE_VRF
+#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    const bool simulated=true;
+#else
     const bool simulated=false;
 #endif
-    if(climate_gmr_poll(&climate_poll,climate_config,gmr_global(),time_ok,now,
-                       &climate_work,&climate_snapshot,producer))
+    if(changed)
         indoor_zone_shared_render(climate_snapshot.zones,climate_snapshot.count,simulated);
+#else
+    (void)changed;
+#endif
 }
 static hmi_settings_session_t settings;
 static hmi_store_status_t store_status;
 static lv_obj_t *settings_screen,*settings_title,*settings_status,*setting_values[2];
 static const char *const view_names[VIEW_COUNT]={
-    "Energy","Water","Heating",
-#if CONFIG_HMI_ENABLE_VRF
-    "VRF",
+    [ENERGY_PAGE]="Energy",
+#if CONFIG_HMI_ENABLE_WATER
+    [WATER_PAGE]="Water",
 #endif
-    "Cabinet","Diagnostics"
+#if CONFIG_HMI_ENABLE_HEATING
+    [HEATING_PAGE]="Heating",
+#endif
+#if CONFIG_HMI_ENABLE_VRF
+    [VRF_PAGE]="VRF",
+#endif
+    [CABINET_PAGE]="Cabinet",[DIAGNOSTICS_PAGE]="Diagnostics"
 };
+#if CONFIG_HMI_ENABLE_HEATING || CONFIG_HMI_ENABLE_VRF
 static lv_obj_t *zone_screen;
+#endif
 static bool zones_open;
 static const int previous_direction=-1,next_direction=1;
 
@@ -143,6 +157,7 @@ static lv_obj_t *action_button(lv_obj_t *parent,const char *text,int width,
     return button;
 }
 
+#if CONFIG_HMI_ENABLE_HEATING || CONFIG_HMI_ENABLE_VRF
 static void open_zones(lv_event_t *event)
 {
     (void)event;
@@ -167,6 +182,7 @@ static void create_zone_screen(void)
     label(header,"Indoor zones by floor",TEXT,&lv_font_montserrat_24);
     indoor_zone_shared_create(zone_screen,open_zones);
 }
+#endif
 
 static void refresh_draft(void)
 {
@@ -301,27 +317,31 @@ static lv_obj_t *view_content(lv_obj_t *view)
 
 static void energy_view(lv_obj_t *view)
 {
-    view_header(view, "ENERGY OVERVIEW", 0);
+    view_header(view, "ENERGY OVERVIEW", ENERGY_PAGE);
     energy_overview_create(view);
     energy_live_start(energy_clock);
 }
 
+#if CONFIG_HMI_ENABLE_WATER
 static void water_view(lv_obj_t *view)
 {
-    view_header(view, "WATER", 1);
+    view_header(view, "WATER", WATER_PAGE);
     water_overview_create(view_content(view));
 }
+#endif
 
+#if CONFIG_HMI_ENABLE_HEATING
 static void heating_view(lv_obj_t *view)
 {
-    view_header(view, "HEATING", 2);
+    view_header(view, "HEATING", HEATING_PAGE);
     heating_overview_create(view_content(view));
 }
+#endif
 
 #if CONFIG_HMI_ENABLE_VRF
 static void vrf_view(lv_obj_t *view)
 {
-    view_header(view, "VRF", 3);
+    view_header(view, "VRF", VRF_PAGE);
     vrf_overview_create(view_content(view));
 }
 #endif
@@ -346,14 +366,18 @@ typedef struct {
 } dashboard_context_t;
 
 static dashboard_context_t dashboard_contexts[VIEW_COUNT]={
-    {0,"energy",energy_view,NULL},
-    {1,"water",water_view,water_overview_close_details},
-    {2,"heating",heating_view,NULL},
-#if CONFIG_HMI_ENABLE_VRF
-    {3,"vrf",vrf_view,vrf_overview_close_details},
+    [ENERGY_PAGE]={ENERGY_PAGE,"energy",energy_view,NULL},
+#if CONFIG_HMI_ENABLE_WATER
+    [WATER_PAGE]={WATER_PAGE,"water",water_view,water_overview_close_details},
 #endif
-    {CABINET_PAGE,"cabinet",cabinet_view,cabinet_overview_close_details},
-    {DIAGNOSTICS_PAGE,"diagnostics",touch_view,gmr_explorer_view_close_details},
+#if CONFIG_HMI_ENABLE_HEATING
+    [HEATING_PAGE]={HEATING_PAGE,"heating",heating_view,NULL},
+#endif
+#if CONFIG_HMI_ENABLE_VRF
+    [VRF_PAGE]={VRF_PAGE,"vrf",vrf_view,vrf_overview_close_details},
+#endif
+    [CABINET_PAGE]={CABINET_PAGE,"cabinet",cabinet_view,cabinet_overview_close_details},
+    [DIAGNOSTICS_PAGE]={DIAGNOSTICS_PAGE,"diagnostics",touch_view,gmr_explorer_view_close_details},
 };
 static bool dashboard_create(void *context)
 {
@@ -402,7 +426,9 @@ bool product_ui_create(bool (*monotonic_ms)(uint64_t *),struct hmi_gmr_config *c
                                 dashboard_deactivate,dashboard_update,dashboard_dismiss};
         if(!hmi_dashboard_register(&dashboards,&d))return false;
     }
+#if CONFIG_HMI_ENABLE_HEATING || CONFIG_HMI_ENABLE_VRF
     create_zone_screen();
+#endif
     if(!hmi_dashboard_start(&dashboards))return false;
     settings.effective=(hmi_settings_t){CONFIG_HMI_AUTO_INTERVAL_S,CONFIG_HMI_MANUAL_TIMEOUT_S};
     store_status=hmi_settings_load(&settings.effective);
