@@ -1,0 +1,7 @@
+# HMI flash layout (8 MiB), owner decision 2026-12-07: one large factory app,
+# flashed over USB, no OTA. NVS and PHY keep the offsets and sizes of the
+# ESP-IDF default single-app table so stored settings survive a reflash.
+# Name,    Type, SubType, Offset,  Size
+nvs,       data, nvs,     0x9000,  0x6000
+phy_init,  data, phy,     0xf000,  0x1000
+factory,   app,  factory, 0x10000, 4M
