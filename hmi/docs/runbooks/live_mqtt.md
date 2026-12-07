@@ -173,3 +173,25 @@ automated YAML-to-device transactional import is not yet implemented; a
 whole-partition factory provisioning flash is **not** an atomic restore.
 Physical readback, restoration, and ordinary firmware flash persistence
 remain hardware acceptance items.
+
+### Staged import protocol (transport integration pending)
+
+Prepare the private binary envelope from a complete YAML backup:
+
+```
+python tools/live_device_import.py /private/current.yaml /private/import.bin
+```
+
+The 789-byte `HIM1` frame is four ASCII magic bytes, the canonical 781-byte
+`HLC1` record and little-endian IEEE CRC32 of the preceding 785 bytes. It
+contains plaintext credentials; restrict it like the full YAML backup.
+The configuration editor validates the complete frame, and stages it only
+in an open editor session. Invalid frames leave the draft unchanged. Apply
+remains the sole commit path; cancel discards the draft, and restart is
+required for activation. Empty password inputs retain the imported secrets.
+The checksum detects corruption, not authenticity. The future wired receive
+path must be explicitly armed on the physical HMI, bounded and time-limited,
+never echo credentials, and clear the received buffer on every exit.
+The preparation command does not send data or flash anything; USB transport
+and UI confirmation integration are pending. This is not a hardware-ready
+import feature and does not block initial live telemetry commissioning.
