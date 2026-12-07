@@ -24,9 +24,16 @@ size_t hmi_live_editor_limit(hmi_live_field_t field);
 bool hmi_live_editor_has_secret(hmi_live_field_t field);
 /* Borrowed until next editor operation; secret fields always return "". */
 const char *hmi_live_editor_text(hmi_live_field_t field);
-/* Empty password means retain the original saved password, if available.
+/* Empty password retains the session baseline (saved or staged import), if available.
  * No existing plaintext password is copied to the GUI. */
 bool hmi_live_editor_set(hmi_live_field_t field,const char *text);
+/* HIM1 + canonical HLC1 record + IEEE CRC32 (little endian), fixed size.
+ * Only stages into an open GUI-owned session, no storage or network writes.
+ * Rejects invalid frames without modifying any draft. The caller must gate
+ * receipt on physical user authorization; CRC is not authentication.
+ * Caller wipes the input buffer after use and refreshes non-secret fields. */
+#define HMI_LIVE_IMPORT_SIZE (4u+sizeof(hmi_live_config_t)+4u)
+bool hmi_live_editor_stage_import(const uint8_t *frame,size_t size);
 hmi_live_edit_result_t hmi_live_editor_apply(void);
 void hmi_live_editor_cancel(void);
 #ifdef __cplusplus
