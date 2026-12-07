@@ -24,33 +24,56 @@ the publisher's heartbeat.
 
 ## Offline provisioning
 
-Create a private JSON file outside every Git worktree, using the following
+Create a private YAML file outside every Git worktree, using the following
 synthetic shape. Replace each example using verified local settings:
 
-```json
-{
-  "wifi_ssid": "Example WiFi",
-  "wifi_pass": "example-password",
-  "mqtt_uri": "mqtts://broker.example:8883",
-  "mqtt_user": "hmi-reader",
-  "mqtt_pass": "example-secret",
-  "t_hb": "example/hb",
-  "t0": "example/pv",
-  "t1": "example/grid",
-  "t2": "example/house",
-  "hb_ms": 30000
-}
+```yaml
+schema_version: 1
+complete: true
+communication:
+  wifi_ssid: "Example WiFi"
+  wifi_pass: "example-password"
+  mqtt_uri: "mqtts://broker.example:8883"
+  mqtt_user: "hmi-reader"
+  mqtt_pass: "example-secret"
+  t_hb: "example/hb"
+  t0: "example/pv"
+  t1: "example/grid"
+  t2: "example/house"
+  hb_ms: 30000
+```
+
+The earlier flat JSON configuration remains supported. YAML uses a strict
+versioned envelope; duplicate keys, aliases, explicit tags and incomplete
+backups are rejected. Install the pinned host dependency:
+```
+python -m pip install -r requirements-hmi.txt
 ```
 
 An optional `mqtt_cid` may override the generated client ID. The tool refuses
 unknown keys (including control settings), duplicate topics and malformed
 values. Use the locked ESP-IDF 5.5.6 environment:
 ```
-python tools/live_mqtt_provision.py /private/config.json /private/comm.bin
+python tools/live_mqtt_provision.py /private/config.yaml /private/comm.bin
 ```
 The tool uses the SDK's NVS generator, suppresses generator output, and
 writes only a 0x6000-byte file in a private directory. It never flashes.
 Keep the folder restricted to the operator.
+
+## Private host backup / restore
+
+Convert a complete provisioning input into a redacted YAML inventory:
+```
+python tools/live_mqtt_provision.py /private/config.json /private/backup.yaml --export-yaml
+```
+It omits both passwords, marks `complete: false` and cannot provision a board.
+For a restorable backup explicitly opt into plaintext secrets:
+```
+python tools/live_mqtt_provision.py /private/config.json /private/full.yaml --export-yaml --include-secrets
+```
+Protect the file outside Git and use the normal provisioning command to
+regenerate the dedicated partition image. This backs up the host input, not
+the current device contents; no device export or on-screen editor is implied.
 
 ## Authorized USB commissioning only
 
