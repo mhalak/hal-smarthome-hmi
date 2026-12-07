@@ -19,7 +19,7 @@ class LvglAllocatorConfigTests(unittest.TestCase):
             if line.startswith("CONFIG_"):
                 key, value = line.split("=", 1)
                 common[key] = value
-        for variant in ("production", "bench", "hwtest"):
+        for variant in ("production", "bench", "hwtest", "live"):
             with self.subTest(variant=variant):
                 config = common.copy()
                 if variant != "production":
