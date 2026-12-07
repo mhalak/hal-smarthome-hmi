@@ -50,7 +50,7 @@ class PartitionLayoutTests(unittest.TestCase):
         self.assertFalse([r for r in rows.values() if r[1].startswith("ota")])
 
     def test_every_variant_uses_the_table(self):
-        for variant in ("production", "bench", "hwtest"):
+        for variant in ("production", "bench", "hwtest", "live"):
             with self.subTest(variant=variant):
                 c = config(variant)
                 self.assertEqual(c.get("CONFIG_PARTITION_TABLE_CUSTOM"), "y")

@@ -73,6 +73,9 @@ comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn get, void *
  * COMM_OK, or COMM_ERR_NETWORK when it is missing. Checked by the driver before any radio use. */
 comm_error_t comm_network_validate(const comm_network_t *net);
 
+/* Explicit live variant: telemetry only, no named operations or anonymous broker. */
+comm_error_t comm_live_mqtt_validate(const comm_settings_t *settings);
+
 #ifdef __cplusplus
 }
 #endif
