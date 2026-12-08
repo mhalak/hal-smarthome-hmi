@@ -50,8 +50,6 @@ def config_rows(config):
         raise ValueError("Invalid heartbeat timeout")
     if "mqtt_pass" in result and "mqtt_user" not in result:
         raise ValueError("MQTT username required with password")
-    if any(key in result for key in POWER_TOPICS) and "t_hb" not in result:
-        raise ValueError("Heartbeat topic required with power topics")
     topics = [result[key] for key in TOPICS if key in result]
     if len(set(topics)) != len(topics):
         raise ValueError("Topics must be distinct")

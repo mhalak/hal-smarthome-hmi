@@ -112,6 +112,9 @@ bool MqttBackend::dispatch(Core &core, comm_diagnostics_t &diag, uint64_t now_ms
     for (int i = 0; i < core.count(); i++) {
         const comm_signal_def_t &d = core.def(i);
         if (!d.mqtt_topic || strcmp(topic, d.mqtt_topic)) continue;
+        /* Without a heartbeat topic (live telemetry only), any non-retained message on a telemetry
+         * topic, including null or a bad value, proves the source alive. */
+        if (!map_->mqtt_heartbeat_topic || !map_->mqtt_heartbeat_topic[0]) core.heartbeat(now_ms);
         if (is_null(payload, length)) {
             core.report(i, COMM_STATE_MISSING, 0.0, now_ms);
             diag.updates_accepted++;

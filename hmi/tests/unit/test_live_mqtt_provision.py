@@ -32,16 +32,17 @@ class LiveProvisionTests(unittest.TestCase):
                       dict(wifi_ssid="x"*33)):
             with self.subTest(keys=list(patch)), self.assertRaises(ValueError):
                 config_rows({**self.GOOD, **patch})
-        for key in ("wifi_ssid", "wifi_pass", "mqtt_uri", "mqtt_user", "t_hb"):
+        for key in ("wifi_ssid", "wifi_pass", "mqtt_uri", "mqtt_user"):
             with self.subTest(missing=key), self.assertRaises(ValueError):
                 config_rows({k:v for k,v in self.GOOD.items() if k != key})
+        # The heartbeat topic is optional: without it every telemetry message proves liveness.
+        self.assertNotIn("t_hb", config_rows({k:v for k,v in self.GOOD.items() if k != "t_hb"}))
 
     def test_broker_only_configuration(self):
         basic = {key: self.GOOD[key] for key in ("wifi_ssid", "wifi_pass", "mqtt_uri")}
         self.assertEqual(config_rows(basic), {**basic, "transport": "mqtt", "hb_ms": "30000"})
         self.assertNotIn("mqtt_pass", export_yaml(basic))
-        with self.assertRaisesRegex(ValueError, "Heartbeat topic"):
-            config_rows({**basic, "t1": "example/grid"})
+        self.assertNotIn("t_hb", config_rows({**basic, "t1": "example/grid"}))
         self.assertIn("t1", config_rows({**basic, "t1": "example/grid", "t_hb": "example/hb"}))
 
     def test_yaml_roundtrip_and_redaction(self):

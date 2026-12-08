@@ -216,6 +216,32 @@ static void mqtt_boundaries(const comm_mapping_t *m) {
     CHECK(h.diagnostics(6).heartbeat_repeats == 1 && h.diagnostics(6).heartbeat_age_ms == 1);
 }
 
+static void mqtt_liveness_without_heartbeat(const comm_mapping_t *m) {
+    // Live telemetry without a heartbeat topic: every telemetry message proves the source alive.
+    comm_mapping_t mm = *m; mm.mqtt_heartbeat_topic = nullptr;
+    CommunicationAdapter a; double v; comm_live_data_t d;
+    CHECK(a.start(cfg(COMM_TRANSPORT_MQTT, &mm), 0) == COMM_ERR_UNASSIGNED_MQTT);   // still required outside live mode
+    CHECK(a.start(cfg(COMM_TRANSPORT_MQTT, &mm), 0, true) == COMM_OK);
+    a.on_mqtt_connection(0, true);
+    a.snapshot(0, &d); CHECK(d.source == COMM_SOURCE_NO_DATA);
+    // A retained replay is still not input and does not prove liveness.
+    CHECK(!mq(a, 5, "test/telemetry/pv_power", "3200", true));
+    a.snapshot(5, &d); CHECK(d.source == COMM_SOURCE_NO_DATA && d.signals[0].state == COMM_STATE_MISSING);
+    // A value alone is shown at once.
+    CHECK(mq(a, 10, "test/telemetry/pv_power", "3200") && st(a, 10, 0, &v) == COMM_STATE_VALID && v == 3200);
+    a.snapshot(10, &d); CHECK(d.source == COMM_SOURCE_ALIVE && a.diagnostics(10).heartbeat_age_ms == 0);
+    // A message on another topic keeps the source alive; null is a message and reports missing.
+    CHECK(mq(a, 8000, "test/telemetry/grid_power", "null") && st(a, 8000, 1) == COMM_STATE_MISSING);
+    CHECK(st(a, 15000, 0, &v) == COMM_STATE_VALID && v == 3200);   // 7 s after the last message
+    // Silence longer than the timeout makes everything stale.
+    CHECK(st(a, 18001, 0) == COMM_STATE_STALE);
+    a.snapshot(18001, &d); CHECK(d.source == COMM_SOURCE_LOST);
+    // The next message revives only what it carries.
+    CHECK(mq(a, 19000, "test/telemetry/grid_power", "-100") && st(a, 19000, 1, &v) == COMM_STATE_VALID && v == -100);
+    CHECK(st(a, 19000, 0) == COMM_STATE_STALE);
+    a.snapshot(19000, &d); CHECK(d.source == COMM_SOURCE_ALIVE);
+}
+
 static void mqtt_retained_and_connection(const comm_mapping_t *m) {
     CommunicationAdapter a; double v;
     CHECK(a.start(cfg(COMM_TRANSPORT_MQTT, m), 0) == COMM_OK);
@@ -426,6 +452,6 @@ static void c_bridge(const comm_mapping_t *m) {
 int run_cases(const comm_mapping_t *m) {
     config_validation(m); only_selected_transport_exists(m); rtu_coherence_and_framing(m);
     rtu_full_bank_per_sequence(m); expiry_without_snapshot(m); mqtt_session_guard(m);
-    mqtt_boundaries(m); mqtt_retained_and_connection(m); max_age(m); clock_wraparound(m); c_bridge(m);
+    mqtt_boundaries(m); mqtt_liveness_without_heartbeat(m); mqtt_retained_and_connection(m); max_age(m); clock_wraparound(m); c_bridge(m);
     return bad;
 }

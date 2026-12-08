@@ -52,8 +52,9 @@ comm_error_t validate_mqtt(const comm_mapping_t &m, bool live)
     for (int i = 0; i < m.signal_count; i++) {
         const char *t = m.signals[i].mqtt_topic;
         if (live && !t) continue;
-        if (!heartbeat || !t || !t[0]) return COMM_ERR_UNASSIGNED_MQTT;
-        if (!strcmp(t, m.mqtt_heartbeat_topic)) return COMM_ERR_DUPLICATE_ID;
+        /* Live telemetry may omit the heartbeat topic: then every telemetry message proves liveness. */
+        if (!t || !t[0]) return COMM_ERR_UNASSIGNED_MQTT;
+        if (heartbeat && !strcmp(t, m.mqtt_heartbeat_topic)) return COMM_ERR_DUPLICATE_ID;
         for (int j = 0; j < i; j++)
             if (m.signals[j].mqtt_topic && !strcmp(m.signals[j].mqtt_topic, t)) return COMM_ERR_DUPLICATE_ID;
     }

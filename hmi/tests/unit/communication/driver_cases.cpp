@@ -113,6 +113,14 @@ static void settings() {
     CHECK(load(&st, mq_missing) == COMM_ERR_UNASSIGNED_MQTT);
     const Kv mq_nohb[] = {{"transport", "mqtt"}, {"t0", "a"}, {"t1", "b"}, {"t2", "c"}};
     CHECK(load(&st, mq_nohb) == COMM_ERR_UNASSIGNED_MQTT);
+    // Live telemetry does not need a heartbeat topic: any telemetry message proves liveness.
+    const Kv live_nohb[] = {{"transport", "mqtt"}, {"t1", "site/a/grid"}, {"t2", "site/a/house"},
+        {"wifi_ssid", "test-network"}, {"mqtt_uri", "mqtt://192.168.1.25:1883"}};
+    Store live_nohb_store = {live_nohb, sizeof live_nohb / sizeof live_nohb[0]};
+    CHECK(comm_settings_load_live_mqtt(&st, get, &live_nohb_store) == COMM_OK);
+    CHECK(st.mapping.mqtt_heartbeat_topic == nullptr && !std::strcmp(st.signals[1].mqtt_topic, "site/a/grid"));
+    CHECK(a.start(withreg(st.config), 0, true) == COMM_OK);
+    a.stop(0);
     const Kv mq_dup[] = {{"transport", "mqtt"}, {"t_hb", "a"}, {"t0", "a"}, {"t1", "b"}, {"t2", "c"}};
     CHECK(load(&st, mq_dup) == COMM_ERR_DUPLICATE_ID);
     const char *bad_topics[] = {"site/#", "site/+/pv", "", "site/pv\n", "site/pv\x01"};

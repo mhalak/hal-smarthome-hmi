@@ -85,8 +85,10 @@ int main(void)
     b=a; b.mqtt_user[0]=b.mqtt_pass[0]=b.t_hb[0]=b.t0[0]=b.t1[0]=b.t2[0]=0;
     assert(hmi_live_config_valid(&b));
     assert(hmi_live_config_get(&b,"t0",buf,sizeof buf)==HMI_LIVE_VALUE_ABSENT);
-    strcpy(b.t1,"example/grid"); assert(!hmi_live_config_valid(&b));
+    strcpy(b.t1,"example/grid"); assert(hmi_live_config_valid(&b));   /* heartbeat topic is optional */
     strcpy(b.t_hb,"example/hb"); assert(hmi_live_config_valid(&b));
+    strcpy(b.t_hb,"example/grid"); assert(!hmi_live_config_valid(&b)); /* topics stay distinct */
+    strcpy(b.t_hb,"example/hb");
     b=a; strcpy(b.mqtt_uri,"mqtt://host");
     strcpy(b.mqtt_cid,"Client_01"); assert(hmi_live_config_valid(&b));
     assert(hmi_live_config_get(&b,"mqtt_cid",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"Client_01"));
