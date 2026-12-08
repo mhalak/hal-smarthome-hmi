@@ -5,8 +5,13 @@
  * least 36 x 43 px although the glyphs are small. */
 enum {
     HEADER_BG = 0x202B37, PRESSED = 0x344251, TEXT = 0xFFFFFF, DIM = 0xBAC8D6,
+    /* Selected page: a frame a little lighter than the header. */
+    SELECTED_BG = 0x2E3D4D, SELECTED_BORDER = 0x4A5D71,
     TOUCH = 44, TOUCH_NARROW = 36, ONLINE = 0x65D2A7
 };
+/* The selected icon is drawn at twice the size of the others. */
+#define ICON_FONT &lv_font_montserrat_12
+#define SELECTED_ICON_FONT &lv_font_montserrat_24
 
 static lv_obj_t *header_label(lv_obj_t *header, const char *text, uint32_t color,
                               const lv_font_t *font, int32_t x)
