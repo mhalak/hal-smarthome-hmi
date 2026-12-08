@@ -1,5 +1,6 @@
 #include "energy_live.h"
 #include "energy_gmr.h"
+#include "energy_history.h"
 #include "energy_overview.h"
 #include "sdkconfig.h"
 #include "lvgl.h"
@@ -11,6 +12,11 @@ enum { ENERGY_LIVE_PERIOD_MS=1000 };
 static lv_timer_t *timer;
 static energy_clock_fn clock_ms;
 static gmr_t *registry;
+#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+/* Live chart source: hourly averages recorded on the device since boot. */
+static energy_history_t history;
+static energy_display_hour_t history_view[ENERGY_HISTORY_HOURS];
+#endif
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 static unsigned scenario;
 static bool simulator_ready,simulator_prepared;
@@ -29,6 +35,9 @@ static void refresh(lv_timer_t *t)
     }
 #else
     energy_gmr_read(time_ok?registry:NULL,now,&d);
+    if(time_ok)energy_history_add(&history,now,&d);
+    d.history_count=energy_history_view(&history,history_view);
+    d.history=d.history_count?history_view:NULL;
 #endif
     energy_overview_render(&d);
 }

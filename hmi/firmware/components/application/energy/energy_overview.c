@@ -336,17 +336,23 @@ static void draw_flow(lv_layer_t *l)
 
 static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
 {
-    bool have=false;
+    size_t run=0;                       /* valid points in the current segment */
     pt_t previous={0,0};
-    for(size_t i=0;i<ENERGY_HISTORY_HOURS;i++){
-        const energy_display_hour_t *h=&state.history[i];
-        const energy_display_reading_t r=which==0?h->pv:which==1?h->house:h->grid;
-        if(!energy_display_valid(r)){have=false;continue;}
+    for(size_t i=0;i<=ENERGY_HISTORY_HOURS;i++){
+        const energy_display_hour_t *h=i<ENERGY_HISTORY_HOURS?&state.history[i]:NULL;
+        const energy_display_reading_t r=!h?(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN}:
+                                         which==0?h->pv:which==1?h->house:h->grid;
+        if(!energy_display_valid(r)){
+            /* A lone hour (e.g. the first hour after boot) is a dot, not nothing. */
+            if(run==1)circle(l,previous,3,color,color,0);
+            run=0;
+            continue;
+        }
         const pt_t p={energy_chart_x(i,ENERGY_HISTORY_HOURS,PLOT_L,PLOT_R-PLOT_L),
                       energy_chart_y(r.watts,state.step,PLOT_T,PLOT_B-PLOT_T)};
-        if(have)line(l,previous,p,color,2);
+        if(run)line(l,previous,p,color,2);
         previous=p;
-        have=true;
+        run++;
     }
 }
 

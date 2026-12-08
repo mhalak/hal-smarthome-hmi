@@ -27,6 +27,16 @@ timeout. With one, values are shown only while a changing unsigned heartbeat
 counter arrives within the timeout. Either way, the caller must validate the
 source's independent freshness, not simply that messages arrive.
 
+## Live 24-hour chart
+
+The live firmware records its own chart history: each hour is the average of
+the valid PV, house and grid samples received in that hour (one per second).
+Stale, invalid and missing samples do not count, and an hour without any
+valid sample is a gap, not zero. Hours run on the device clock since boot, so
+the axis is relative ("-24h" to "Now"). The current hour is shown as its
+running average; during the first hour after boot it is a single dot. The
+history lives in RAM and starts empty after every restart.
+
 ## Offline provisioning
 
 Create a private YAML file outside every Git worktree, using the following
