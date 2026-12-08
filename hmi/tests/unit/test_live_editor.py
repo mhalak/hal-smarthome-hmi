@@ -32,6 +32,40 @@ class LiveEditorTests(unittest.TestCase):
         self.assertLess(root.index("hmi_live_editor_bind(hmi_storage_comm_nvs()"),
                         root.index("graphics_start(create_ui"))
 
+    def test_split_keyboard_layout(self):
+        import re
+        import json
+        import string
+        ui = (ROOT / "application/gui_framework/hmi_split_keyboard.c").read_text()
+        def keys(name):
+            body = re.search(r"\b" + name + r"\[\]\s*=\s*\{(.*?)\};", ui, re.S).group(1)
+            return [json.loads(x) for x in re.findall(r'"(?:\\.|[^"\\])*"', body)]
+        lower, upper, symbols, numeric = (keys(name) for name in (
+            "communication_keys_lower", "communication_keys_upper",
+            "communication_keys_symbols", "communication_keys_numeric"))
+        self.assertEqual(lower[:10], list("qwertyuiop"))
+        self.assertEqual(upper[:10], list("QWERTYUIOP"))
+        for key in "_/:@=":
+            self.assertIn(key, lower)
+            self.assertIn(key, upper)
+        for key in "0123456789.,+-:":
+            self.assertIn(key, numeric)
+        self.assertTrue(set(string.printable[:95]) <= set(lower + upper + symbols + numeric))
+        self.assertIn("set_letters(kb,communication_keys_lower,communication_ctrl_letters)", ui)
+        self.assertNotIn("lv_keyboard_set_map(", ui)  # library mode maps are global
+        self.assertIn("lv_buttonmatrix_set_map(kb->numbers,communication_keys_numeric)", ui)
+        self.assertIn("lv_obj_t *field=kb->field", ui)
+        self.assertIn("kb->field=NULL", ui)
+        self.assertIn("lv_textarea_add_text(field,key)", ui)
+        self.assertIn("lv_obj_add_flag(kb->row,LV_OBJ_FLAG_HIDDEN)", ui)
+        self.assertIn("lv_obj_remove_flag(kb->row,LV_OBJ_FLAG_HIDDEN)", ui)
+        for view in ("gui_framework/product_ui.c", "gui_framework/gmr_explorer_view.c", "cabinet/cabinet_overview.c"):
+            source = (ROOT / "application" / view).read_text()
+            self.assertIn("hmi_split_keyboard_create(", source)
+            self.assertIn("hmi_split_keyboard_show(", source)
+            self.assertIn("hmi_split_keyboard_hide(", source)
+            self.assertNotIn("lv_keyboard_create(", source)
+
     def test_editor(self):
         source = r"""
 #include "hmi_live_editor.h"

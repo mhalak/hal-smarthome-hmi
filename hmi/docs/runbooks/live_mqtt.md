@@ -121,7 +121,12 @@ backup before that operation.
 On the live firmware only, open the gear menu and choose Communication.
 Enter the Wi-Fi SSID and password, MQTT URI/user/password, optional client ID,
 heartbeat timeout in milliseconds, and four exact topic names. Scroll the
-form and use the on-screen keyboard; both password fields are masked.
+form and use the split on-screen keyboard: QWERTY on the left, a fixed
+numeric block on the right (digits, dot, comma, plus, minus, colon and
+backspace). Underscore, slash, colon, equals and at-sign are directly available
+on the letter layout; ABC/abc changes case, and SYM exposes the remaining
+printable ASCII punctuation. The numeric block remains visible in every
+mode. The same keyboard is used for Cabinet and Diagnostics search. Both password fields are masked.
 For a previously saved transactional record, a blank password retains the
 stored password. On a legacy-only or uncommissioned device, enter all fields;
 the legacy strings remain usable until a valid transactional record is saved.
@@ -134,6 +139,9 @@ HMI manually to activate the new credentials and topics. The running MQTT
 session is not modified by the editor.
 
 Validate on the actual panel: scrolling, keyboard and masked input, cancel,
+type `192.168.1.10`, `mqtt://192.168.1.10:1883` and `sensor.relay_12`
+without switching to a numeric mode; check case and symbol switching,
+backspace, cursor motion, and alternating alphabet/numeric inputs,
 invalid candidate, persisted valid changes and restart, unchanged configuration
 after normal application firmware flash, and stack headroom. Host-side YAML
 export can also use a verified private device readback as described below.

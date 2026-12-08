@@ -1,3 +1,4 @@
+#include "hmi_split_keyboard.h"
 #include "cabinet_overview.h"
 #include "product_ui.h"
 #include "sdkconfig.h"
@@ -8,7 +9,8 @@ enum { BG=0x10171F,CARD=0x151E28,HEADER=0x202B37,BORDER=0x344251,
        TEXT=0xEDF3F7,MUTED=0xA9BCCB,BLUE=0x49BDE9,GREEN=0x65D2A7,YELLOW=0xEDC35B };
 enum { RESULT_PAGE_SIZE=12 };
 static lv_obj_t *root,*top_temp,*top_link,*top_revision,*banner,*query,*filter_button,
-    *results,*result_count,*detail,*keyboard;
+    *results,*result_count,*detail;
+static hmi_split_keyboard_t keyboard;
 static cab_display_data_t current;
 static cab_type_t filter=CAB_ANY;
 static size_t selected=SIZE_MAX,previous=SIZE_MAX,result_page;
@@ -100,7 +102,7 @@ static void reading_line(lv_obj_t *p,const char *name,cab_reading_t v,
 }
 static void hide_keyboard(void)
 {
-    if(keyboard)lv_obj_add_flag(keyboard,LV_OBJ_FLAG_HIDDEN);
+    hmi_split_keyboard_hide(&keyboard);
 }
 static void render_detail(void);
 static void select_asset(lv_event_t *e)
@@ -271,11 +273,7 @@ static void show_keyboard(lv_event_t *e)
 {
     (void)e;
     product_ui_note_input();
-    lv_obj_remove_flag(keyboard,LV_OBJ_FLAG_HIDDEN);
-}
-static void keyboard_done(lv_event_t *e)
-{
-    (void)e;hide_keyboard();product_ui_note_input();
+    hmi_split_keyboard_show(&keyboard,query);
 }
 static void cycle_filter(lv_event_t *e)
 {
@@ -404,12 +402,7 @@ void cabinet_overview_create(lv_obj_t *parent)
     detail=box(panels,CARD,LV_FLEX_FLOW_COLUMN,5,5);
     lv_obj_set_width(detail,0);lv_obj_set_flex_grow(detail,1);lv_obj_set_height(detail,lv_pct(100));
     lv_obj_add_flag(detail,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_scroll_dir(detail,LV_DIR_VER);
-    keyboard=lv_keyboard_create(root);lv_obj_set_size(keyboard,lv_pct(100),150);
-    lv_obj_remove_flag(keyboard,LV_OBJ_FLAG_FLOATING);
-    lv_obj_set_align(keyboard,LV_ALIGN_DEFAULT);
-    lv_keyboard_set_textarea(keyboard,query);
-    lv_obj_add_event_cb(keyboard,keyboard_done,LV_EVENT_READY,NULL);
-    lv_obj_add_event_cb(keyboard,keyboard_done,LV_EVENT_CANCEL,NULL);
+    hmi_split_keyboard_create(&keyboard,root,176);
     hide_keyboard();
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     bench(0);
