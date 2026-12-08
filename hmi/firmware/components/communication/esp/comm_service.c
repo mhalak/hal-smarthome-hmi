@@ -380,6 +380,7 @@ void comm_service_diagnostics(comm_diagnostics_t *out)
     if (s_settings.config.transport == COMM_TRANSPORT_MQTT) {
         comm_mqtt_session_stats_t st;
         comm_mqtt_driver_stats(&st);
+        out->wifi_ready = comm_mqtt_driver_wifi_ready();
         out->mqtt_sessions = st.sessions;
         out->mqtt_oversized = st.oversized;
         out->mqtt_malformed_fragments = st.malformed;
