@@ -137,6 +137,35 @@ static bool partial_frame(const char *prefix,lv_display_t *display,lv_obj_t *vie
     return write_frame(prefix,"partial");
 }
 
+/* Battery node setting (HMI-ENG-013/015). Off: no battery node, even with
+ * battery data. On without battery data: the node is drawn muted, with no
+ * battery colour and no flow. */
+static bool battery_frames(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d;
+    energy_overview_configure_battery(false);
+    energy_bench_scenario(0,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    if(color_count(300,62,384,95,0x1D2835)!=0||color_count(12,53,429,273,0xA6A0FA)!=0){
+        fprintf(stderr,"Battery disabled but its node is drawn\n");
+        return false;
+    }
+    if(!write_frame(prefix,"battery_off"))return false;
+    energy_overview_configure_battery(true);
+    energy_bench_scenario(1,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const bool ok=color_count(300,62,384,95,0x1D2835)>500 &&
+                  color_count(12,53,429,273,0xA6A0FA)==0;
+    energy_overview_configure_battery(false);
+    if(!ok){
+        fprintf(stderr,"Battery enabled without data: node missing or shown as live\n");
+        return false;
+    }
+    return write_frame(prefix,"battery_missing");
+}
+
 int main(int argc, char **argv)
 {
     const char *prefix = argc > 1 ? argv[1] : "energy";
@@ -175,6 +204,8 @@ int main(int argc, char **argv)
     for (unsigned i = 0; i < ENERGY_BENCH_SCENARIO_COUNT; i++) {
         energy_display_data_t d;
         energy_bench_scenario(i, &d);
+        /* The design cases with a battery are shown with the setting on. */
+        energy_overview_configure_battery(d.battery_installed);
         energy_overview_render(&d);
         lv_obj_invalidate(view);
         lv_tick_inc(100);
@@ -188,7 +219,10 @@ int main(int argc, char **argv)
         }
         fclose(f);
     }
+    energy_overview_configure_battery(true);
     if(!animation_frames(display,view))return 1;
+    energy_overview_configure_battery(false);
+    if(!battery_frames(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
     return 0;

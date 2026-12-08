@@ -154,6 +154,25 @@ int main(void){
     d.battery_soc=(energy_display_quantity_t){ENERGY_DISPLAY_STALE,50};
     assert(energy_battery_soc(&d)==-1);
 
+    /* Battery node setting (HMI-ENG-013/015): disabled hides the node and
+       ignores its data; enabled without battery data is shown as missing,
+       never as zero; enabled with data keeps it unchanged. */
+    energy_display_data_t bat={0};
+    bat.battery_installed=true;
+    bat.battery=(energy_display_reading_t)V(-1500);
+    bat.battery_soc=(energy_display_quantity_t)Q(72);
+    energy_display_data_t shown=energy_apply_battery_setting(&bat,false);
+    assert(!shown.battery_installed && shown.battery.state==ENERGY_DISPLAY_MISSING);
+    assert(energy_flows(&shown).battery==ENERGY_FLOW_IDLE);
+    shown=energy_apply_battery_setting(&bat,true);
+    assert(shown.battery_installed && shown.battery.watts==-1500 && energy_battery_soc(&shown)==72);
+    bat.battery_installed=false;
+    shown=energy_apply_battery_setting(&bat,true);
+    assert(shown.battery_installed && shown.battery.state==ENERGY_DISPLAY_MISSING);
+    assert(energy_battery_soc(&shown)==-1 && same(energy_battery_state(&shown),"MISSING"));
+    assert(energy_flows(&shown).battery==ENERGY_FLOW_IDLE);
+    assert(!energy_any_power_available(&shown));
+
     /* Footer counters: valid zero is shown, negative and NaN are not. */
     d.pv_today=(energy_display_quantity_t)Q(18.6);
     d.house_today=(energy_display_quantity_t)Q(0);

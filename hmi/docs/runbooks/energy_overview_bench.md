@@ -16,9 +16,10 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
 ## Physical acceptance
 
 - Cold boot: ENERGY OVERVIEW, SIMULATION - NOT LIVE in the footer; compare with the reference SVGs for clipping, overlap and text that leaves a node circle at 800x480.
-- Tapping the flow card cycles four cases; verify arrows, captions and node borders, then return to the first case:
+- The battery node is off by default (HMI-ENG-013). Open the gear on the Energy page, set **Energy → Battery storage** to Shown and Apply; the setting survives a reboot. With it Hidden, every case shows the three-node layout.
+- With the battery Shown, tapping the flow card cycles four cases; verify arrows, captions and node borders, then return to the first case:
   1. Charging, battery shown: solar 5.0 kW, grid -1.0 kW GRID • EXPORT (arrow toward grid), battery 72 %, -1.5 kW CHARGING (arrow into battery), house 2.5 kW.
-  2. Export, battery hidden and its space reclaimed: solar 5.0 kW, grid -2.5 kW, larger house ring.
+  2. Export, no battery data: the battery node stays visible but muted, -- kW and MISSING, with no flow (enabled but unavailable is not zero). With the setting Hidden, the battery space is reclaimed: solar 5.0 kW, grid -2.5 kW, larger house ring.
   3. Night: solar 0.0 kW with a muted line and no arrow, grid +0.7 kW GRID • IMPORT (arrow up to the junction), battery +1.8 kW DISCHARGING (arrow down to the junction).
   4. Faults: SOLAR • STALE, GRID • INVALID, HOUSE • MISSING, all -- kW with muted borders; No consumer data; footer counters --.
 - Consumers: five rows with colored dots, kW values and proportional bars; the house ring shows the same colors in the same order with small gaps, and Other is grey.
@@ -29,7 +30,7 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
 
 ## Scope and next integration
 
-The presentation input accepts borrowed arrays of consumers and hourly history slots, consumed synchronously on the LVGL thread. Actual LiveData mapping, history transport/time alignment, battery and day-counter sources, the Energy settings toggle for the battery node (HMI-ENG-013), animated flows and a bold display font are follow-ups. Built-in LVGL Montserrat has no bold weight, so headings render in the medium weight. No network or equipment writes.
+The presentation input accepts borrowed arrays of consumers and hourly history slots, consumed synchronously on the LVGL thread. Actual LiveData mapping, history transport/time alignment, battery and day-counter sources and a bold display font are follow-ups. Built-in LVGL Montserrat has no bold weight, so headings render in the medium weight. No network or equipment writes.
 
 ## Production data path (snapshot contract v1)
 

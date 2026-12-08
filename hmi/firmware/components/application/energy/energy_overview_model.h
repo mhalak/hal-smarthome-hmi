@@ -73,6 +73,21 @@ static inline energy_display_reading_t energy_bound_power(energy_display_reading
     return (energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
 }
 
+/* Battery node visibility comes from the Energy settings (HMI-ENG-013), not
+ * from the data. Disabled: hidden, its data ignored. Enabled without battery
+ * telemetry: shown as missing, never as zero (HMI-ENG-015). */
+static inline energy_display_data_t energy_apply_battery_setting(const energy_display_data_t *d,
+                                                                 bool enabled)
+{
+    energy_display_data_t out=*d;
+    if(!enabled || !d->battery_installed){
+        out.battery=(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
+        out.battery_soc=(energy_display_quantity_t){ENERGY_DISPLAY_MISSING,NAN};
+    }
+    out.battery_installed=enabled;
+    return out;
+}
+
 /* A valid zero is still information; missing/invalid/stale is not. */
 static inline bool energy_any_power_available(const energy_display_data_t *d)
 {
