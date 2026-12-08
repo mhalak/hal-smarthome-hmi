@@ -30,11 +30,50 @@ int main(void){
     f=energy_flows(NULL);
     assert(f.grid==ENERGY_FLOW_IDLE);
     assert(!d.battery_installed);
+    assert(!energy_any_power_available(&d));
+    assert(!energy_any_power_available(NULL));
+    assert(energy_bound_power((energy_display_reading_t)V(2000),false).state==ENERGY_DISPLAY_MISSING);
+    assert(energy_bound_power((energy_display_reading_t)V(0),true).state==ENERGY_DISPLAY_VALID);
+    d.battery=(energy_display_reading_t)V(1000);
+    assert(!energy_any_power_available(&d));
+    d.battery_installed=true;
+    assert(energy_any_power_available(&d));
+    d.battery_installed=false;
+    d.pv=(energy_display_reading_t)V(0);
+    assert(energy_any_power_available(&d)); /* real zero is data */
+    d.pv=(energy_display_reading_t){ENERGY_DISPLAY_STALE,1000};
+    d.grid=(energy_display_reading_t){ENERGY_DISPLAY_INVALID,2000};
+    assert(!energy_any_power_available(&d));
+    d.house=(energy_display_reading_t)V(2500);
+    assert(energy_any_power_available(&d));
+    d.house=(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
     energy_format_footer(&ft,&d);
     assert(same(ft.pv,"PV TODAY" ENERGY_BULLET "-- kWh"));
     assert(same(ft.house,"HOUSE TODAY" ENERGY_BULLET "-- kWh"));
     assert(same(ft.tariff,"VT -- / NT -- kWh"));
     assert(energy_battery_soc(&d)==-1);
+
+    /* Pulse travels along the orthogonal path, never teleports across a corner.
+       Points are ordered from node to junction. */
+    const energy_flow_point_t path[]={{10,20},{30,20},{30,40}};
+    energy_flow_point_t point={0,0};
+    assert(!energy_flow_pulse_point(path,3,ENERGY_FLOW_IDLE,5,&point));
+    assert(!energy_flow_pulse_point(path,1,ENERGY_FLOW_TO_BUS,5,&point));
+    assert(!energy_flow_pulse_point(NULL,3,ENERGY_FLOW_TO_BUS,5,&point));
+    assert(!energy_flow_pulse_point(path,3,ENERGY_FLOW_TO_BUS,5,NULL));
+    assert(energy_flow_pulse_point(path,3,ENERGY_FLOW_TO_BUS,5,&point)&&point.x==15&&point.y==20);
+    assert(energy_flow_pulse_point(path,3,ENERGY_FLOW_TO_BUS,25,&point)&&point.x==30&&point.y==25);
+    assert(energy_flow_pulse_point(path,3,ENERGY_FLOW_FROM_BUS,5,&point)&&point.x==30&&point.y==35);
+    assert(energy_flow_pulse_point(path,3,ENERGY_FLOW_FROM_BUS,25,&point)&&point.x==25&&point.y==20);
+    assert(energy_flow_pulse_point(path,3,ENERGY_FLOW_TO_BUS,45,&point)&&point.x==15&&point.y==20);
+    const energy_flow_point_t reverse[]={{30,40},{30,20},{10,20}};
+    assert(energy_flow_pulse_point(reverse,3,ENERGY_FLOW_TO_BUS,25,&point)&&point.x==25&&point.y==20);
+    const energy_flow_point_t zero[]={{1,1},{1,1}};
+    assert(!energy_flow_pulse_point(zero,2,ENERGY_FLOW_TO_BUS,0,&point));
+    const energy_flow_point_t duplicate[]={{10,20},{10,20},{30,20}};
+    assert(energy_flow_pulse_point(duplicate,3,ENERGY_FLOW_TO_BUS,0,&point)&&point.x==10&&point.y==20);
+    const energy_flow_point_t diagonal[]={{1,1},{2,2}};
+    assert(!energy_flow_pulse_point(diagonal,2,ENERGY_FLOW_TO_BUS,0,&point));
 
     /* Node power formatting: one decimal, signs, zero and invalid. */
     energy_format_node_power(s,sizeof s,d.pv,false);
