@@ -8,9 +8,9 @@ site credentials, addresses or production configuration in Git.
 ## Entry and recovery gates
 
 - [ ] Record the exact final public main SHA after #22 and #27 merge, reference
-  and coverage runs (each measured scope >=90%), and all three successful firmware
-  variants (production, bench, hwtest). For a test/doc-only final SHA, manually dispatch the firmware
-  workflow on that exact SHA; do not reuse a prior SHA's artifacts as evidence.
+  and coverage runs (each measured scope >=90%), and all successful firmware
+  variants. Production is built only on a manual run, so dispatch the firmware
+  workflow on that exact SHA (also for a test/doc-only final SHA); do not reuse a prior SHA's artifacts as evidence.
 - [ ] Record ESP-IDF image/version, dependency-lock SHA256, artifact IDs,
   variant, app/bootloader/partition SHA256 and sizes from the corresponding
   CI jobs. Download and independently compare file digests; verify artifact

@@ -26,7 +26,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [production, bench, hwtest, live]
+        # Owner decision 2026-12-08: live is the closest variant to production, so
+        # pull requests and pushes skip the production build to save CI time.
+        # A manual run ("Run workflow") still builds production as well.
+        variant: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["production","bench","hwtest","live"]') || fromJSON('["bench","hwtest","live"]') }}
     timeout-minutes: 30
     env:
       # espressif/idf:v5.5.6 multi-arch index digest (verified 2026-12-04).
