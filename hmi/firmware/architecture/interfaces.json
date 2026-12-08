@@ -100,7 +100,8 @@
       "headers": [
         "application/gui_framework/product_ui.h",
         "application/gui_framework/hmi_view_header.h",
-        "application/gui_framework/hmi_page_scope.h"
+        "application/gui_framework/hmi_page_scope.h",
+        "application/gui_framework/hmi_split_keyboard.h"
       ],
       "operations": [
         {
@@ -109,6 +110,18 @@
         },
         {
           "name": "hmi_view_header_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_split_keyboard_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_split_keyboard_show",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_split_keyboard_hide",
           "state": "IMPLEMENTED"
         },
         {
@@ -125,7 +138,8 @@
         }
       ],
       "tests": [
-        "hmi/tests/unit/test_product_page_scope.py"
+        "hmi/tests/unit/test_product_page_scope.py",
+        "hmi/tests/unit/test_live_editor.py"
       ]
     },
     {
