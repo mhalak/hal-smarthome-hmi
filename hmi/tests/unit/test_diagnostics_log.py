@@ -1,0 +1,100 @@
+"""Serial console performance line (HMI_PERF key=value)."""
+from pathlib import Path
+import os
+import shlex
+import subprocess
+import tempfile
+import unittest
+
+DIAG = Path(__file__).resolve().parents[2] / "firmware/components/platform_services/diagnostics"
+
+
+class DiagnosticsLogTests(unittest.TestCase):
+    def test_log_line(self):
+        source = r"""
+#include "diagnostics_log.h"
+#include <assert.h>
+#include <string.h>
+
+static int fields(const char *text)
+{
+    int n=0;
+    for(const char *c=text;*c;c++)if(*c==' ')n++;
+    return n;
+}
+int main(void)
+{
+    hmi_diag_snapshot_t snapshot = {0};
+    char text[HMI_DIAG_LOG_LINE_CAP];
+    /* Unmeasured values are "na", never a zero that looks like a reading. */
+    assert(diagnostics_format_log_line(&snapshot,text,sizeof text));
+    assert(!strncmp(text,"HMI_PERF up_s=na ",17));
+    assert(strstr(text," fps=na ") && strstr(text," cpu=na ") && strstr(text," int_b=na"));
+    assert(strstr(text," psram_b=na") && strstr(text," stack_min_b=na") && strstr(text," reset=na "));
+    assert(strstr(text," acc=na") && strstr(text," rate=na") && strstr(text," age_ms=na"));
+    assert(strstr(text," errs=0 drop=0") && !strchr(text,'\n'));
+    hmi_diag_status_t *s=&snapshot.status;
+    s->system=HMI_COMPONENT_READY;s->graphics=HMI_COMPONENT_READY;s->communication=HMI_COMPONENT_DEGRADED;
+    s->transport=HMI_DIAG_MQTT;s->source=HMI_DIAG_SOURCE_NO_DATA;
+    s->uptime_known=true;s->uptime_ms=125999;
+    hmi_diag_perf_t *p=&s->perf;
+    p->graphics_known=true;p->fps_x10=300;p->render_avg_us=8200;p->render_max_us=21000;
+    p->render_worst_us=120000;p->slow_frames=2;p->frames_total=12345;
+    p->memory_known=true;p->internal_free=120000;p->internal_min=90000;p->internal_largest=64000;
+    p->psram_known=true;p->psram_free=5000000;p->psram_min=4000000;p->psram_largest=3000000;
+    p->cpu_known=true;p->cpu_load_pct[0]=34;p->cpu_load_pct[1]=12;p->busiest_pct=22;
+    strcpy(p->busiest_task,"task lvgl=x:y");        /* characters that would split a token */
+    p->stack_known=true;p->stack_min_free_bytes=412;strcpy(p->stack_min_task,"hmi_diag");p->task_count=17;
+    p->reset_known=true;p->reset_reason=HMI_DIAG_RESET_TASK_WDT;p->status_period_max_ms=1003;
+    p->rate_known=true;p->updates_per_s_x10=25;p->update_age_known=true;p->update_age_ms=0;
+    s->comm_known=true;s->updates_accepted=7;s->updates_rejected=1;s->heartbeats=3;
+    s->rtu_frames_ok=11;s->rtu_crc_errors=2;s->rtu_bad_frames=1;s->mqtt_messages=9;
+    s->mqtt_bad_payload=4;s->mqtt_sessions=2;s->mqtt_dropped_disconnected=5;s->gmr_write_failures=6;
+    snapshot.active_count=2;snapshot.dropped_reports=1;
+    assert(diagnostics_format_log_line(&snapshot,text,sizeof text));
+    assert(strstr(text,"HMI_PERF up_s=125 sys=ready gfx=ready comm=degraded transport=mqtt source=no_data"));
+    assert(strstr(text," fps=30.0 frame_ms=8/21/120 slow=2 frames=12345"));
+    assert(strstr(text," cpu=34/12 top=task_lvgl_x_y:22"));
+    assert(strstr(text," int_b=120000/90000/64000 psram_b=5000000/4000000/3000000"));
+    assert(strstr(text," stack_min_b=412@hmi_diag tasks=17"));
+    assert(strstr(text," reset=task_wdt period_max_ms=1003"));
+    assert(strstr(text," acc=7 rej=1 hb=3 rtu_ok=11 rtu_crc=2 rtu_bad=1 mqtt_msg=9 mqtt_bad=4 mqtt_sess=2 mqtt_drop=5 gmr_fail=6"));
+    assert(strstr(text," rate=2.5 age_ms=0 errs=2 drop=1"));
+    /* Every value is a single "key=value" token. */
+    for(const char *c=text+9;*c;c++)if(*c==' ')assert(c[1]>='a'&&c[1]<='z');
+    assert(fields(text)>=20);
+    /* Worst-case line still fits the documented capacity. */
+    snapshot.status.uptime_ms=UINT64_MAX;
+    p->fps_x10=UINT32_MAX;p->render_avg_us=UINT32_MAX;p->render_max_us=UINT32_MAX;p->render_worst_us=UINT32_MAX;
+    p->slow_frames=UINT32_MAX;p->frames_total=UINT64_MAX;
+    p->internal_free=p->internal_min=p->internal_largest=(size_t)-1;
+    p->psram_free=p->psram_min=p->psram_largest=(size_t)-1;p->stack_min_free_bytes=(size_t)-1;
+    memset(p->busiest_task,'b',HMI_DIAG_TASK_NAME_CAP-1);p->busiest_task[HMI_DIAG_TASK_NAME_CAP-1]=0;
+    memset(p->stack_min_task,'s',HMI_DIAG_TASK_NAME_CAP-1);p->stack_min_task[HMI_DIAG_TASK_NAME_CAP-1]=0;
+    p->task_count=UINT32_MAX;p->status_period_max_ms=UINT32_MAX;p->updates_per_s_x10=UINT32_MAX;p->update_age_ms=UINT64_MAX;
+    s->updates_accepted=s->updates_rejected=s->heartbeats=s->rtu_frames_ok=s->rtu_crc_errors=UINT32_MAX;
+    s->rtu_bad_frames=s->mqtt_messages=s->mqtt_bad_payload=s->mqtt_sessions=UINT32_MAX;
+    s->mqtt_dropped_disconnected=s->gmr_write_failures=UINT32_MAX;
+    snapshot.active_count=HMI_DIAG_MAX_ERRORS;snapshot.dropped_reports=UINT32_MAX;
+    assert(diagnostics_format_log_line(&snapshot,text,sizeof text));
+    /* Short buffers and invalid snapshots fail cleanly with an empty string. */
+    char small[16];
+    assert(!diagnostics_format_log_line(&snapshot,small,sizeof small)&&small[0]==0);
+    snapshot.active_count=HMI_DIAG_MAX_ERRORS+1;
+    assert(!diagnostics_format_log_line(&snapshot,text,sizeof text)&&text[0]==0);
+    assert(!diagnostics_format_log_line(NULL,text,sizeof text)&&text[0]==0);
+    assert(!diagnostics_format_log_line(&snapshot,NULL,sizeof text));
+    assert(!diagnostics_format_log_line(&snapshot,text,0));
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            test = path / "test.c"
+            test.write_text(source)
+            exe = path / ("test.exe" if os.name == "nt" else "test")
+            cc = shlex.split(os.environ.get("CC", "cc"))
+            subprocess.run(cc + ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                "-I", str(DIAG / "include"), str(test),
+                str(DIAG / "diagnostics_log.c"), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)

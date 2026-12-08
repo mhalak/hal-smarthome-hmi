@@ -124,3 +124,94 @@ int main()
             subprocess.run(cxx+["-std=c++17","-Wall","-Wextra","-Werror","-pedantic","-pthread","-fno-exceptions","-fno-rtti",
                 "-I",str(DIAG/"include"),str(src),str(DIAG/"diagnostics_manager.cpp"),"-o",str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
+
+    def test_performance_metrics(self):
+        source=r"""
+#include "diagnostics_manager.h"
+#include <cassert>
+#include <cstring>
+
+static hmi_diag_status_t base()
+{
+    hmi_diag_status_t s{};
+    s.system=s.graphics=HMI_COMPONENT_READY;
+    s.uptime_known=true;s.uptime_ms=10;
+    std::strcpy(s.version,"t");
+    return s;
+}
+int main()
+{
+    auto *d=diagnostics_create();assert(d);
+    hmi_diag_snapshot_t snap{};
+    /* Known groups are stored, unknown groups are zeroed even when garbage was supplied. */
+    auto s=base();
+    s.perf.graphics_known=true;s.perf.fps_x10=301;s.perf.render_avg_us=8000;
+    s.perf.render_max_us=21000;s.perf.render_worst_us=120000;s.perf.slow_frames=4;s.perf.frames_total=999;
+    s.perf.memory_known=true;s.perf.internal_free=1000;s.perf.internal_min=800;s.perf.internal_largest=500;
+    s.perf.psram_known=false;s.perf.psram_free=77;s.perf.psram_min=7;
+    s.perf.cpu_known=false;s.perf.cpu_load_pct[0]=250;s.perf.busiest_pct=250;
+    s.perf.stack_known=true;s.perf.stack_min_free_bytes=412;s.perf.task_count=17;
+    std::strcpy(s.perf.stack_min_task,"lvgl");
+    s.perf.reset_known=false;s.perf.reset_reason=HMI_DIAG_RESET_BROWNOUT;
+    s.perf.rate_known=true;s.perf.updates_per_s_x10=20;
+    s.perf.update_age_known=true;s.perf.update_age_ms=900;
+    s.comm_known=false;s.rtu_frames_ok=5;s.mqtt_sessions=2;
+    s.perf.status_period_max_ms=1003;
+    assert(diagnostics_publish_status(d,&s)==HMI_DIAG_OK);
+    assert(diagnostics_snapshot(d,&snap)==HMI_DIAG_OK);
+    const auto &p=snap.status.perf;
+    assert(p.graphics_known&&p.fps_x10==301&&p.render_avg_us==8000&&p.render_max_us==21000);
+    assert(p.render_worst_us==120000&&p.slow_frames==4&&p.frames_total==999);
+    assert(p.memory_known&&p.internal_free==1000&&p.internal_min==800&&p.internal_largest==500);
+    assert(!p.psram_known&&p.psram_free==0&&p.psram_min==0);
+    assert(!p.cpu_known&&p.cpu_load_pct[0]==0&&p.busiest_pct==0);
+    assert(p.stack_known&&p.stack_min_free_bytes==412&&p.task_count==17&&!std::strcmp(p.stack_min_task,"lvgl"));
+    assert(!p.reset_known&&p.reset_reason==HMI_DIAG_RESET_UNKNOWN);
+    assert(p.status_period_max_ms==1003);
+    /* Rate and update age belong to the communication group. */
+    assert(!p.rate_known&&p.updates_per_s_x10==0&&!p.update_age_known&&p.update_age_ms==0);
+    assert(snap.status.rtu_frames_ok==0&&snap.status.mqtt_sessions==0);
+    /* With communication known they pass through. */
+    s.comm_known=true;s.uptime_ms=11;
+    assert(diagnostics_publish_status(d,&s)==HMI_DIAG_OK);
+    assert(diagnostics_snapshot(d,&snap)==HMI_DIAG_OK);
+    assert(snap.status.perf.rate_known&&snap.status.perf.updates_per_s_x10==20);
+    assert(snap.status.perf.update_age_known&&snap.status.perf.update_age_ms==900);
+    assert(snap.status.rtu_frames_ok==5&&snap.status.mqtt_sessions==2);
+    /* Zero is a valid measurement when the group is known. */
+    s=base();s.uptime_ms=12;
+    s.perf.graphics_known=true;s.perf.memory_known=true;s.perf.cpu_known=true;
+    s.perf.psram_known=true;
+    assert(diagnostics_publish_status(d,&s)==HMI_DIAG_OK);
+    assert(diagnostics_snapshot(d,&snap)==HMI_DIAG_OK);
+    assert(snap.status.perf.graphics_known&&snap.status.perf.fps_x10==0&&snap.status.perf.cpu_known);
+    assert(snap.status.perf.psram_known&&snap.status.perf.internal_free==0);
+    /* Impossible combinations are refused and leave the previous snapshot untouched. */
+    auto bad=base();bad.uptime_ms=13;
+    bad.perf.graphics_known=true;bad.perf.render_avg_us=10;bad.perf.render_max_us=5;bad.perf.render_worst_us=5;
+    assert(diagnostics_publish_status(d,&bad)==HMI_DIAG_BAD_ARGUMENT);
+    bad=base();bad.uptime_ms=13;bad.perf.graphics_known=true;bad.perf.render_max_us=9;bad.perf.render_worst_us=8;
+    assert(diagnostics_publish_status(d,&bad)==HMI_DIAG_BAD_ARGUMENT);
+    bad=base();bad.uptime_ms=13;bad.perf.memory_known=true;bad.perf.internal_free=1;bad.perf.internal_min=2;
+    assert(diagnostics_publish_status(d,&bad)==HMI_DIAG_BAD_ARGUMENT);
+    bad=base();bad.uptime_ms=13;bad.perf.psram_known=true;bad.perf.psram_free=1;bad.perf.psram_min=2;
+    assert(diagnostics_publish_status(d,&bad)==HMI_DIAG_BAD_ARGUMENT);
+    bad=base();bad.uptime_ms=13;bad.perf.cpu_known=true;bad.perf.cpu_load_pct[1]=101;
+    assert(diagnostics_publish_status(d,&bad)==HMI_DIAG_BAD_ARGUMENT);
+    bad=base();bad.uptime_ms=13;bad.perf.cpu_known=true;bad.perf.busiest_pct=101;
+    assert(diagnostics_publish_status(d,&bad)==HMI_DIAG_BAD_ARGUMENT);
+    bad=base();bad.uptime_ms=13;bad.perf.reset_known=true;bad.perf.reset_reason=(hmi_diag_reset_t)12;
+    assert(diagnostics_publish_status(d,&bad)==HMI_DIAG_BAD_ARGUMENT);
+    bad=base();bad.uptime_ms=13;std::memset(bad.perf.busiest_task,'x',sizeof bad.perf.busiest_task);
+    assert(diagnostics_publish_status(d,&bad)==HMI_DIAG_BAD_ARGUMENT);
+    assert(diagnostics_snapshot(d,&snap)==HMI_DIAG_OK&&snap.status.uptime_ms==12);
+    diagnostics_destroy(d);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            p=Path(tmp);src=p/"test.cpp";exe=p/("test.exe" if os.name=="nt" else "test")
+            src.write_text(source,encoding="utf-8")
+            cxx=shlex.split(os.environ.get("CXX","c++"))
+            subprocess.run(cxx+["-std=c++17","-Wall","-Wextra","-Werror","-pedantic","-pthread","-fno-exceptions","-fno-rtti",
+                "-I",str(DIAG/"include"),str(src),str(DIAG/"diagnostics_manager.cpp"),"-o",str(exe)],check=True)
+            subprocess.run([str(exe)],check=True)

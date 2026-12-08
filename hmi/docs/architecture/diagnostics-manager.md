@@ -24,3 +24,52 @@ are copied. No history or equipment controls.
 Host tests exercise bounded errors, repeated reports, timestamps, clear,
 overflow, invalid status, stale uptime, and concurrent atomic snapshots.
 Both firmware builds must verify the composition wiring. The Diagnostics page provides System health and GMR Explorer modes. The GUI reads a copied diagnostics snapshot once per refresh (at most once per second during regular updates), without taking a transport lock. System health shows component states, version, uptime, heap, selected transport/source, counters and the full bounded active error list. Explorer labels the transport source as system-wide; individual entity quality remains authoritative. The portable formatting test covers unknown metrics and a full error list. Actual heap/stack and polling timing need bench validation.
+
+## Performance and resource metrics
+
+The status snapshot carries a `perf` block next to the component states. Every
+group has its own "known" flag and an unmeasured group is zeroed on publication,
+so an absent measurement is shown as "unavailable" and never as a zero that
+looks like a reading. Publication refuses only impossible combinations (an
+average above its maximum, a minimum above the free size, a load above 100 %).
+
+| Group | Source | Notes |
+| --- | --- | --- |
+| Display fps, refresh avg/max, worst, slow frames, frame count | `graphics_perf` (LVGL `REFR_START`/`RENDER_START`/`REFR_READY` callbacks) | A frame is a refresh cycle that rendered something, so an unchanged screen reports 0 fps; this is the real update rate, not a fixed panel rate. One-second windows; slow means longer than 33 ms. |
+| Internal RAM and PSRAM free / minimum / largest block | `heap_caps_*` | Largest block shows fragmentation; PSRAM is unknown when none is mapped. |
+| CPU per core, busiest task | FreeRTOS run-time statistics, delta between two one-second samples | Needs `CONFIG_FREERTOS_USE_TRACE_FACILITY` and `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS` (in `sdkconfig.defaults`). Unknown until two samples exist, when a core idle task is missing, or with more than 40 tasks. |
+| Lowest stack of any task, task count | same task table | Names the task, so a stack overflow risk is attributable. |
+| Last reset reason | `esp_reset_reason()` | Panic, watchdogs and brownout are distinguished. |
+| Status period max | System Manager | Longest gap between two periodic publications; a blocked or starved diagnostics task shows here. |
+| Update rate, age of newest signal, RTU frames/bad frames, MQTT messages/sessions/dropped | communication counters | Part of the communication group: unknown when the service is not running. |
+
+Sampling the task table suspends the scheduler for one copy of at most 40
+entries once per second from the low-priority diagnostics task. Measure the
+overhead on the bench before enabling it in production (the options are in
+`sdkconfig.defaults`; without them the CPU and stack groups stay unavailable).
+
+### Serial console
+
+`CONFIG_HMI_DIAG_LOG_INTERVAL_S` (default 10 s, 5 s on the bench build, 0
+disables) makes the System Manager print one line per interval with the tag
+`hmi_perf`:
+
+```
+I (125000) hmi_perf: HMI_PERF up_s=120 sys=ready gfx=ready comm=ready transport=rtu source=alive fps=30.0 frame_ms=8/21/120 slow=2 frames=3600 cpu=34/12 top=lvgl:22 int_b=120000/90000/64000 psram_b=5000000/4000000/3000000 stack_min_b=412@hmi_diag tasks=17 reset=power_on period_max_ms=1003 acc=7 rej=1 hb=3 rtu_ok=11 rtu_crc=0 rtu_bad=0 mqtt_msg=0 mqtt_bad=0 mqtt_sess=0 mqtt_drop=0 gmr_fail=0 rate=2.5 age_ms=900 errs=0 drop=0
+```
+
+Fields are `key=value` without spaces inside values, `na` marks an unmeasured
+value, `frame_ms` is average/maximum/worst-since-boot, memory is
+free/minimum/largest bytes. The line is built from the same copied snapshot as
+the display, so the two can never disagree. Capture it with any serial logger
+and split on spaces to plot a run.
+
+### Host tests
+
+`test_graphics_perf.py` (windowing, idle decay, slow-frame boundary, backwards
+clock), `test_task_load.py` (CPU, stack, counter wrap, missing idle task, rate),
+`test_diagnostics_manager.py` (publication validation, unknown-group zeroing),
+`test_diagnostics_status_model.py` (display text) and `test_diagnostics_log.py`
+(serial line, worst-case length). The ESP-IDF collectors in `graphics_port.c` and
+`system_manager.c` need a firmware build and bench validation of the measured
+values.

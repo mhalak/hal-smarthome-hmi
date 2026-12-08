@@ -81,11 +81,15 @@ static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t
 #include "diagnostic_core_esp.h"
 #include "diagnostic_ids.h"
 #include "diagnostic_legacy.h"
+#include "diagnostics_log.h"
+#include "graphics_perf.h"
+#include "task_load.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
+#include <string.h>
 
 static bool monotonic_ms(uint64_t *out)
 {
@@ -127,7 +131,141 @@ static void observe_fault(bool active,bool *previous,uint32_t code)
     }
     *previous=active;
 }
-static void publish_status(void)
+static hmi_diag_reset_t reset_reason(void)
+{
+    switch(esp_reset_reason()){
+    case ESP_RST_POWERON:return HMI_DIAG_RESET_POWER_ON;
+    case ESP_RST_SW:return HMI_DIAG_RESET_SOFTWARE;
+    case ESP_RST_PANIC:return HMI_DIAG_RESET_PANIC;
+    case ESP_RST_INT_WDT:return HMI_DIAG_RESET_INT_WDT;
+    case ESP_RST_TASK_WDT:return HMI_DIAG_RESET_TASK_WDT;
+    case ESP_RST_WDT:return HMI_DIAG_RESET_OTHER_WDT;
+    case ESP_RST_BROWNOUT:return HMI_DIAG_RESET_BROWNOUT;
+    case ESP_RST_EXT:return HMI_DIAG_RESET_EXTERNAL;
+    case ESP_RST_DEEPSLEEP:return HMI_DIAG_RESET_DEEP_SLEEP;
+    case ESP_RST_UNKNOWN:return HMI_DIAG_RESET_UNKNOWN;
+    default:return HMI_DIAG_RESET_OTHER;
+    }
+}
+/* Per-task CPU and stack figures need FreeRTOS run-time statistics and the trace facility
+ * (sdkconfig.defaults). Without them, or with more tasks than the table holds, the
+ * metrics stay unknown instead of being guessed. Sampling suspends the scheduler for the
+ * duration of one copy, so it runs once per status period from the low-priority task. */
+#if (configGENERATE_RUN_TIME_STATS==1)&&(configUSE_TRACE_FACILITY==1)
+enum { MAX_TASKS=40 };
+static TaskStatus_t raw_tasks[MAX_TASKS];
+static hmi_task_sample_t task_samples[2][MAX_TASKS];
+static size_t task_sample_count[2];
+static unsigned task_sample_index;
+static bool task_have_previous;
+static uint32_t task_previous_total;
+static bool sample_tasks(hmi_task_load_t *load,uint32_t *task_count)
+{
+    configRUN_TIME_COUNTER_TYPE total=0;
+    const UBaseType_t n=uxTaskGetSystemState(raw_tasks,MAX_TASKS,&total);
+    if(!n)return false;
+    hmi_task_sample_t *cur=task_samples[task_sample_index];
+    for(UBaseType_t i=0;i<n;i++){
+        snprintf(cur[i].name,sizeof cur[i].name,"%s",raw_tasks[i].pcTaskName);
+        cur[i].runtime=(uint32_t)raw_tasks[i].ulRunTimeCounter;
+        cur[i].stack_free_bytes=(uint32_t)(raw_tasks[i].usStackHighWaterMark*sizeof(StackType_t));
+    }
+    task_sample_count[task_sample_index]=n;
+    const unsigned other=task_sample_index^1u;
+    const uint32_t total32=(uint32_t)total;
+    hmi_task_load_compute(task_have_previous?task_samples[other]:NULL,task_sample_count[other],
+        cur,n,total32-task_previous_total,load);
+    task_previous_total=total32;
+    task_have_previous=true;
+    task_sample_index=other;
+    *task_count=(uint32_t)n;
+    return true;
+}
+#else
+static bool sample_tasks(hmi_task_load_t *load,uint32_t *task_count)
+{
+    (void)load;(void)task_count;
+    return false;
+}
+#endif
+static void copy_name(char *to,const char *from)
+{
+    snprintf(to,HMI_DIAG_TASK_NAME_CAP,"%s",from);
+}
+static bool last_update_known;
+static uint64_t last_update_ms;
+static void publish_performance(bool periodic)
+{
+    static bool have_previous;
+    static uint64_t previous_uptime_ms;
+    static uint32_t previous_accepted;
+    static uint32_t period_max_ms;
+    hmi_diag_perf_t *perf=&status.perf;
+    memset(perf,0,sizeof *perf);
+    graphics_perf_snapshot_t frames;
+    if(graphics_perf_read(&frames)&&frames.valid){
+        perf->graphics_known=true;
+        perf->fps_x10=frames.fps_x10;
+        perf->render_avg_us=frames.render_avg_us;
+        perf->render_max_us=frames.render_max_us;
+        perf->render_worst_us=frames.render_worst_us;
+        perf->slow_frames=frames.slow_frames;
+        perf->frames_total=frames.frames_total;
+    }
+    /* Free before minimum: the minimum only falls, so it can never exceed a free size read earlier. */
+    perf->memory_known=true;
+    perf->internal_free=heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    perf->internal_min=heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    perf->internal_largest=heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    perf->psram_known=heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0;
+    if(perf->psram_known){
+        perf->psram_free=heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+        perf->psram_min=heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
+        perf->psram_largest=heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+    }
+    hmi_task_load_t load;
+    uint32_t task_count=0;
+    if(periodic&&sample_tasks(&load,&task_count)){
+        perf->cpu_known=load.cpu_known;
+        if(load.cpu_known){
+            for(unsigned c=0;c<HMI_DIAG_CORES;c++)perf->cpu_load_pct[c]=load.core_load_pct[c];
+            perf->busiest_pct=load.busiest_pct;
+            copy_name(perf->busiest_task,load.busiest);
+        }
+        perf->stack_known=load.stack_known;
+        if(load.stack_known){
+            perf->stack_min_free_bytes=load.stack_min_free_bytes;
+            copy_name(perf->stack_min_task,load.stack_min);
+            perf->task_count=task_count;
+        }
+    }
+    perf->reset_known=true;
+    perf->reset_reason=reset_reason();
+    /* Status period and update rate are only meaningful between two periodic samples; the
+     * extra publications during startup would otherwise register as one huge gap. */
+    perf->status_period_max_ms=period_max_ms;
+    if(periodic&&status.uptime_known){
+        if(have_previous&&status.uptime_ms>previous_uptime_ms){
+            const uint64_t gap=status.uptime_ms-previous_uptime_ms;
+            const uint32_t gap32=gap>UINT32_MAX?UINT32_MAX:(uint32_t)gap;
+            if(gap32>period_max_ms)period_max_ms=gap32;
+            perf->status_period_max_ms=period_max_ms;
+            uint32_t rate;
+            if(status.comm_known&&hmi_rate_per_s_x10(previous_accepted,status.updates_accepted,gap,&rate)){
+                perf->rate_known=true;
+                perf->updates_per_s_x10=rate;
+            }
+        }
+        have_previous=true;
+        previous_uptime_ms=status.uptime_ms;
+        previous_accepted=status.updates_accepted;
+    }
+    if(status.comm_known&&status.uptime_known&&last_update_known&&status.uptime_ms>=last_update_ms){
+        perf->update_age_known=true;
+        perf->update_age_ms=status.uptime_ms-last_update_ms;
+    }
+}
+static void publish_status(bool periodic)
 {
     static bool lost,layout_fault;
     status.uptime_known=monotonic_ms(&status.uptime_ms);
@@ -148,6 +286,15 @@ static void publish_status(void)
         status.updates_accepted=counters.updates_accepted;status.updates_rejected=counters.updates_rejected;
         status.heartbeats=counters.heartbeats;status.rtu_crc_errors=counters.rtu_crc_errors;
         status.mqtt_bad_payload=counters.mqtt_bad_payload;status.gmr_write_failures=counters.gmr_write_failures;
+        status.rtu_frames_ok=counters.rtu_frames_ok;status.rtu_bad_frames=counters.rtu_bad_frames;
+        status.mqtt_messages=counters.mqtt_messages;status.mqtt_sessions=counters.mqtt_sessions;
+        status.mqtt_dropped_disconnected=counters.mqtt_dropped_disconnected;
+        last_update_known=false;last_update_ms=0;
+        for(unsigned i=0;i<live.count&&i<COMM_MAX_SIGNALS;i++){
+            if(live.signals[i].state==COMM_STATE_MISSING)continue;
+            if(!last_update_known||live.signals[i].updated_ms>last_update_ms)last_update_ms=live.signals[i].updated_ms;
+            last_update_known=true;
+        }
         const bool source_lost=live.source==COMM_SOURCE_LOST;
         const bool layout=counters.rtu_directory_layout_fault!=0;
         observe_fault(source_lost,&lost,HMI_DIAG_ERR_SOURCE_LOST);
@@ -161,14 +308,37 @@ static void publish_status(void)
             status.communication==HMI_COMPONENT_DEGRADED;
         status.system=degraded?HMI_COMPONENT_DEGRADED:HMI_COMPONENT_READY;
     }
-    (void)diagnostics_publish_status(diag,&status);
+    publish_performance(periodic);
+    const hmi_diag_result_t result=diagnostics_publish_status(diag,&status);
+    static bool rejected_logged;
+    if(result!=HMI_DIAG_OK&&!rejected_logged){
+        rejected_logged=true; /* A rejected status keeps the previous snapshot; say so once. */
+        ESP_LOGW("hmi","Diagnostics status rejected: %d",(int)result);
+    }
+}
+#ifndef CONFIG_HMI_DIAG_LOG_INTERVAL_S
+#define CONFIG_HMI_DIAG_LOG_INTERVAL_S 0
+#endif
+/* Serial console line with every metric, for debugging without the display. */
+static void log_performance(void)
+{
+    static hmi_diag_snapshot_t snapshot;
+    static char line[HMI_DIAG_LOG_LINE_CAP];
+    if(diagnostics_snapshot(diag,&snapshot)==HMI_DIAG_OK&&diagnostics_format_log_line(&snapshot,line,sizeof line))
+        ESP_LOGI("hmi_perf","%s",line);
+    else ESP_LOGW("hmi_perf","performance line unavailable");
 }
 static void diagnostics_task(void *context)
 {
     (void)context;
+    unsigned seconds=0;
     for(;;){
         vTaskDelay(pdMS_TO_TICKS(1000));
-        publish_status();
+        publish_status(true);
+        if(CONFIG_HMI_DIAG_LOG_INTERVAL_S>0&&++seconds>=(unsigned)CONFIG_HMI_DIAG_LOG_INTERVAL_S){
+            seconds=0;
+            log_performance();
+        }
     }
 }
 /* Capability-specific measurements distinguish internal memory pressure from
@@ -215,7 +385,7 @@ void system_manager_start(void)
     status.graphics=HMI_COMPONENT_STARTING;status.communication=HMI_COMPONENT_STARTING;
     const esp_app_desc_t *app=esp_app_get_description();
     if(app)snprintf(status.version,sizeof status.version,"%.*s",(int)sizeof status.version-1,app->version);
-    publish_status();
+    publish_status(false);
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     /* Separate bench-only namespace and synthetic range. Never load these
      * records into production or enable real communication. */
@@ -275,7 +445,7 @@ void system_manager_start(void)
     if(graphics!=GRAPHICS_READY){
         status.system=HMI_COMPONENT_FAILED;
         fault_detail(HMI_DIAG_GRAPHICS,HMI_DIAG_ERR_BOOT,HMI_DIAG_CRITICAL,&(const int32_t){(int32_t)graphics});
-        publish_status();
+        publish_status(false);
         ESP_LOGE("hmi","Graphics startup failed: %d",(int)graphics);
     }
     ESP_ERROR_CHECK(graphics==GRAPHICS_READY?ESP_OK:ESP_FAIL);
@@ -324,10 +494,11 @@ void system_manager_start(void)
     volatile unsigned char *secret=(volatile unsigned char *)&live_config;
     for(size_t i=0;i<sizeof live_config;i++)secret[i]=0;
 #endif
-    publish_status();
-    if(xTaskCreate(diagnostics_task,"hmi_diag",4096,NULL,tskIDLE_PRIORITY+1,NULL)!=pdPASS){
+    publish_status(false);
+    if(xTaskCreate(diagnostics_task,"hmi_diag",6144,NULL,tskIDLE_PRIORITY+1,NULL)!=pdPASS){
         fault(HMI_DIAG_SYSTEM,HMI_DIAG_ERR_TASK,HMI_DIAG_ERROR);
         status.system=HMI_COMPONENT_DEGRADED;
+        publish_performance(false);
         (void)diagnostics_publish_status(diag,&status);
         ESP_LOGW("hmi","Diagnostics task unavailable; initial snapshot only");
     }
