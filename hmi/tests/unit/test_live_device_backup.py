@@ -21,6 +21,17 @@ def record(config=GOOD):
     return b'HLC1' + b''.join(str(config.get(k,'')).encode().ljust(n,b'\0') for k,n in fields)
 
 
+PHASES = dict(t3='example/l1_current', t4='example/l2_current', t5='example/l3_current',
+              t6='example/l1_power', t7='example/l2_power', t8='example/l3_power')
+
+
+def record_v2(config=GOOD):
+    fields = [('hb_ms',7), ('wifi_ssid',33), ('wifi_pass',64), ('mqtt_uri',128),
+              ('mqtt_user',64), ('mqtt_pass',64), ('mqtt_cid',33), ('t_hb',96),
+              *((k,96) for k in ('t0','t1','t2','t3','t4','t5','t6','t7','t8'))]
+    return b'HLC2' + b''.join(str(config.get(k,'')).encode().ljust(n,b'\0') for k,n in fields)
+
+
 def entry(ns, typ, key, data, span=1, chunk=255):
     h = bytes([ns,typ,span,chunk]) + b'\xff'*4 + key.encode().ljust(16,b'\0') + data
     return h[:4] + crc32(h[:4]+h[8:],0xffffffff).to_bytes(4,'little') + h[8:]
@@ -63,6 +74,21 @@ class DeviceBackupTest(unittest.TestCase):
         self.assertEqual(config_rows(cfg), config_rows(GOOD))
         self.assertNotIn(GOOD['mqtt_pass'], export_yaml(cfg))
         self.assertIn(GOOD['mqtt_pass'], export_yaml(cfg, True))
+
+    def test_v2_record_with_phase_topics(self):
+        config = {**GOOD, **PHASES}
+        blob = record_v2(config)
+        self.assertEqual(len(blob), 1357)
+        self.assertEqual(config_rows(decode_record(blob)), config_rows(config))
+        self.assertEqual(config_rows(decode_record(record_v2())), config_rows(GOOD))
+        image = partition([namespace(),payload(1,0x42,'live_config',blob[:700],0)],
+                          [payload(1,0x42,'live_config',blob[700:],1),index(blob,2)])
+        self.assertEqual(config_rows(decode_partition(image)), config_rows(config))
+        for bad in (blob[:781], record()[:4] + blob[4:], blob + b'\0', b'HLC3' + blob[4:]):
+            with self.assertRaises(ValueError):
+                decode_record(bad)
+        with self.assertRaises(ValueError):
+            decode_record(record_v2({**config, 't5': config['t3']}))
 
     def test_legacy_and_record_precedence(self):
         legacy = [payload(1,0x21,k,str(v).encode()+b'\0') for k,v in config_rows(GOOD).items()]

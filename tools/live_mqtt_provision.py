@@ -18,7 +18,9 @@ PARTITION_SIZE = 0x6000
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = {"wifi_ssid", "wifi_pass", "mqtt_uri"}
 POWER_TOPICS = ("t0", "t1", "t2")
-TOPICS = ("t_hb", *POWER_TOPICS)
+# L1..L3 current (A), then L1..L3 power (W): signal mapping order after the power topics.
+PHASE_TOPICS = ("t3", "t4", "t5", "t6", "t7", "t8")
+TOPICS = ("t_hb", *POWER_TOPICS, *PHASE_TOPICS)
 OPTIONAL = {"hb_ms", "mqtt_user", "mqtt_pass", "mqtt_cid", *TOPICS}
 
 

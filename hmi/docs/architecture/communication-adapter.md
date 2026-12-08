@@ -65,7 +65,7 @@ One topic per signal with a plain decimal number (`-1500`, `75.5`); empty payloa
 
 ## Signal mapping
 
-`shared/config/communication_signal_mapping.v1.json` is the versioned production mapping **proposal**. Canonical IDs follow the energy contract (`pv_power`, `grid_power`, `house_power`; watts; grid positive = import). Every transport assignment is `null`: MQTT topics, heartbeat topic, RTU slave address and bank base. The adapter refuses to start a transport with an unassigned field (`unassigned_mqtt` / `unassigned_rtu`); starting the built-in production mapping fails by design. Bank offsets are an HMI-side layout proposal, not equipment registers. `shared/fixtures/communication/v1/test_mapping.json` is a synthetic mapping for tests only.
+`shared/config/communication_signal_mapping.v1.json` is the versioned production mapping **proposal**. Canonical IDs follow the energy contract (`pv_power`, `grid_power`, `house_power`; watts; grid positive = import), followed by the optional per-phase meter readings `l1_current`..`l3_current` (U16, one decimal, A) and `l1_power`..`l3_power` (S32, signed W). The phase signals were appended: the existing offsets, validity bits and GMR handles are unchanged, and the proposed bank grew to commit offset 18. Every transport assignment is `null`: MQTT topics, heartbeat topic, RTU slave address and bank base. The adapter refuses to start a transport with an unassigned field (`unassigned_mqtt` / `unassigned_rtu`); starting the built-in production mapping fails by design. Bank offsets are an HMI-side layout proposal, not equipment registers. `shared/fixtures/communication/v1/test_mapping.json` is a synthetic mapping for tests only.
 
 ## Gateway compatibility (reference Modbus-MQTT gateway implementation)
 

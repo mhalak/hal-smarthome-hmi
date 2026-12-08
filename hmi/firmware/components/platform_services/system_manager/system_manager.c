@@ -9,15 +9,15 @@
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
 #include "hmi_live_config.h"
 #include "hmi_live_editor.h"
-/* Keep the roughly 800-byte boot record off the main task's stack. */
+/* Keep the roughly 1.4 KB boot record off the main task's stack. */
 static hmi_live_config_t live_config;
 
 static void configure_sensor_registers(void)
 {
     const comm_mapping_t *map=comm_production_mapping();
-    int offsets[4]={1,-1,-1,-1}; /* 1 is the heartbeat in the telemetry-bank header. */
-    int widths[4]={1,0,0,0};
-    for(unsigned i=0;i<3&&i<map->signal_count;i++){
+    int offsets[PRODUCT_UI_SENSOR_TOPICS]={1,-1,-1,-1,-1,-1,-1,-1,-1,-1}; /* 1 is the heartbeat in the telemetry-bank header. */
+    int widths[PRODUCT_UI_SENSOR_TOPICS]={1};
+    for(unsigned i=0;i+1<PRODUCT_UI_SENSOR_TOPICS&&i<map->signal_count;i++){
         const comm_signal_def_t *signal=&map->signals[i];
         offsets[i+1]=signal->reg_offset;
         widths[i+1]=(signal->type==COMM_SIGNAL_S32||signal->type==COMM_SIGNAL_U32)?2:1;

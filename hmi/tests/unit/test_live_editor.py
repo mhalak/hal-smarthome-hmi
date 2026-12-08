@@ -290,7 +290,8 @@ int main(int argc,char **argv){
             frame = encode_import(dict(wifi_ssid="Imported", wifi_pass="imported-password",
                 mqtt_uri="mqtts://broker.example", mqtt_user="reader", mqtt_pass="imported-secret",
                 t_hb="imported/hb", t0="imported/pv", t1="imported/grid", t2="imported/house"))
-            self.assertEqual(len(frame), 789)
+            self.assertEqual(len(frame), 1365)
+            self.assertEqual(frame[4:8], b"HLC2")
             self.assertEqual(decode_record(frame[4:-4])["wifi_ssid"], "Imported")
             self.assertEqual(int.from_bytes(frame[-4:], "little"), crc32(frame[:-4]))
             path = p / "frame.bin"

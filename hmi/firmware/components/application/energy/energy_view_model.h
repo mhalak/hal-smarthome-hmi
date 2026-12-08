@@ -50,6 +50,10 @@ typedef struct {
     bool battery_installed;
     energy_display_reading_t battery;
     energy_display_quantity_t battery_soc;      /* percent, 0..100 */
+    /* Optional per-phase meter readings, L1..L3. The reading's value is in A
+     * for current and in W for power (signed: positive import). Missing when
+     * the meter or topic is not configured. */
+    energy_display_reading_t phase_current[3],phase_power[3];
     /* Footer day counters in kWh; no live source yet, shown as "--". */
     energy_display_quantity_t pv_today,house_today,tariff_high,tariff_low;
 } energy_display_data_t;

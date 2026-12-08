@@ -58,6 +58,24 @@ int main(void)
     energy_gmr_read(r,1,&d);
     assert(d.pv.state==ENERGY_DISPLAY_INVALID&&d.grid.watts==10&&d.house.state==ENERGY_DISPLAY_MISSING);
     gmr_destroy(r);
+    // Per-phase readings: currents in A, powers in signed W; a wrong unit is invalid.
+    energy_gmr_read(NULL,0,&d);
+    assert(d.phase_current[0].state==ENERGY_DISPLAY_MISSING&&d.phase_power[2].state==ENERGY_DISPLAY_MISSING);
+    r=gmr_create(16);assert(r);
+    reg(r,"energy.l1_current",4,"A");reg(r,"energy.l2_current",5,"A");reg(r,"energy.l3_current",6,"W");
+    reg(r,"energy.l1_power",7,"W");reg(r,"energy.l3_power",9,"W");
+    write(r,4,GMR_VALID,12.4,t);write(r,5,GMR_VALID,0,t);write(r,6,GMR_VALID,3,t);
+    write(r,7,GMR_VALID,-1500,t);write(r,9,GMR_VALID,2800,t);
+    energy_gmr_read(r,t,&d);
+    assert(d.phase_current[0].state==ENERGY_DISPLAY_VALID&&fabs(d.phase_current[0].watts-12.4)<1e-9);
+    assert(d.phase_current[1].state==ENERGY_DISPLAY_VALID&&d.phase_current[1].watts==0);
+    assert(d.phase_current[2].state==ENERGY_DISPLAY_INVALID);
+    assert(d.phase_power[0].watts==-1500&&d.phase_power[1].state==ENERGY_DISPLAY_MISSING&&d.phase_power[2].watts==2800);
+    assert(d.pv.state==ENERGY_DISPLAY_MISSING&&d.grid.state==ENERGY_DISPLAY_MISSING);
+    write(r,4,GMR_VALID,-1,t+1);
+    energy_gmr_read(r,t+1,&d);
+    assert(d.phase_current[0].state==ENERGY_DISPLAY_INVALID&&d.phase_power[0].watts==-1500);
+    gmr_destroy(r);
     // Bench registry is explicitly simulator-owned; no transport writer.
     r=gmr_create(8);assert(energy_gmr_bench_register(r)==GMR_OK);
     for(unsigned i=0;i<4;i++){

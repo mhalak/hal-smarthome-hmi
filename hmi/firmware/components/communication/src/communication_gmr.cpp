@@ -30,6 +30,7 @@ static bool build_descriptor(const comm_signal_def_t &s, gmr_handle_t first_hand
     snprintf(d->group, sizeof d->group, "%s", s.group);
     snprintf(d->owner, sizeof d->owner, "communication");
     if (ends_with(s.id, "_power")) snprintf(d->unit, sizeof d->unit, "W");
+    else if (ends_with(s.id, "_current")) snprintf(d->unit, sizeof d->unit, "A");
     d->type = s.type == COMM_SIGNAL_BOOL ? GMR_BOOL : GMR_F64;
     d->read_mask = GMR_LOCAL | GMR_TRANSPORT | GMR_SIMULATOR | GMR_SYSTEM;
     d->write_mask = GMR_TRANSPORT;              /* telemetry producer only */
