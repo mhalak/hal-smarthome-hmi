@@ -758,12 +758,29 @@ static const char *const view_icons[VIEW_COUNT] = {
     [DIAGNOSTICS_PAGE] = LV_SYMBOL_WARNING,
 };
 
+/* Page accents, matching the V3 palette (Energy uses the solar colour). */
+static const uint32_t view_colors[VIEW_COUNT] = {
+    [ENERGY_PAGE] = 0xEDC35B,
+#if CONFIG_HMI_ENABLE_WATER
+    [WATER_PAGE] = 0x49BDE9,
+#endif
+#if CONFIG_HMI_ENABLE_HEATING
+    [HEATING_PAGE] = 0xE07A8F,
+#endif
+#if CONFIG_HMI_ENABLE_VRF
+    [VRF_PAGE] = 0x59AAA5,
+#endif
+    [CABINET_PAGE] = 0xA6A0FA,
+    [DIAGNOSTICS_PAGE] = 0xEDAA53,
+};
+
 static void view_header(lv_obj_t *view, const char *title, unsigned page)
 {
     const hmi_view_header_actions_t actions = {
          .navigate = navigate, .previous = (void *)&previous_direction,
         .next = (void *)&next_direction, .settings = open_settings,
         .select = select_view, .page_names = view_names, .page_icons = view_icons,
+        .page_colors = view_colors,
         .connectivity = &connectivity[page]
     };
     mode_labels[page] = hmi_view_header_create(view, title, page, VIEW_COUNT, &actions);

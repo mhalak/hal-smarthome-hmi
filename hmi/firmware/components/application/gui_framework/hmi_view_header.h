@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 #include "lvgl.h"
 
 #ifdef __cplusplus
@@ -21,6 +22,7 @@ typedef struct {
     lv_event_cb_t select;        /* user data: page index */
     const char *const *page_names;
     const char *const *page_icons;
+    const uint32_t *page_colors; /* 0xRRGGBB per page; NULL: monochrome */
     hmi_view_header_connectivity_t *connectivity; /* optional, GUI-owned */
 } hmi_view_header_actions_t;
 

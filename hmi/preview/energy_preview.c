@@ -46,7 +46,11 @@ int main(int argc, char **argv)
         [ENERGY_PAGE] = LV_SYMBOL_CHARGE, [CABINET_PAGE] = LV_SYMBOL_LIST,
         [DIAGNOSTICS_PAGE] = LV_SYMBOL_WARNING,
     };
-    const hmi_view_header_actions_t actions = {.page_names = names, .page_icons = icons};
+    const uint32_t colors[VIEW_COUNT] = {
+        [ENERGY_PAGE] = 0xEDC35B, [CABINET_PAGE] = 0xA6A0FA, [DIAGNOSTICS_PAGE] = 0xEDAA53,
+    };
+    const hmi_view_header_actions_t actions = {.page_names = names, .page_icons = icons,
+                                               .page_colors = colors};
     lv_obj_t *mode = hmi_view_header_create(view, "ENERGY OVERVIEW", ENERGY_PAGE, VIEW_COUNT, &actions);
     lv_label_set_text(mode, "MANUAL");
     energy_overview_create(view);
