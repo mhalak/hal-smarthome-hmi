@@ -614,6 +614,14 @@
         {
           "name": "comm_service_start_with_source",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_service_wifi_scan",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_service_wifi_connected",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
@@ -843,6 +851,22 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "hmi_live_config_wifi_valid",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_config_mqtt_valid",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_config_load_pending",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_config_save_pending",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "hmi_live_config_get",
           "state": "IMPLEMENTED"
         },
@@ -884,6 +908,34 @@
         },
         {
           "name": "hmi_live_editor_apply",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_saved",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_apply_section",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_apply_group",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_bind_scanner",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_scan",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_bind_test",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_live_editor_test",
           "state": "IMPLEMENTED"
         },
         {

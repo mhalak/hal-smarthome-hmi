@@ -1,4 +1,5 @@
 #include "communication_settings.h"
+#include "communication_core.h"
 #include "communication_mqtt_named.h"
 
 #include <stdio.h>
@@ -154,7 +155,7 @@ extern "C" comm_error_t comm_network_validate(const comm_network_t *net)
     return net && net->wifi_ssid[0] && uri_ok(net->mqtt_uri) ? COMM_OK : COMM_ERR_NETWORK;
 }
 
-extern "C" comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn get, void *ctx)
+static comm_error_t load_settings(comm_settings_t *out, comm_kv_get_fn get, void *ctx, bool live_mqtt)
 {
     memset(out, 0, sizeof *out);
     out->rtu_directory_base = -1;
@@ -181,6 +182,7 @@ extern "C" comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn 
     if (f == kBad || (f == kPresent && !parse_uint(v, 4294967295ull, &n))) return COMM_ERR_SETTING;
     if (f == kPresent) out->config.heartbeat_timeout_ms = (uint32_t)n;
 
+    if (live_mqtt && out->config.transport != COMM_TRANSPORT_MQTT) return COMM_ERR_SETTING;
     if (out->config.transport == COMM_TRANSPORT_MODBUS_RTU) {
         const comm_error_t e = load_rtu(out, get, ctx);
         if (e != COMM_OK) return e;
@@ -202,7 +204,18 @@ extern "C" comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn 
         if (pf == kBad || (pf == kPresent && !smarthome::detail::NamedMqtt::prefix_valid(pfx))) return COMM_ERR_SETTING;
         if (pf == kPresent) strcpy(out->named_prefix, pfx);
     }
-    return comm_validate_config(&out->config);
+    return smarthome::detail::validate_config(out->config, live_mqtt);
+}
+
+extern "C" comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn get, void *ctx)
+{
+    return load_settings(out, get, ctx, false);
+}
+
+extern "C" comm_error_t comm_settings_load_live_mqtt(comm_settings_t *out, comm_kv_get_fn get, void *ctx)
+{
+    const comm_error_t result = load_settings(out, get, ctx, true);
+    return result == COMM_OK ? comm_live_mqtt_validate(out) : result;
 }
 
 extern "C" comm_error_t comm_live_mqtt_validate(const comm_settings_t *settings)
@@ -210,6 +223,6 @@ extern "C" comm_error_t comm_live_mqtt_validate(const comm_settings_t *settings)
     if (!settings || settings->config.transport != COMM_TRANSPORT_MQTT ||
         settings->named_prefix[0]) return COMM_ERR_SETTING;
     if (comm_network_validate(&settings->net) != COMM_OK ||
-        !settings->net.mqtt_user[0] || !settings->net.mqtt_pass[0]) return COMM_ERR_NETWORK;
+        (!settings->net.mqtt_user[0] && settings->net.mqtt_pass[0])) return COMM_ERR_NETWORK;
     return COMM_OK;
 }

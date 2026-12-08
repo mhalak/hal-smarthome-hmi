@@ -7,7 +7,7 @@ import argparse
 from pathlib import Path
 from zlib import crc32
 
-from live_mqtt_provision import (PARTITION_SIZE, config_rows, export_yaml,
+from live_mqtt_provision import (OPTIONAL, PARTITION_SIZE, config_rows, export_yaml,
                                  private_path, write_private)
 
 FIELDS = (('hb_ms', 7), ('wifi_ssid', 33), ('wifi_pass', 64),
@@ -30,7 +30,7 @@ def checksum(data):
     return crc32(data, 0xffffffff)
 
 
-def decode_record(data):
+def unpack_record(data):
     require(len(data) == 781 and data[:4] == b'HLC1')
     position = 4
     config = {}
@@ -39,10 +39,29 @@ def decode_record(data):
         position += width
         value, terminator, rest = raw.partition(b'\0')
         require(terminator and not any(rest))
-        if key != 'mqtt_cid' or value:
+        if key == 'hb_ms' or key not in OPTIONAL or value:
             config[key] = value.decode('ascii')
+    return config
+
+
+def decode_record(data):
+    config = unpack_record(data)
     config_rows(config)
     return config
+
+
+def read_blob(chunks, indexes, blobs):
+    if blobs:
+        require(len(blobs) == 1 and not indexes and not chunks)
+        return blobs[0]
+    require(len(indexes) == 1)
+    index = indexes[0]
+    count, start = index[4:6]
+    require(count > 0 and start in (0,128) and start+count <= start+127)
+    require(set(chunks) == set(range(start,start+count)))
+    data = b''.join(chunks[i] for i in range(start,start+count))
+    require(len(data) == uint(index[:4]))
+    return data
 
 
 def written_entries(image):
@@ -95,13 +114,15 @@ def decode_partition(image):
                   if ns == 0 and typ == 1 and chunk == 255]
     require(len(namespaces) == 1 and namespaces[0][0] == 'comm' and 1 <= namespaces[0][1] <= 254)
     comm = namespaces[0][1]
-    legacy, chunks, indexes, blobs = {}, {}, [], []
+    legacy = {}
+    records = {}
     for ns, typ, key, chunk, data in entries:
         if ns == 0:
             require(typ == 1 and key == 'comm' and chunk == 255)
             continue
         require(ns == comm)
-        if key == 'live_config':
+        if key in ('live_config', 'live_pending'):
+            chunks, indexes, blobs = records.setdefault(key, ({}, [], []))
             if typ == 0x42:
                 require(chunk not in chunks)
                 chunks[chunk] = data
@@ -118,18 +139,11 @@ def decode_partition(image):
                     key in {k for k, _ in FIELDS} | {'transport'})
             require(data.endswith(b'\0') and b'\0' not in data[:-1])
             legacy[key] = data[:-1].decode('ascii')
-    if indexes or blobs or chunks:
-        if blobs:
-            require(len(blobs) == 1 and not indexes and not chunks)
-            return decode_record(blobs[0])
-        require(len(indexes) == 1)
-        index = indexes[0]
-        count, start = index[4:6]
-        require(count > 0 and start in (0,128) and start+count <= start+127)
-        require(set(chunks) == set(range(start,start+count)))
-        data = b''.join(chunks[i] for i in range(start,start+count))
-        require(len(data) == uint(index[:4]))
-        return decode_record(data)
+    if 'live_pending' in records:
+        # Validate its framing without including unactivated credentials.
+        unpack_record(read_blob(*records['live_pending']))
+    if 'live_config' in records:
+        return decode_record(read_blob(*records['live_config']))
     require(legacy.pop('transport', None) == 'mqtt')
     config_rows(legacy)
     return legacy

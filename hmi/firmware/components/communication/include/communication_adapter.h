@@ -26,7 +26,7 @@ public:
 
     /* Validates the configuration and mapping, then initializes only the selected
      * transport. On error nothing is started. */
-    comm_error_t start(const comm_config_t &config, uint64_t now_ms);
+    comm_error_t start(const comm_config_t &config, uint64_t now_ms, bool live_mqtt = false);
     /* Marks everything this adapter wrote stale in the registry (at now_ms), then stops. False
      * if some entity could not be invalidated. */
     bool stop(uint64_t now_ms);

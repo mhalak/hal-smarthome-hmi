@@ -41,11 +41,13 @@ typedef struct {
     energy_display_hour_t history[ENERGY_HISTORY_HOURS];
 } draw_state_t;
 static draw_state_t state;
+static bool show_pv=true,show_grid=true,show_house=true;
 
 typedef struct { lv_obj_t *row,*dot,*name,*value,*track,*fill; } row_t;
 static row_t rows[ROWS];
 static lv_obj_t *body,*list,*no_consumers,*sim_label;
-static lv_obj_t *pv_value,*pv_state,*grid_value,*grid_state;
+static lv_obj_t *pv_value,*pv_caption,*pv_state,*grid_value,*grid_caption,*grid_state;
+static lv_obj_t *legend_pv,*legend_grid,*legend_house;
 static lv_obj_t *bat_value,*bat_caption,*bat_state,*bat_soc;
 static lv_obj_t *house_value,*house_caption,*house_state,*scale[4];
 static lv_obj_t *foot_pv,*foot_house,*foot_tariff;
@@ -183,39 +185,43 @@ static void draw_flow(lv_layer_t *l)
     const energy_flows_t f=state.flows;
     const pt_t pv[]={{125,105},{180,105},{180,161},{224,161}};
     const pt_t grid[]={{125,220},{180,220},{180,161}};
-    polyline(l,pv,4,flow_color(f.pv,C_PV),3);
-    polyline(l,grid,3,flow_color(f.grid,C_GRID),3);
-    if(f.pv==ENERGY_FLOW_TO_BUS)arrow(l,pv[3],1,0,C_PV);
-    if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
-    if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[2],0,-1,C_GRID);
+    if(show_pv){
+        polyline(l,pv,4,flow_color(f.pv,C_PV),3);
+        if(f.pv==ENERGY_FLOW_TO_BUS)arrow(l,pv[3],1,0,C_PV);
+        circle(l,PV_C,44,C_NODE,state.valid_pv?C_PV:C_RIM,3);
+        solar_icon(l,PV_C,state.valid_pv?C_PV:C_MUTED);
+    }
+    if(show_grid){
+        polyline(l,grid,3,flow_color(f.grid,C_GRID),3);
+        if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
+        if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[2],0,-1,C_GRID);
+        circle(l,GRID_C,44,C_NODE,state.valid_grid?C_GRID:C_RIM,3);
+        grid_icon(l,GRID_C,state.valid_grid?C_GRID:C_MUTED);
+    }
     pt_t house=HOUSE_C;
     int32_t ring=59;
     if(state.battery){
         const pt_t bat[]={{299,105},{224,105},{224,161}};
         const pt_t load[]={{224,161},{224,220},{290,220}};
         polyline(l,bat,3,flow_color(f.battery,C_BATTERY),3);
-        polyline(l,load,3,flow_color(f.house,C_HOUSE),3);
+        if(show_house)polyline(l,load,3,flow_color(f.house,C_HOUSE),3);
         if(f.battery==ENERGY_FLOW_FROM_BUS)arrow(l,bat[0],1,0,C_BATTERY);
         if(f.battery==ENERGY_FLOW_TO_BUS)arrow(l,bat[2],0,1,C_BATTERY);
-        if(f.house==ENERGY_FLOW_FROM_BUS)arrow(l,load[2],1,0,C_HOUSE);
+        if(show_house&&f.house==ENERGY_FLOW_FROM_BUS)arrow(l,load[2],1,0,C_HOUSE);
         house=HOUSE_BAT_C;
         ring=47;
-    }else{
+    }else if(show_house){
         const pt_t load[]={{224,161},{275,161}};
         polyline(l,load,2,flow_color(f.house,C_HOUSE),3);
         if(f.house==ENERGY_FLOW_FROM_BUS)arrow(l,load[1],1,0,C_HOUSE);
     }
-    circle(l,JUNCTION,5,C_JUNCTION,C_JUNCTION,0);
-
-    circle(l,PV_C,44,C_NODE,state.valid_pv?C_PV:C_RIM,3);
-    solar_icon(l,PV_C,state.valid_pv?C_PV:C_MUTED);
-    circle(l,GRID_C,44,C_NODE,state.valid_grid?C_GRID:C_RIM,3);
-    grid_icon(l,GRID_C,state.valid_grid?C_GRID:C_MUTED);
+    if(show_pv||show_grid||show_house||state.battery)circle(l,JUNCTION,5,C_JUNCTION,C_JUNCTION,0);
     if(state.battery){
         circle(l,BAT_C,44,C_NODE,state.valid_battery?C_BATTERY:C_RIM,3);
         battery_icon(l,BAT_C,state.valid_battery?C_BATTERY:C_MUTED,state.soc);
     }
     /* House: filled disc, neutral track, then consumer segments. */
+    if(!show_house)return;
     circle(l,house,ring,C_RING_FILL,C_RING_FILL,0);
     arc(l,house,ring+5,9,0,360,C_RING_TRACK);
     for(size_t i=0;i<state.segments;i++)
@@ -243,18 +249,18 @@ static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
 
 static void draw_chart(lv_layer_t *l)
 {
-    line(l,(pt_t){345,301},(pt_t){369,301},C_PV,3);
-    line(l,(pt_t){479,301},(pt_t){503,301},C_HOUSE,3);
-    line(l,(pt_t){628,301},(pt_t){652,301},C_GRID,3);
+    if(show_pv)line(l,(pt_t){345,301},(pt_t){369,301},C_PV,3);
+    if(show_house)line(l,(pt_t){479,301},(pt_t){503,301},C_HOUSE,3);
+    if(show_grid)line(l,(pt_t){628,301},(pt_t){652,301},C_GRID,3);
     for(int32_t x=PLOT_L;x<=PLOT_R;x+=(PLOT_R-PLOT_L)/4)
         line(l,(pt_t){x,PLOT_T},(pt_t){x,PLOT_B},C_RIM,1);
     for(int32_t k=0;k<4;k++){
         const int32_t y=PLOT_T+k*(PLOT_B-PLOT_T)/3;
         line(l,(pt_t){PLOT_L,y},(pt_t){PLOT_R,y},k==2?C_ZERO:C_RIM,1);
     }
-    draw_series(l,0,C_PV);
-    draw_series(l,1,C_HOUSE);
-    draw_series(l,2,C_GRID);
+    if(show_pv)draw_series(l,0,C_PV);
+    if(show_house)draw_series(l,1,C_HOUSE);
+    if(show_grid)draw_series(l,2,C_GRID);
 }
 
 static void draw_body(lv_event_t *e)
@@ -467,6 +473,13 @@ static void cycle_bench(lv_event_t *event)
 }
 #endif
 
+void energy_overview_configure_power(bool pv,bool grid,bool house)
+{
+    show_pv=pv;
+    show_grid=grid;
+    show_house=house;
+}
+
 void energy_overview_create(lv_obj_t *parent)
 {
     body=plain(parent,0,0,BODY_W,BODY_H);
@@ -479,10 +492,10 @@ void energy_overview_create(lv_obj_t *parent)
 
     /* Flow nodes: value and caption under the icon. */
     pv_value=text(body,"-- kW",C_MUTED,f14,PV_C.x,PV_C.y+13,mid,76);
-    text(body,"SOLAR",C_CAPTION,f8,PV_C.x,PV_C.y+24,mid,58);
+    pv_caption=text(body,"SOLAR",C_CAPTION,f8,PV_C.x,PV_C.y+24,mid,58);
     pv_state=text(body,"",C_CAPTION,f8,PV_C.x,PV_C.y+33,mid,52);
     grid_value=text(body,"-- kW",C_MUTED,f14,GRID_C.x,GRID_C.y+13,mid,76);
-    text(body,"GRID",C_CAPTION,f8,GRID_C.x,GRID_C.y+24,mid,58);
+    grid_caption=text(body,"GRID",C_CAPTION,f8,GRID_C.x,GRID_C.y+24,mid,58);
     grid_state=text(body,"",C_CAPTION,f8,GRID_C.x,GRID_C.y+33,mid,52);
     bat_soc=text(body,"--%",C_MUTED,f12,BAT_C.x+26,BAT_C.y-16,mid,44);
     bat_value=text(body,"-- kW",C_MUTED,f14,BAT_C.x,BAT_C.y+8,mid,76);
@@ -515,9 +528,9 @@ void energy_overview_create(lv_obj_t *parent)
 
     /* 24-hour chart labels; lines and grid are drawn in draw_chart(). */
     text(body,"LAST 24 HOURS",C_TEXT,f18,23,306,left,220);
-    text(body,"Solar",C_CAPTION,f12,376,305,left,70);
-    text(body,"House",C_CAPTION,f12,510,305,left,70);
-    text(body,"Grid",C_CAPTION,f12,659,305,left,70);
+    legend_pv=text(body,"Solar",C_CAPTION,f12,376,305,left,70);
+    legend_house=text(body,"House",C_CAPTION,f12,510,305,left,70);
+    legend_grid=text(body,"Grid",C_CAPTION,f12,659,305,left,70);
     text(body,"kW",C_UNIT,f10,23,323,left,30);
     for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f10,43,PLOT_T+4+(PLOT_B-PLOT_T)*(int32_t)i/3,right,40);
     static const char *const hours[]={"-24h","-18h","-12h","-6h","Now"};
@@ -528,6 +541,12 @@ void energy_overview_create(lv_obj_t *parent)
     foot_house=text(body,"",C_HOUSE,f12,290,440,left,260);
     foot_tariff=text(body,"",C_FOOTER,f12,785,440,right,220);
     sim_label=text(body,"SIMULATION - NOT LIVE",C_WARN,f12,560,440,mid,170);
+    lv_obj_t *const pv_widgets[]={pv_value,pv_caption,pv_state,legend_pv,foot_pv};
+    lv_obj_t *const grid_widgets[]={grid_value,grid_caption,grid_state,legend_grid};
+    lv_obj_t *const house_widgets[]={house_value,house_caption,house_state,legend_house,foot_house};
+    for(size_t i=0;i<sizeof pv_widgets/sizeof *pv_widgets;i++)show(pv_widgets[i],show_pv);
+    for(size_t i=0;i<sizeof grid_widgets/sizeof *grid_widgets;i++)show(grid_widgets[i],show_grid);
+    for(size_t i=0;i<sizeof house_widgets/sizeof *house_widgets;i++)show(house_widgets[i],show_house);
 
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     /* Bench only: tap the flow card to cycle the demonstration cases. */

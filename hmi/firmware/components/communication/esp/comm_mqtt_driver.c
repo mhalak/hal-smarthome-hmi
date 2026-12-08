@@ -7,6 +7,7 @@
  * logged. No automatic failover: this driver exists only when the MQTT transport is the
  * configured one, and the UART is never touched. */
 #include <stdio.h>
+#include <stdatomic.h>
 #include <string.h>
 
 #include "esp_event.h"
@@ -16,6 +17,9 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "mqtt_client.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "sdkconfig.h"
 
 #ifdef CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
 #include "esp_crt_bundle.h"
@@ -35,6 +39,9 @@ static char s_client_id[COMM_CLIENT_ID_MAX + 1];
 static esp_netif_t *s_netif;
 static bool s_wifi_inited, s_handlers;
 static bool s_wifi_ready; /* guarded by comm_service_lock() */
+static atomic_bool s_broker_connected;
+
+bool comm_service_mqtt_broker_connected(void) { return atomic_load(&s_broker_connected); }
 
 void comm_mqtt_driver_stats(comm_mqtt_session_stats_t *out) { *out = s_session.stats; }
 bool comm_mqtt_driver_wifi_ready(void) { return s_wifi_ready; }
@@ -43,6 +50,7 @@ bool comm_mqtt_driver_wifi_ready(void) { return s_wifi_ready; }
 static void session_lost(bool wifi_lost)
 {
     comm_service_lock();
+    atomic_store(&s_broker_connected, false);
     if (wifi_lost) s_wifi_ready = false;
     comm_mqtt_session_end(&s_session);
     comm_adapter_on_mqtt_connection(comm_service_now_ms(), false);
@@ -57,6 +65,7 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     switch ((esp_mqtt_event_id_t)id) {
     case MQTT_EVENT_CONNECTED: {
         comm_service_lock();
+        atomic_store(&s_broker_connected, s_wifi_ready);
         comm_mqtt_session_begin(&s_session);
         const int n = comm_mqtt_session_topic_count(&s_session);
         comm_service_unlock();
@@ -263,3 +272,96 @@ fail:
     s_settings = NULL;
     return COMM_ERR_DRIVER;
 }
+
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+enum { SCAN_LIMIT = 16, SCAN_BUSY = -2, SCAN_FAILED = -1 };
+static portMUX_TYPE scan_lock = portMUX_INITIALIZER_UNLOCKED;
+static int scan_result = SCAN_FAILED;
+static char scan_names[SCAN_LIMIT][33];
+/* Owned by the one scan worker; avoid allocating AP records on its stack. */
+static wifi_ap_record_t scan_records[SCAN_LIMIT];
+
+static void scan_wifi_task(void *arg)
+{
+    (void)arg;
+    bool owns_wifi = false;
+    bool started = false;
+    int count = SCAN_FAILED;
+    const esp_err_t loop = esp_event_loop_create_default();
+    if (loop != ESP_OK && loop != ESP_ERR_INVALID_STATE) goto done;
+
+    wifi_mode_t mode;
+    const esp_err_t current = esp_wifi_get_mode(&mode);
+    if (current == ESP_ERR_WIFI_NOT_INIT) {
+        if (esp_netif_init() != ESP_OK) goto done;
+        wifi_init_config_t config = WIFI_INIT_CONFIG_DEFAULT();
+        config.nvs_enable = 0;
+        if (esp_wifi_init(&config) != ESP_OK) goto done;
+        owns_wifi = true;
+        if (esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK ||
+            esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK ||
+            esp_wifi_start() != ESP_OK) goto done;
+        started = true;
+    } else if (current != ESP_OK || (mode != WIFI_MODE_STA && mode != WIFI_MODE_APSTA)) {
+        goto done;
+    }
+    if (esp_wifi_scan_start(NULL, true) != ESP_OK) goto done;
+    uint16_t entries = SCAN_LIMIT;
+    if (esp_wifi_scan_get_ap_records(&entries, scan_records) != ESP_OK) {
+        esp_wifi_clear_ap_list();
+        goto done;
+    }
+    count = 0;
+    for (uint16_t i = 0; i < entries; ++i) {
+        const unsigned char *ssid = scan_records[i].ssid;
+        size_t length = 0;
+        while (length < 32 && ssid[length] >= 32 && ssid[length] <= 126) ++length;
+        if (!length || ssid[length]) continue;
+        bool duplicate = false;
+        for (int j = 0; j < count; ++j)
+            if (!strcmp(scan_names[j], (const char *)ssid)) duplicate = true;
+        if (duplicate) continue;
+        memcpy(scan_names[count], ssid, length + 1);
+        ++count;
+    }
+
+done:
+    if (started) esp_wifi_stop();
+    if (owns_wifi) esp_wifi_deinit();
+    portENTER_CRITICAL(&scan_lock);
+    scan_result = count;
+    portEXIT_CRITICAL(&scan_lock);
+    vTaskDelete(NULL);
+}
+
+bool comm_service_wifi_connected(void)
+{
+    wifi_ap_record_t ap;
+    if (esp_wifi_sta_get_ap_info(&ap) != ESP_OK) return false;
+    esp_netif_t *netif = esp_netif_get_handle_from_ifkey("WIFI_STA_DEF");
+    esp_netif_ip_info_t ip;
+    return netif && esp_netif_get_ip_info(netif, &ip) == ESP_OK && ip.ip.addr != 0;
+}
+
+int comm_service_wifi_scan(bool start, char (*ssids)[33], size_t capacity)
+{
+    portENTER_CRITICAL(&scan_lock);
+    if (!start || scan_result == SCAN_BUSY) {
+        int result = scan_result;
+        if (result > 0) {
+            if ((size_t)result > capacity) result = (int)capacity;
+            if (result && ssids) memcpy(ssids, scan_names, (size_t)result * sizeof *ssids);
+        }
+        portEXIT_CRITICAL(&scan_lock);
+        return result;
+    }
+    scan_result = SCAN_BUSY;
+    portEXIT_CRITICAL(&scan_lock);
+    if (xTaskCreate(scan_wifi_task, "wifi_scan", 4096, NULL, 3, NULL) == pdPASS)
+        return SCAN_BUSY;
+    portENTER_CRITICAL(&scan_lock);
+    scan_result = SCAN_FAILED;
+    portEXIT_CRITICAL(&scan_lock);
+    return SCAN_FAILED;
+}
+#endif

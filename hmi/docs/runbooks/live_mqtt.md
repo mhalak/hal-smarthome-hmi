@@ -1,9 +1,9 @@
 # Initial live MQTT Energy commissioning (#68)
 
 The CI live variant runs the real telemetry adapter, not the development
-simulator. The device accepts only MQTT with credentials and no named
-management prefix. Broker-side authorization is still required: grant a
-dedicated subscriber read access to exactly four telemetry topics; deny
+simulator. The device accepts MQTT without a named management prefix. Configure
+broker-side authorization for live telemetry: grant a dedicated subscriber read
+access to the configured telemetry topics and deny
 publication and all control topics. Prefer verified TLS; do not disable
 certificate checks. Never commit the credentials, private topic map,
 generated image or board backups. The NVS image is **not encrypted** by
@@ -127,8 +127,7 @@ one second plus GUI polling); offline bench simulation does not enable them.
 Validate each transition, including reconnect and heartbeat expiry, on the panel.
 
 On the live firmware only, open the gear menu and choose Communication.
-Enter the Wi-Fi SSID and password, MQTT URI/user/password, optional client ID,
-heartbeat timeout in milliseconds, and four exact topic names. Scroll the
+Enter the Wi-Fi SSID and password, then configure the broker in the MQTT tab. Scroll the
 form and use the split on-screen keyboard: QWERTY on the left, a fixed
 numeric block on the right (digits, dot, comma, plus, minus, colon and
 backspace). Underscore, slash, colon, equals and at-sign are directly available
@@ -136,10 +135,30 @@ on the letter layout; ABC/abc changes case, and SYM exposes the remaining
 printable ASCII punctuation. The numeric block remains visible in every
 mode. The same keyboard is used for Cabinet and Diagnostics search. Both password fields are masked.
 For a previously saved transactional record, a blank password retains the
-stored password. On a legacy-only or uncommissioned device, enter all fields;
-the legacy strings remain usable until a valid transactional record is saved.
+stored password for the same Wi-Fi network or MQTT account.
+On a legacy-only or uncommissioned device, enter the required fields.
+The legacy strings remain usable until a valid transactional record is saved.
 
-Apply validates and saves the entire record, then verifies read-back.
+Use **Scan Wi-Fi networks** to pick an available SSID, or enter it manually
+for a hidden network. **Apply Wi-Fi** and **Apply MQTT** validate and verify
+their own section without saving unsaved changes in the other section.
+A green check indicates verified storage for the displayed settings.
+For an uncommissioned or legacy-only device, the first section is stored
+as a draft; both sections must be saved before the live record is activated
+on restart. The staged draft is excluded from USB export of active settings.
+
+Enter the broker address and port separately. The default port is 1883 and
+the TLS control selects the scheme. Supply credentials if the broker requires
+them. Broker settings can be saved with all topics empty. Add a heartbeat
+topic before mapping any power topics. Open **Settings → Sensors** to edit
+these mappings. The screen also shows the Modbus telemetry bank assignment
+from the shared mapping. If the unit and base are unassigned, it shows the
+relative offsets.
+
+Wi-Fi and MQTT tests check the running session after restart. Wi-Fi checks
+station association and an IPv4 address. MQTT checks the broker connection
+independently of telemetry subscriptions. The Modbus menu reports that RTU is unavailable in
+the live MQTT firmware.
 Cancel/Back or navigation timeout discards the unsaved draft. If the screen
 reports recovery required, do not erase the partition; retain a backup and
 investigate. A successful save shows a restart-required message; restart the

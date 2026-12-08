@@ -45,15 +45,17 @@ comm_error_t validate_signals(const comm_mapping_t &m)
     return COMM_OK;
 }
 
-comm_error_t validate_mqtt(const comm_mapping_t &m)
+comm_error_t validate_mqtt(const comm_mapping_t &m, bool live)
 {
-    if (!m.mqtt_heartbeat_topic || !m.mqtt_heartbeat_topic[0]) return COMM_ERR_UNASSIGNED_MQTT;
+    const bool heartbeat = m.mqtt_heartbeat_topic && m.mqtt_heartbeat_topic[0];
+    if (!heartbeat && !live) return COMM_ERR_UNASSIGNED_MQTT;
     for (int i = 0; i < m.signal_count; i++) {
         const char *t = m.signals[i].mqtt_topic;
-        if (!t || !t[0]) return COMM_ERR_UNASSIGNED_MQTT;
+        if (live && !t) continue;
+        if (!heartbeat || !t || !t[0]) return COMM_ERR_UNASSIGNED_MQTT;
         if (!strcmp(t, m.mqtt_heartbeat_topic)) return COMM_ERR_DUPLICATE_ID;
         for (int j = 0; j < i; j++)
-            if (!strcmp(m.signals[j].mqtt_topic, t)) return COMM_ERR_DUPLICATE_ID;
+            if (m.signals[j].mqtt_topic && !strcmp(m.signals[j].mqtt_topic, t)) return COMM_ERR_DUPLICATE_ID;
     }
     return COMM_OK;
 }
@@ -91,7 +93,7 @@ static bool transport_valid(const comm_config_t &c, bool *is_mqtt)
     return raw == static_cast<unsigned>(COMM_TRANSPORT_MODBUS_RTU) || *is_mqtt;
 }
 
-comm_error_t validate_config(const comm_config_t &c)
+comm_error_t validate_config(const comm_config_t &c, bool live_mqtt)
 {
     if (!c.mapping) return COMM_ERR_NO_MAPPING;
     bool mqtt = false;
@@ -100,7 +102,8 @@ comm_error_t validate_config(const comm_config_t &c)
     if (c.mapping->version != COMM_MAPPING_VERSION) return COMM_ERR_MAPPING_VERSION;
     comm_error_t e = validate_signals(*c.mapping);
     if (e != COMM_OK) return e;
-    return mqtt ? validate_mqtt(*c.mapping) : validate_rtu(*c.mapping);
+    if (live_mqtt && !mqtt) return COMM_ERR_SETTING;
+    return mqtt ? validate_mqtt(*c.mapping, live_mqtt) : validate_rtu(*c.mapping);
 }
 
 comm_signal_state_t decode_raw(const comm_signal_def_t &def, int64_t raw, double *value)

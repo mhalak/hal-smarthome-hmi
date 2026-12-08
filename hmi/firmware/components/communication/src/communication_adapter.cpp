@@ -119,12 +119,13 @@ struct CommunicationAdapter::Impl {
 CommunicationAdapter::CommunicationAdapter() : impl_(new Impl) {}
 CommunicationAdapter::~CommunicationAdapter() { delete impl_; }
 
-comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t now_ms)
+comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t now_ms, bool live_mqtt)
 {
     stop(now_ms);                                   /* a restart first marks what the old run wrote as stale */
-    const comm_error_t e = detail::validate_config(config);
-    if (e != COMM_OK) return e;
     Impl &s = *impl_;
+    if (live_mqtt && (s.named_prefix[0] || s.manifest.installed)) return COMM_ERR_SETTING;
+    const comm_error_t e = detail::validate_config(config, live_mqtt);
+    if (e != COMM_OK) return e;
     s.config = config;
     if (config.transport == COMM_TRANSPORT_MODBUS_RTU && config.registry) {
         /* The legacy bank and registry-mapped entities must never share an address. */
@@ -384,6 +385,11 @@ comm_error_t comm_adapter_start(const comm_config_t *config, uint64_t now_ms)
 {
     if (!config) { instance().stop(now_ms); return COMM_ERR_NO_MAPPING; }
     return instance().start(*config, now_ms);
+}
+comm_error_t comm_adapter_start_live_mqtt(const comm_config_t *config, uint64_t now_ms)
+{
+    if (!config) return COMM_ERR_NO_MAPPING;
+    return instance().start(*config, now_ms, true);
 }
 bool comm_adapter_stop(uint64_t now_ms) { return instance().stop(now_ms); }
 void comm_adapter_tick(uint64_t now_ms) { instance().tick(now_ms); }

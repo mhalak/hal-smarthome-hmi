@@ -49,7 +49,11 @@ static void config_validation(const comm_mapping_t *m) {
     CHECK(a.start(cfg(COMM_TRANSPORT_MQTT, nullptr), 0) == COMM_ERR_NO_MAPPING && !a.running());
     CHECK(a.start(cfg(COMM_TRANSPORT_MQTT, m, 999), 0) == COMM_ERR_HEARTBEAT_TIMEOUT);
     CHECK(a.start(cfg(COMM_TRANSPORT_MQTT, m, 600001), 0) == COMM_ERR_HEARTBEAT_TIMEOUT);
-    CHECK(a.start(cfg((comm_transport_t)7, m), 0) == COMM_ERR_TRANSPORT);
+    auto invalid_transport = cfg(COMM_TRANSPORT_MQTT, m);
+    const unsigned raw_transport = 7;
+    static_assert(sizeof invalid_transport.transport == sizeof raw_transport, "transport ABI");
+    std::memcpy(&invalid_transport.transport, &raw_transport, sizeof raw_transport);
+    CHECK(a.start(invalid_transport, 0) == COMM_ERR_TRANSPORT);
     comm_mapping_t bad_version = *m; bad_version.version = 2;
     CHECK(a.start(cfg(COMM_TRANSPORT_MQTT, &bad_version), 0) == COMM_ERR_MAPPING_VERSION);
     // Production default is unassigned: it must not start on either transport.
