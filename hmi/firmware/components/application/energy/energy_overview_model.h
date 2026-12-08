@@ -119,14 +119,14 @@ static inline energy_display_data_t energy_apply_battery_setting(const energy_di
  * reading, day counter or history, so neither the flow nor the chart scale
  * uses it. The borrowed history is copied into `history` without PV. */
 static inline energy_display_data_t energy_apply_solar_setting(const energy_display_data_t *d,
-        bool shown,energy_display_hour_t history[ENERGY_HISTORY_HOURS])
+        bool shown,energy_display_hour_t history[ENERGY_CHART_POINTS])
 {
     energy_display_data_t out=*d;
     if(shown)return out;
     out.pv=(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
     out.pv_today=(energy_display_quantity_t){ENERGY_DISPLAY_MISSING,NAN};
     if(d->history){
-        const size_t n=d->history_count<ENERGY_HISTORY_HOURS?d->history_count:ENERGY_HISTORY_HOURS;
+        const size_t n=d->history_count<ENERGY_CHART_POINTS?d->history_count:ENERGY_CHART_POINTS;
         for(size_t i=0;i<n;i++){
             history[i]=d->history[i];
             history[i].pv=(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
@@ -272,7 +272,7 @@ static inline int32_t energy_chart_step(const energy_display_data_t *d)
 {
     double need=0;
     if(d && d->history){
-        const size_t n=d->history_count<ENERGY_HISTORY_HOURS?d->history_count:ENERGY_HISTORY_HOURS;
+        const size_t n=d->history_count<ENERGY_CHART_POINTS?d->history_count:ENERGY_CHART_POINTS;
         for(size_t i=0;i<n;i++){
             const energy_display_reading_t v[]={d->history[i].pv,d->history[i].house,d->history[i].grid};
             for(size_t j=0;j<3;j++){
@@ -296,6 +296,25 @@ static inline int32_t energy_chart_y(double watts,int32_t step,int32_t top,int32
     if(watts>2.0*step)watts=2.0*step;
     if(watts<-(double)step)watts=-(double)step;
     return top+(int32_t)lround((2.0*step-watts)*height/(3.0*step));
+}
+
+/* Chart time base: title, the five axis labels (left to right) and the next
+ * base on a tap (1 h, 6 h, 24 h, then 1 h again). */
+static inline const char *energy_span_title(energy_history_span_t span)
+{
+    return span==ENERGY_SPAN_1H?"LAST HOUR":span==ENERGY_SPAN_6H?"LAST 6 HOURS":"LAST 24 HOURS";
+}
+static inline const char *energy_span_label(energy_history_span_t span,size_t index)
+{
+    static const char *const hour[]={"-60m","-45m","-30m","-15m","Now"};
+    static const char *const six[]={"-6h","-4.5h","-3h","-1.5h","Now"};
+    static const char *const day[]={"-24h","-18h","-12h","-6h","Now"};
+    if(index>4)return "";
+    return span==ENERGY_SPAN_1H?hour[index]:span==ENERGY_SPAN_6H?six[index]:day[index];
+}
+static inline energy_history_span_t energy_span_next(energy_history_span_t span)
+{
+    return span==ENERGY_SPAN_1H?ENERGY_SPAN_6H:span==ENERGY_SPAN_6H?ENERGY_SPAN_24H:ENERGY_SPAN_1H;
 }
 
 static inline int32_t energy_chart_x(size_t index,size_t count,int32_t left,int32_t width)

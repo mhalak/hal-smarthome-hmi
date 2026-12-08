@@ -8,10 +8,8 @@
 #include "sdkconfig.h"
 #include <string.h>
 
-#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "energy_live.h"
 #include "product_ui.h"
-#endif
 
 enum {
     C_BG=0x10171F, C_HEADER=0x202B37, C_CARD=0x151E28, C_RIM=0x344251,
@@ -43,7 +41,8 @@ typedef struct {
     size_t segments;
     segment_t segment[ROWS];
     int32_t step;
-    energy_display_hour_t history[ENERGY_HISTORY_HOURS];
+    size_t history_points;              /* chart points, right-aligned at Now */
+    energy_display_hour_t history[ENERGY_CHART_POINTS];
 } draw_state_t;
 static draw_state_t state;
 static bool bound_pv=true,bound_grid=true,bound_house=true;
@@ -57,6 +56,7 @@ static lv_obj_t *pv_value,*pv_caption,*pv_state,*grid_value,*grid_caption,*grid_
 static lv_obj_t *legend_pv,*legend_grid,*legend_house;
 static lv_obj_t *bat_value,*bat_caption,*bat_state,*bat_soc;
 static lv_obj_t *house_value,*house_caption,*house_state,*scale[4];
+static lv_obj_t *chart_title,*axis[5];
 static lv_obj_t *foot_pv,*foot_house,*foot_tariff;
 
 /* ---- drawing primitives (design coordinates) ---------------------------- */
@@ -332,23 +332,24 @@ static void draw_flow(lv_layer_t *l)
     house_icon(l,house,state.valid_house?C_ICON:C_MUTED);
 }
 
-/* ---- 24-hour chart -------------------------------------------------------- */
+/* ---- history chart ---------------------------------------------------------- */
 
 static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
 {
     size_t run=0;                       /* valid points in the current segment */
     pt_t previous={0,0};
-    for(size_t i=0;i<=ENERGY_HISTORY_HOURS;i++){
-        const energy_display_hour_t *h=i<ENERGY_HISTORY_HOURS?&state.history[i]:NULL;
+    const size_t points=state.history_points;
+    for(size_t i=0;i<=points;i++){
+        const energy_display_hour_t *h=i<points?&state.history[i]:NULL;
         const energy_display_reading_t r=!h?(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN}:
                                          which==0?h->pv:which==1?h->house:h->grid;
         if(!energy_display_valid(r)){
-            /* A lone hour (e.g. the first hour after boot) is a dot, not nothing. */
+            /* A lone point (e.g. the first minutes after boot) is a dot, not nothing. */
             if(run==1)circle(l,previous,3,color,color,0);
             run=0;
             continue;
         }
-        const pt_t p={energy_chart_x(i,ENERGY_HISTORY_HOURS,PLOT_L,PLOT_R-PLOT_L),
+        const pt_t p={energy_chart_x(i,points,PLOT_L,PLOT_R-PLOT_L),
                       energy_chart_y(r.watts,state.step,PLOT_T,PLOT_B-PLOT_T)};
         if(run)line(l,previous,p,color,2);
         previous=p;
@@ -507,9 +508,13 @@ static void render_consumers(const energy_display_data_t *d,draw_state_t *n)
 static void render_history(const energy_display_data_t *d,draw_state_t *n)
 {
     n->step=energy_chart_step(d);
-    const size_t count=d->history?(d->history_count<ENERGY_HISTORY_HOURS?
-                                   d->history_count:ENERGY_HISTORY_HOURS):0;
-    for(size_t i=0;i<count;i++)n->history[ENERGY_HISTORY_HOURS-count+i]=d->history[i];
+    const size_t count=d->history?(d->history_count<ENERGY_CHART_POINTS?
+                                   d->history_count:ENERGY_CHART_POINTS):0;
+    /* The points span the whole axis; bench design data has 24, live 48. */
+    n->history_points=count<ENERGY_HISTORY_HOURS?ENERGY_HISTORY_HOURS:count;
+    for(size_t i=0;i<count;i++)n->history[n->history_points-count+i]=d->history[i];
+    set_text(chart_title,energy_span_title(d->history_span),C_TEXT);
+    for(size_t i=0;i<5;i++)set_text(axis[i],energy_span_label(d->history_span,i),C_AXIS);
     const int32_t kw=n->step/1000;
     char s[16];
     const int32_t values[]={2*kw,kw,0,-kw};
@@ -527,7 +532,7 @@ void energy_overview_render(const energy_display_data_t *d)
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->simulated)d=&empty;
 #endif
-    energy_display_hour_t pv_free[ENERGY_HISTORY_HOURS];
+    energy_display_hour_t pv_free[ENERGY_CHART_POINTS];
     energy_display_data_t masked=energy_apply_battery_setting(d,battery_enabled);
     masked=energy_apply_solar_setting(&masked,solar_enabled,pv_free);
     masked.pv=energy_bound_power(masked.pv,bound_pv);
@@ -620,6 +625,13 @@ static void cycle_bench(lv_event_t *event)
     product_ui_note_input();
     energy_live_next_case();
 }
+#else
+static void cycle_span(lv_event_t *event)
+{
+    (void)event;
+    product_ui_note_input();
+    energy_live_next_span();
+}
 #endif
 
 void energy_overview_configure_solar(bool shown)
@@ -692,15 +704,15 @@ void energy_overview_create(lv_obj_t *parent)
         show(r->row,false);
     }
 
-    /* 24-hour chart labels; lines and grid are drawn in draw_chart(). */
-    text(body,"LAST 24 HOURS",C_TEXT,f18,23,306,left,220);
+    /* Chart labels follow the time base; lines and grid are drawn in draw_chart(). */
+    chart_title=text(body,energy_span_title(ENERGY_SPAN_24H),C_TEXT,f18,23,306,left,220);
     legend_pv=text(body,"Solar",C_CAPTION,f12,376,305,left,70);
     legend_house=text(body,"House",C_CAPTION,f12,510,305,left,70);
     legend_grid=text(body,"Grid",C_CAPTION,f12,659,305,left,70);
     text(body,"kW",C_UNIT,f10,23,323,left,30);
     for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f10,43,PLOT_T+4+(PLOT_B-PLOT_T)*(int32_t)i/3,right,40);
-    static const char *const hours[]={"-24h","-18h","-12h","-6h","Now"};
-    for(int32_t i=0;i<5;i++)text(body,hours[i],C_AXIS,f10,PLOT_L+180*i,415,mid,44);
+    for(size_t i=0;i<5;i++)
+        axis[i]=text(body,energy_span_label(ENERGY_SPAN_24H,i),C_AXIS,f10,PLOT_L+180*(int32_t)i,415,mid,44);
 
     /* Footer day counters. */
     foot_pv=text(body,"",C_PV,f12,15,440,left,260);
@@ -713,6 +725,11 @@ void energy_overview_create(lv_obj_t *parent)
     lv_obj_t *next=plain(body,10,51-HEADER_H,421,224);
     lv_obj_add_flag(next,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(next,cycle_bench,LV_EVENT_CLICKED,NULL);
+#else
+    /* Live: tap the chart title to switch the time base (1 h, 6 h, 24 h). */
+    lv_obj_t *base=plain(body,10,292-HEADER_H,240,32);
+    lv_obj_add_flag(base,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(base,cycle_span,LV_EVENT_CLICKED,NULL);
 #endif
 
     memset(&state,0xFF,sizeof state);   /* force the first invalidation */

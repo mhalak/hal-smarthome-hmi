@@ -11,6 +11,8 @@ typedef bool (*energy_clock_fn)(uint64_t *now_ms);
 bool energy_live_prepare_bench(void);
 void energy_live_start(energy_clock_fn clock);
 void energy_live_next_case(void); /* no-op in production */
+/* Live chart: switch the time base 1 h -> 6 h -> 24 h -> 1 h; no-op on the bench. */
+void energy_live_next_span(void);
 #ifdef __cplusplus
 }
 #endif

@@ -1,6 +1,7 @@
 /* Host preview: render the Energy Overview with the real view code and the
  * bench scenarios into raw BGRX frames (800 x 448), one file per scenario.
  * Not firmware; see hmi/preview/README.md. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -243,26 +244,54 @@ static bool density_frames(const char *prefix,lv_display_t *display,lv_obj_t *vi
     return true;
 }
 
-/* Live chart just after boot: only the current hour has data. It must show
+/* Live chart just after boot: only the current slot has data. It must show
  * as a dot at "Now", not as an empty chart. */
 static bool first_hour_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
 {
-    energy_display_hour_t hours[ENERGY_HISTORY_HOURS];
+    energy_display_hour_t points[ENERGY_CHART_POINTS];
     const energy_display_reading_t none={ENERGY_DISPLAY_MISSING,NAN};
-    for(size_t i=0;i<ENERGY_HISTORY_HOURS;i++)hours[i].pv=hours[i].house=hours[i].grid=none;
-    hours[ENERGY_HISTORY_HOURS-1].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,1000.0};
+    for(size_t i=0;i<ENERGY_CHART_POINTS;i++)points[i].pv=points[i].house=points[i].grid=none;
+    points[ENERGY_CHART_POINTS-1].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,1000.0};
     energy_display_data_t d;
     energy_bench_scenario(1,&d);
-    d.history=hours;
-    d.history_count=ENERGY_HISTORY_HOURS;
+    d.history=points;
+    d.history_count=ENERGY_CHART_POINTS;
+    d.history_span=ENERGY_SPAN_1H;
     energy_overview_render(&d);
     redraw(display,view,100);
     const bool ok=color_count(760,325,784,408,0x49BDE9)>15 && color_count(60,325,750,408,0x49BDE9)==0;
     if(!ok){
-        fprintf(stderr,"First live hour not shown as a dot at Now\n");
+        fprintf(stderr,"First live slot not shown as a dot at Now\n");
         return false;
     }
     return write_frame(prefix,"history_first_hour");
+}
+
+/* Live 1 h time base: 48 points span the whole axis, one per 1.25 min. */
+static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_hour_t points[ENERGY_CHART_POINTS];
+    const energy_display_reading_t none={ENERGY_DISPLAY_MISSING,NAN};
+    for(size_t i=0;i<ENERGY_CHART_POINTS;i++){
+        const double w=1500.0+1000.0*sin((double)i*0.4);
+        points[i].pv=none;
+        points[i].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,w};
+        points[i].grid=none;
+    }
+    energy_display_data_t d;
+    energy_bench_scenario(1,&d);
+    d.history=points;
+    d.history_count=ENERGY_CHART_POINTS;
+    d.history_span=ENERGY_SPAN_1H;
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    bool ok=color_count(52,325,62,408,0x49BDE9)>0 && color_count(762,325,772,408,0x49BDE9)>0;
+    for(int32_t x=52;x<772&&ok;x+=15)ok=color_count(x,325,x+15,408,0x49BDE9)>0;
+    if(!ok){
+        fprintf(stderr,"1 h time base does not span the chart\n");
+        return false;
+    }
+    return write_frame(prefix,"history_1h");
 }
 
 int main(int argc, char **argv)
@@ -325,6 +354,7 @@ int main(int argc, char **argv)
     if(!solar_frame(prefix,display,view))return 1;
     if(!density_frames(prefix,display,view))return 1;
     if(!first_hour_frame(prefix,display,view))return 1;
+    if(!hour_base_frame(prefix,display,view))return 1;
     if(!status_frame(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;

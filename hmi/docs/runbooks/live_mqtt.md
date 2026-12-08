@@ -27,14 +27,28 @@ timeout. With one, values are shown only while a changing unsigned heartbeat
 counter arrives within the timeout. Either way, the caller must validate the
 source's independent freshness, not simply that messages arrive.
 
-## Live 24-hour chart
+## Live history chart
 
-The live firmware records its own chart history: each hour is the average of
-the valid PV, house and grid samples received in that hour (one per second).
-Stale, invalid and missing samples do not count, and an hour without any
-valid sample is a gap, not zero. Hours run on the device clock since boot, so
-the axis is relative ("-24h" to "Now"). The current hour is shown as its
-running average; during the first hour after boot it is a single dot. The
+The live firmware records its own chart history in one rolling buffer per
+series (PV, house, grid) at the finest chart resolution: a slot every
+1.25 minutes, 48 slots per hour, 1152 slots for 24 hours (about 14 KB of
+RAM). Each slot is the average of the valid samples received in it (one per
+second). Stale, invalid and missing samples do not count, and a slot without
+any valid sample is a gap, not zero.
+
+Tap the chart title to switch the time base: LAST HOUR, LAST 6 HOURS, LAST
+24 HOURS, then back to the hour. Every base shows 48 points from the same
+buffer, so zooming in keeps the detail:
+
+| Time base | Points | Each point |
+|---|---|---|
+| 1 h | 48 | one slot (1.25 min) |
+| 6 h | 48 | average of 6 slots (7.5 min) |
+| 24 h | 48 | average of 24 slots (30 min) |
+
+The firmware starts on 24 hours. Slots run on the device clock since boot,
+so the axis is relative (for example "-60m" to "Now"). The current slot is
+shown as its running average; right after boot it is a single dot. The
 history lives in RAM and starts empty after every restart.
 
 ## Offline provisioning
