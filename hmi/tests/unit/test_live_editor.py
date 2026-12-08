@@ -1,5 +1,7 @@
 """Live editor owns draft and credentials; storage injected for host tests."""
 import os
+import sys
+from zlib import crc32
 from pathlib import Path
 import shlex
 import subprocess
@@ -9,6 +11,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2] / "firmware/components"
 CFG = ROOT / "platform_services/configuration"
 BSP = ROOT / "bsp/storage"
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools"))
+from live_device_import import encode_import
+from live_device_backup import decode_record
+
 
 
 class LiveEditorTests(unittest.TestCase):
@@ -30,6 +36,7 @@ class LiveEditorTests(unittest.TestCase):
         source = r"""
 #include "hmi_live_editor.h"
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 static hmi_live_config_t saved;
 static size_t length;
@@ -59,7 +66,14 @@ static void fill(void){
     assert(hmi_live_editor_set(HMI_LIVE_TOPIC_GRID,"example/grid"));
     assert(hmi_live_editor_set(HMI_LIVE_TOPIC_HOUSE,"example/house"));
 }
-int main(void){
+int main(int argc,char **argv){
+    assert(argc==3);
+    FILE *file=fopen(argv[1],"rb"); assert(file);
+    uint8_t frame[HMI_LIVE_IMPORT_SIZE];
+    assert(fread(frame,1,sizeof frame,file)==sizeof frame); fclose(file);
+    uint8_t bad[HMI_LIVE_IMPORT_SIZE];
+    file=fopen(argv[2],"rb"); assert(file);
+    assert(fread(bad,1,sizeof bad,file)==sizeof bad); fclose(file);
     const hmi_storage_port_t port={NULL,read_record,commit_record};
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_FAILED);
     hmi_live_editor_bind(&port);
@@ -99,6 +113,37 @@ int main(void){
     mode=3;
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_FAILED);
     hmi_live_editor_cancel();
+    mode=0; length=0;
+    assert(!hmi_live_editor_stage_import(frame,sizeof frame));
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
+    fill();
+    assert(!hmi_live_editor_stage_import(NULL,sizeof frame));
+    assert(!hmi_live_editor_stage_import(frame,sizeof frame-1));
+    assert(!hmi_live_editor_stage_import(bad,sizeof bad)); /* valid CRC, noncanonical */
+    frame[0]^=1;
+    assert(!hmi_live_editor_stage_import(frame,sizeof frame));
+    frame[0]^=1;
+    frame[10]^=1;
+    assert(!hmi_live_editor_stage_import(frame,sizeof frame));
+    frame[10]^=1;
+    assert(!strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_SSID),"Example"));
+    assert(hmi_live_editor_stage_import(frame,sizeof frame));
+    assert(writes==4 && !strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_SSID),"Imported"));
+    assert(!strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_PASS),""));
+    hmi_live_editor_cancel(); assert(writes==4);
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
+    assert(hmi_live_editor_stage_import(frame,sizeof frame));
+    assert(hmi_live_editor_set(HMI_LIVE_WIFI_PASS,""));
+    assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,""));
+    assert(hmi_live_editor_apply()==HMI_LIVE_EDIT_SAVED && writes==5);
+    assert(!strcmp(saved.wifi_pass,"imported-password") && !strcmp(saved.mqtt_pass,"imported-secret"));
+    strcpy(saved.mqtt_pass,"previous-secret");
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_LOADED);
+    assert(hmi_live_editor_stage_import(frame,sizeof frame));
+    assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,"temporary"));
+    assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,""));
+    assert(hmi_live_editor_apply()==HMI_LIVE_EDIT_SAVED && writes==6);
+    assert(!strcmp(saved.mqtt_pass,"imported-secret"));
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
@@ -110,4 +155,32 @@ int main(void){
                  "-I", str(BSP), "-I", str(CFG), str(src), str(BSP / "storage_port.c"),
                  str(CFG / "hmi_record_store.c"), str(CFG / "hmi_live_config.c"),
                  str(CFG / "hmi_live_editor.c"), "-o", str(exe)], check=True)
-            subprocess.run([str(exe)], check=True)
+            frame = encode_import(dict(wifi_ssid="Imported", wifi_pass="imported-password",
+                mqtt_uri="mqtts://broker.example", mqtt_user="reader", mqtt_pass="imported-secret",
+                t_hb="example/hb", t0="example/pv", t1="example/grid", t2="example/house"))
+            self.assertEqual(len(frame), 789)
+            self.assertEqual(decode_record(frame[4:-4])["wifi_ssid"], "Imported")
+            self.assertEqual(int.from_bytes(frame[-4:], "little"), crc32(frame[:-4]))
+            path = p / "frame.bin"
+            path.write_bytes(frame)
+            bad = bytearray(frame[:-4]); bad[4+4+7+32] = 1  # SSID padding
+            bad += crc32(bad).to_bytes(4, "little")
+            bad_path = p / "invalid.bin"
+            bad_path.write_bytes(bad)
+            subprocess.run([str(exe), str(path), str(bad_path)], check=True)
+
+    def test_import_cli(self):
+        from live_mqtt_provision import export_yaml
+        from test_live_device_backup import GOOD
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp); src = p / "config.yaml"; dest = p / "import.bin"
+            cmd = [sys.executable, str(Path(__file__).resolve().parents[3] / "tools/live_device_import.py"), str(src), str(dest)]
+            src.write_text(export_yaml(GOOD))
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+            self.assertFalse(dest.exists())
+            src.write_text(export_yaml(GOOD, True))
+            r = subprocess.run(cmd, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertNotIn(GOOD["mqtt_pass"], r.stdout + r.stderr)
+            self.assertEqual(dest.read_bytes(), encode_import(GOOD))
+            self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)

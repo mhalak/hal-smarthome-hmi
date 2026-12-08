@@ -861,6 +861,10 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "hmi_live_editor_stage_import",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "hmi_live_editor_apply",
           "state": "IMPLEMENTED"
         },
