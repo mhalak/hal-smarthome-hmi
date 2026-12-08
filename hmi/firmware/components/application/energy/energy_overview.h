@@ -18,6 +18,10 @@ void energy_overview_configure_battery(bool enabled);
  * node, chart series and day counter are hidden. Takes effect on the next
  * render. */
 void energy_overview_configure_solar(bool shown);
+/* Energy settings: grid connection limit in W. Flow pulses move at a constant
+ * speed and are densest at this power; 0 keeps the current value. */
+#define ENERGY_GRID_LIMIT_DEFAULT_W 13200u
+void energy_overview_configure_grid_limit(uint32_t watts);
 void energy_overview_render(const energy_display_data_t *data);
 #ifdef __cplusplus
 }

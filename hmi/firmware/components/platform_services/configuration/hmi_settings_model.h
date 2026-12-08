@@ -7,6 +7,7 @@ typedef struct {
     uint32_t manual_seconds;
     bool battery_node;          /* Energy: show the stationary battery node */
     bool solar_node;            /* Energy: show the solar plant (default on) */
+    uint32_t grid_limit_dkw;    /* Energy: grid connection limit, 0.1 kW units */
 } hmi_settings_t;
 
 typedef struct {
@@ -14,40 +15,46 @@ typedef struct {
     bool open;
 } hmi_settings_session_t;
 
-typedef enum { HMI_SETTING_AUTO,HMI_SETTING_MANUAL } hmi_setting_field_t;
+typedef enum { HMI_SETTING_AUTO,HMI_SETTING_MANUAL,HMI_SETTING_GRID_LIMIT } hmi_setting_field_t;
 typedef enum { HMI_SETTINGS_APPLIED,HMI_SETTINGS_NOT_OPEN,HMI_SETTINGS_INVALID,
                HMI_SETTINGS_SAVE_FAILED } hmi_settings_result_t;
 typedef bool (*hmi_settings_save_fn)(void *,hmi_settings_t);
 
 enum {
     HMI_AUTO_MIN=1,HMI_AUTO_MAX=3600,
-    HMI_MANUAL_MIN=1,HMI_MANUAL_MAX=86400
+    HMI_MANUAL_MIN=1,HMI_MANUAL_MAX=86400,
+    /* Grid connection limit, 1.0 - 100.0 kW in 0.1 kW steps. */
+    HMI_GRID_LIMIT_MIN=10,HMI_GRID_LIMIT_MAX=1000,HMI_GRID_LIMIT_DEFAULT=132
 };
 
 static inline bool hmi_settings_valid(hmi_settings_t s)
 {
     return s.auto_seconds>=HMI_AUTO_MIN && s.auto_seconds<=HMI_AUTO_MAX &&
-           s.manual_seconds>=HMI_MANUAL_MIN && s.manual_seconds<=HMI_MANUAL_MAX;
+           s.manual_seconds>=HMI_MANUAL_MIN && s.manual_seconds<=HMI_MANUAL_MAX &&
+           s.grid_limit_dkw>=HMI_GRID_LIMIT_MIN && s.grid_limit_dkw<=HMI_GRID_LIMIT_MAX;
 }
 
 /* Version in high 16 bits, AUTO in next 16 bits, then the low 32 bits:
  * version 1 holds MANUAL only; version 2 adds the battery node in bit 31 and
  * MANUAL in bits 0-30; version 3 adds the solar node in bit 30 and keeps
- * MANUAL in bits 0-29. A single NVS key avoids partial updates of the fields.
+ * MANUAL in bits 0-29; version 4 adds the grid limit in bits 17-29 and keeps
+ * MANUAL in bits 0-16. A single NVS key avoids partial updates of the fields.
  * Older records still load with the defaults of the newer fields: battery
- * node off, solar node on. */
+ * node off, solar node on, grid limit HMI_GRID_LIMIT_DEFAULT. */
 static inline uint64_t hmi_settings_pack(hmi_settings_t s)
 {
-    return (UINT64_C(3)<<48)|((uint64_t)s.auto_seconds<<32)|
+    return (UINT64_C(4)<<48)|((uint64_t)s.auto_seconds<<32)|
            ((uint64_t)(s.battery_node?1u:0u)<<31)|
-           ((uint64_t)(s.solar_node?1u:0u)<<30)|s.manual_seconds;
+           ((uint64_t)(s.solar_node?1u:0u)<<30)|
+           ((uint64_t)(s.grid_limit_dkw&0x1fffu)<<17)|(s.manual_seconds&0x1ffffu);
 }
 
 static inline bool hmi_settings_unpack(uint64_t packed,hmi_settings_t *out)
 {
     const uint64_t version=packed>>48;
-    if(!out || version<1 || version>3)return false;
-    hmi_settings_t s={(uint32_t)((packed>>32)&UINT64_C(0xffff)),(uint32_t)packed,false,true};
+    if(!out || version<1 || version>4)return false;
+    hmi_settings_t s={(uint32_t)((packed>>32)&UINT64_C(0xffff)),(uint32_t)packed,false,true,
+                      HMI_GRID_LIMIT_DEFAULT};
     if(version>=2){
         s.battery_node=(packed>>31)&1u;
         s.manual_seconds&=UINT32_C(0x7fffffff);
@@ -55,6 +62,10 @@ static inline bool hmi_settings_unpack(uint64_t packed,hmi_settings_t *out)
     if(version>=3){
         s.solar_node=(packed>>30)&1u;
         s.manual_seconds&=UINT32_C(0x3fffffff);
+    }
+    if(version>=4){
+        s.grid_limit_dkw=(uint32_t)((packed>>17)&UINT64_C(0x1fff));
+        s.manual_seconds&=UINT32_C(0x1ffff);
     }
     if(!hmi_settings_valid(s))return false;
     *out=s;
@@ -83,6 +94,8 @@ static inline void hmi_settings_adjust(hmi_settings_session_t *s,
         value=&s->draft.auto_seconds;min=HMI_AUTO_MIN;max=HMI_AUTO_MAX;
     }else if(field==HMI_SETTING_MANUAL){
         value=&s->draft.manual_seconds;min=HMI_MANUAL_MIN;max=HMI_MANUAL_MAX;
+    }else if(field==HMI_SETTING_GRID_LIMIT){
+        value=&s->draft.grid_limit_dkw;min=HMI_GRID_LIMIT_MIN;max=HMI_GRID_LIMIT_MAX;
     }else return;
     int64_t next=(int64_t)*value+delta;
     if(next<min)next=min;

@@ -61,6 +61,33 @@ static inline bool energy_flow_pulse_point(const energy_flow_point_t *path,size_
     return false;
 }
 
+/* Length of an orthogonal path in pixels; 0 for a missing, short or diagonal path. */
+static inline uint32_t energy_flow_path_length(const energy_flow_point_t *path,size_t count)
+{
+    if(!path||count<2)return 0;
+    uint32_t total=0;
+    for(size_t i=1;i<count;i++){
+        const int32_t dx=path[i].x-path[i-1].x,dy=path[i].y-path[i-1].y;
+        if(dx&&dy)return 0;
+        total+=(uint32_t)((dx<0?-dx:dx)+(dy<0?-dy:dy));
+    }
+    return total;
+}
+
+/* Pulses move at a constant speed; their density shows the power. At the
+ * grid connection limit they are ENERGY_PULSE_MIN_SPACING px apart, at half
+ * the power twice as far, so merged flows add up visibly. A small flow is
+ * capped at ENERGY_PULSE_MAX_SPACING to stay visible. 0 means no pulses. */
+enum { ENERGY_PULSE_MIN_SPACING=10, ENERGY_PULSE_MAX_SPACING=200 };
+static inline uint32_t energy_pulse_spacing(double watts,double limit_w)
+{
+    if(!isfinite(watts)||!isfinite(limit_w)||limit_w<=0.0||watts==0.0)return 0;
+    const double spacing=ENERGY_PULSE_MIN_SPACING*limit_w/fabs(watts);
+    if(spacing>=ENERGY_PULSE_MAX_SPACING)return ENERGY_PULSE_MAX_SPACING;
+    if(spacing<=ENERGY_PULSE_MIN_SPACING)return ENERGY_PULSE_MIN_SPACING;
+    return (uint32_t)(spacing+0.5);
+}
+
 static inline bool energy_power_active(energy_display_reading_t r)
 {
     return energy_display_valid(r) && fabs(r.watts)>=ENERGY_FLOW_MIN_W;

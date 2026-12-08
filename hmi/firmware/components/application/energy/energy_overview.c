@@ -37,6 +37,8 @@ typedef struct {
     bool battery,solar,valid_pv,valid_grid,valid_battery,valid_house;
     uint8_t status_pv,status_grid,status_battery,status_house; /* energy_source_status_t */
     energy_flows_t flows;
+    /* Pulse spacing per link in px (energy_pulse_spacing): density shows power. */
+    uint32_t spacing_pv,spacing_grid,spacing_battery,spacing_house;
     int soc;
     size_t segments;
     segment_t segment[ROWS];
@@ -46,6 +48,7 @@ typedef struct {
 static draw_state_t state;
 static bool bound_pv=true,bound_grid=true,bound_house=true;
 static bool battery_enabled,solar_enabled=true;
+static double grid_limit_w=ENERGY_GRID_LIMIT_DEFAULT_W;
 
 typedef struct { lv_obj_t *row,*dot,*name,*value,*track,*fill; } row_t;
 static row_t rows[ROWS];
@@ -220,12 +223,15 @@ static uint32_t flow_color(energy_flow_t f,uint32_t color)
     return f==ENERGY_FLOW_IDLE?C_RIM:color;
 }
 
+/* A train of pulses at constant speed; `spacing` px apart (0: none). */
 static void pulse(lv_layer_t *l,const pt_t *path,size_t count,energy_flow_t flow,
-                  uint32_t color,uint32_t phase)
+                  uint32_t color,uint32_t phase,uint32_t spacing)
 {
+    const uint32_t total=energy_flow_path_length(path,count);
+    if(!spacing||!total)return;
     pt_t p;
-    if(energy_flow_pulse_point(path,count,flow,phase,&p))
-        circle(l,p,4,C_WHITE,color,1);
+    for(uint32_t d=phase%spacing;d<total;d+=spacing)
+        if(energy_flow_pulse_point(path,count,flow,d,&p))circle(l,p,4,C_WHITE,color,1);
 }
 
 static bool flow_active(energy_flows_t f)
@@ -261,27 +267,27 @@ static void draw_flow(lv_layer_t *l)
         /* The configured topology is static, even if its bindings are absent. */
         polyline(l,pv,3,flow_color(f.pv,C_PV),3);
         if(f.pv==ENERGY_FLOW_TO_BUS)arrow(l,pv[3],1,0,C_PV);
-        pulse(l,pv,4,f.pv,C_PV,phase);
+        pulse(l,pv,4,f.pv,C_PV,phase,state.spacing_pv);
         status_ring(l,PV_C,44,3,state.status_pv,C_PV);
         solar_icon(l,PV_C,state.valid_pv?C_PV:C_MUTED);
         polyline(l,grid,3,flow_color(f.grid,C_GRID),3);
         if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
         if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[2],0,-1,C_GRID);
-        pulse(l,grid,4,f.grid,C_GRID,phase+28u);
+        pulse(l,grid,4,f.grid,C_GRID,phase+28u,state.spacing_grid);
     }else if(!state.battery){
         /* Grid is the only source: one direct link to the house, one arrow, no junction. */
         const pt_t grid[]={{125,161},{275,161}};
         polyline(l,grid,2,flow_color(f.grid,C_GRID),3);
         if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
         if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[1],1,0,C_GRID);
-        pulse(l,grid,2,f.grid,C_GRID,phase+28u);
+        pulse(l,grid,2,f.grid,C_GRID,phase+28u,state.spacing_grid);
     }else{
         /* Solar plant hidden in Energy settings: a straight grid link. */
         const pt_t grid[]={{125,161},{224,161}};
         polyline(l,grid,2,flow_color(f.grid,C_GRID),3);
         if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
         if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[1],1,0,C_GRID);
-        pulse(l,grid,2,f.grid,C_GRID,phase+28u);
+        pulse(l,grid,2,f.grid,C_GRID,phase+28u,state.spacing_grid);
     }
     const pt_t grid_c=state.solar?GRID_C:GRID_SOLO_C;
     status_ring(l,grid_c,44,3,state.status_grid,C_GRID);
@@ -296,15 +302,15 @@ static void draw_flow(lv_layer_t *l)
         if(f.battery==ENERGY_FLOW_FROM_BUS)arrow(l,bat[0],1,0,C_BATTERY);
         if(f.battery==ENERGY_FLOW_TO_BUS)arrow(l,bat[2],0,1,C_BATTERY);
         if(f.house==ENERGY_FLOW_FROM_BUS)arrow(l,load[0],1,0,C_HOUSE);
-        pulse(l,bat,3,f.battery,C_BATTERY,phase+56u);
-        pulse(l,load,3,f.house,C_HOUSE,phase+12u);
+        pulse(l,bat,3,f.battery,C_BATTERY,phase+56u,state.spacing_battery);
+        pulse(l,load,3,f.house,C_HOUSE,phase+12u,state.spacing_house);
         house=HOUSE_BAT_C;
         ring=47;
     }else if(state.solar){
         const pt_t load[]={{275,161},{224,161}};
         polyline(l,load,2,flow_color(f.house,C_HOUSE),3);
         if(f.house==ENERGY_FLOW_FROM_BUS)arrow(l,load[0],1,0,C_HOUSE);
-        pulse(l,load,2,f.house,C_HOUSE,phase+12u);
+        pulse(l,load,2,f.house,C_HOUSE,phase+12u,state.spacing_house);
     }
     /* A junction only where flows merge or split. */
     if(state.solar||state.battery)
@@ -535,6 +541,10 @@ void energy_overview_render(const energy_display_data_t *d)
     n.status_grid=(uint8_t)energy_source_status(bound_grid,d->grid);
     n.status_house=(uint8_t)energy_source_status(bound_house,d->house);
     n.status_battery=(uint8_t)energy_source_status(n.battery,d->battery);
+    n.spacing_pv=n.flows.pv?energy_pulse_spacing(d->pv.watts,grid_limit_w):0;
+    n.spacing_grid=n.flows.grid?energy_pulse_spacing(d->grid.watts,grid_limit_w):0;
+    n.spacing_battery=n.flows.battery?energy_pulse_spacing(d->battery.watts,grid_limit_w):0;
+    n.spacing_house=n.flows.house?energy_pulse_spacing(d->house.watts,grid_limit_w):0;
     show(no_flow_data,!energy_any_power_available(d));
     set_text(pv_caption,"SOLAR",n.valid_pv?C_CAPTION:C_MUTED);
     set_text(grid_caption,"GRID",n.valid_grid?C_CAPTION:C_MUTED);
@@ -614,6 +624,11 @@ void energy_overview_configure_solar(bool shown)
 void energy_overview_configure_battery(bool enabled)
 {
     battery_enabled=enabled;
+}
+
+void energy_overview_configure_grid_limit(uint32_t watts)
+{
+    if(watts)grid_limit_w=watts;
 }
 
 void energy_overview_configure_power(bool pv,bool grid,bool house)

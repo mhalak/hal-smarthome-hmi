@@ -74,6 +74,23 @@ int main(void){
     assert(energy_flow_pulse_point(duplicate,3,ENERGY_FLOW_TO_BUS,0,&point)&&point.x==10&&point.y==20);
     const energy_flow_point_t diagonal[]={{1,1},{2,2}};
     assert(!energy_flow_pulse_point(diagonal,2,ENERGY_FLOW_TO_BUS,0,&point));
+    assert(energy_flow_path_length(path,3)==40 && energy_flow_path_length(duplicate,3)==20);
+    assert(energy_flow_path_length(diagonal,2)==0 && energy_flow_path_length(NULL,3)==0 &&
+           energy_flow_path_length(path,1)==0);
+
+    /* Pulse density shows power: constant speed, spacing inversely proportional
+       to power, the configured grid limit at the minimum spacing. */
+    assert(energy_pulse_spacing(13200.0,13200.0)==ENERGY_PULSE_MIN_SPACING);
+    assert(energy_pulse_spacing(-13200.0,13200.0)==ENERGY_PULSE_MIN_SPACING);  /* direction is the arrow */
+    assert(energy_pulse_spacing(6600.0,13200.0)==2*ENERGY_PULSE_MIN_SPACING);
+    assert(energy_pulse_spacing(30000.0,13200.0)==ENERGY_PULSE_MIN_SPACING);   /* above the limit */
+    assert(energy_pulse_spacing(10.0,13200.0)==ENERGY_PULSE_MAX_SPACING);      /* small flow stays visible */
+    assert(energy_pulse_spacing(0.0,13200.0)==0);                              /* valid zero: no pulses */
+    assert(energy_pulse_spacing(NAN,13200.0)==0 && energy_pulse_spacing(INFINITY,13200.0)==0);
+    assert(energy_pulse_spacing(1000.0,0.0)==0 && energy_pulse_spacing(1000.0,-1.0)==0 &&
+           energy_pulse_spacing(1000.0,NAN)==0);
+    /* Two 5 kW sources merging: the 10 kW house link carries twice the pulses. */
+    assert(energy_pulse_spacing(5000.0,10000.0)==2*energy_pulse_spacing(10000.0,10000.0));
 
     /* Node power formatting: one decimal, signs, zero and invalid. */
     energy_format_node_power(s,sizeof s,d.pv,false);
