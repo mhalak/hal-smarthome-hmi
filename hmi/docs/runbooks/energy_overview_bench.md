@@ -1,6 +1,6 @@
 # Energy Overview bench acceptance
 
-The view implements the [Energy Overview V3 design](../design/energy_overview_v3.md): shared 43 px header, circular flow nodes with an optional battery, consumer list with matching ring segments, 24-hour chart and day-counter footer. It is independent of CommunicationAdapter (#16) and does not read live consumers, history, battery or day counters yet. A production build uses the default config; missing readings remain missing, the battery node stays hidden and no demo history, consumers or counters are displayed.
+The view implements the [Energy Overview V3 design](../design/energy_overview_v3.md): shared 43 px header, circular flow nodes with an optional battery, consumer ring segments, the PHASES card with a kW | A toggle, 24-hour chart and day-counter footer. It is independent of CommunicationAdapter (#16) and does not read live consumers, history, battery or day counters yet. A production build uses the default config; missing readings remain missing, the battery node stays hidden and no demo history, consumers or counters are displayed.
 
 ## Build the isolated bench variant
 
@@ -23,8 +23,10 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
   1. Charging, battery shown: solar 5.0 kW, grid -1.0 kW GRID • EXPORT (arrow toward grid), battery 72 %, -1.5 kW CHARGING (arrow into battery), house 2.5 kW.
   2. Export, no battery data: the battery node stays visible but muted with a dashed grey ring, -- kW and NO DATA, with no flow (enabled but unavailable is not zero). With the setting Hidden, the battery space is reclaimed: solar 5.0 kW, grid -2.5 kW, larger house ring.
   3. Night: solar 0.0 kW with a muted line and no arrow, grid +0.7 kW GRID • IMPORT (arrow up to the junction), battery +1.8 kW DISCHARGING (arrow down to the junction).
-  4. Faults: SOLAR • OFFLINE with an amber ring, GRID • INVALID with a red ring, HOUSE • NO DATA with a dashed grey ring (topic configured, nothing received yet), all -- kW; No consumer data; footer counters --.
-- Consumers: five rows with colored dots, kW values and proportional bars; the house ring shows the same colors in the same order with small gaps, and Other is grey.
+  4. Faults: SOLAR • OFFLINE with an amber ring, GRID • INVALID with a red ring, HOUSE • NO DATA with a dashed grey ring (topic configured, nothing received yet), all -- kW; PHASES: L1 and L3 --, L2 ~4.71 kW at 82 % with an amber bar, Imbalance --; footer counters --.
+- House ring: five consumer segments with small gaps; Other is grey. The consumer list is replaced by the PHASES card.
+- PHASES card: L1 to L3 with value, share of the limit and a bar in the phase colour (L1 orange, L2 pink, L3 green). Case 1 shows estimated `~` kW values (currents only), case 2 measured values. Tap **A**: the card shows currents against the fuse (`Fuse 3 x 25 A`), the chart shows the three phase currents with a dashed red FUSE line and an A scale from zero. Tap **kW** to return.
+- **Energy → Phase fuse** (default 25 A, 6 - 63 A): set 16 A and Apply; the card shows `of 16 A` / `of 3.68 kW` and the fuse line moves. The setting survives a reboot.
 - Chart: three lines, labelled axis (8/4/0/-4 kW for the design data), brighter zero line, gap at the missing hour in case 4. Data is synthetic.
 - Header: both chevrons reach Diagnostics and return; one tap moves one page; the gear opens settings; the default rotation is Energy (1/3), Cabinet (2/3), Diagnostics (3/3). Water, Heating and VRF are not created or reachable until individually enabled via Kconfig.
 - Production build: no flow-card tap action, missing readings, no battery, no history, no consumers and -- counters; no synthetic values.

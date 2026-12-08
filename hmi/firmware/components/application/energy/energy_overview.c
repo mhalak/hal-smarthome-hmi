@@ -5,6 +5,7 @@
  */
 #include "energy_overview.h"
 #include "energy_overview_model.h"
+#include "energy_phase.h"
 #include "sdkconfig.h"
 #include <string.h>
 
@@ -19,12 +20,19 @@ enum {
     C_ZERO=0xA7B6C4, C_FOOTER=0xC2CCD5, C_ICON=0xF2F5F8, C_WARN=0xEDAA53,
     C_PV=0xEDC35B, C_HOUSE=0x49BDE9, C_GRID=0x65D2A7, C_BATTERY=0xA6A0FA,
     /* Source status: offline is amber, invalid red, no data a dashed rim. */
-    C_OFFLINE=0xEDAA53, C_INVALID=0xE5534B, C_DASH=0x6B7C8D
+    C_OFFLINE=0xEDAA53, C_INVALID=0xE5534B, C_DASH=0x6B7C8D,
+    /* Phases L1..L3; the fuse line is red like an exceeded limit. */
+    C_L1=0xF08A5D, C_L2=0xE77FB3, C_L3=0xB8D86B, C_FUSE=0xE5534B
 };
+static const uint32_t phase_colors[ENERGY_PHASES]={C_L1,C_L2,C_L3};
 enum { HOUSE_LABEL_W=100 };
 enum { HEADER_H=43, BODY_W=800, BODY_H=448-HEADER_H, ROWS=12, ROW_H=35 };
 /* Plot area of the 24-hour chart. */
 enum { PLOT_L=52, PLOT_R=772, PLOT_T=330, PLOT_B=406 };
+/* PHASES card rows: first row top, row pitch and bar width. */
+enum { PHASE_ROW_Y=86, PHASE_ROW_H=35, PHASE_BAR_W=303 };
+/* kW | A toggle at the top right of the PHASES card. */
+enum { TOGGLE_X=682, TOGGLE_Y=58, TOGGLE_W=96, TOGGLE_H=26 };
 /* Ring gap between consumer segments, about 3 px on the circumference. */
 #define RING_GAP_DEG 3.6
 
@@ -43,20 +51,26 @@ typedef struct {
     int32_t step;
     size_t history_points;              /* chart points, right-aligned at Now */
     energy_display_hour_t history[ENERGY_CHART_POINTS];
+    uint8_t unit;                       /* energy_unit_mode_t: kW powers or A phase currents */
+    int32_t amp_step;                   /* current chart step in A */
+    uint32_t fuse_a;
 } draw_state_t;
 static draw_state_t state;
 static bool bound_pv=true,bound_grid=true,bound_house=true;
 static bool battery_enabled,solar_enabled=true;
 static double grid_limit_w=ENERGY_GRID_LIMIT_DEFAULT_W;
+static energy_unit_mode_t unit_mode=ENERGY_UNIT_KW;
+static unsigned phase_fuse_a=ENERGY_FUSE_DEFAULT_A;
 
-typedef struct { lv_obj_t *row,*dot,*name,*value,*track,*fill; } row_t;
-static row_t rows[ROWS];
-static lv_obj_t *body,*list,*no_consumers,*sim_label,*no_flow_data;
+typedef struct { lv_obj_t *dot,*name,*value,*share,*track,*fill; } phase_row_t;
+static phase_row_t phase_rows[ENERGY_PHASES];
+static lv_obj_t *phase_imbalance,*phase_fuse,*unit_knob,*unit_kw,*unit_a;
+static lv_obj_t *body,*sim_label,*no_flow_data;
 static lv_obj_t *pv_value,*pv_caption,*pv_state,*grid_value,*grid_caption,*grid_state;
 static lv_obj_t *legend_pv,*legend_grid,*legend_house;
 static lv_obj_t *bat_value,*bat_caption,*bat_state,*bat_soc;
 static lv_obj_t *house_value,*house_caption,*house_state,*scale[4];
-static lv_obj_t *chart_title,*axis[5];
+static lv_obj_t *chart_title,*axis[5],*chart_unit,*fuse_tag;
 static lv_obj_t *foot_pv,*foot_house,*foot_tariff;
 
 /* ---- drawing primitives (design coordinates) ---------------------------- */
@@ -334,31 +348,70 @@ static void draw_flow(lv_layer_t *l)
 
 /* ---- history chart ---------------------------------------------------------- */
 
+/* Series 0..2: PV, house and grid power; 3..5: phase L1..L3 current. */
+static energy_display_reading_t series_value(const energy_display_hour_t *h,size_t which)
+{
+    if(!h)return (energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
+    switch(which){
+    case 0:return h->pv;
+    case 1:return h->house;
+    case 2:return h->grid;
+    default:return h->phase[(which-3)%ENERGY_PHASES];
+    }
+}
+
+static int32_t series_y(size_t which,double value)
+{
+    return which<3?energy_chart_y(value,state.step,PLOT_T,PLOT_B-PLOT_T):
+                   energy_current_y(value,state.amp_step,PLOT_T,PLOT_B-PLOT_T);
+}
+
 static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
 {
     size_t run=0;                       /* valid points in the current segment */
     pt_t previous={0,0};
     const size_t points=state.history_points;
     for(size_t i=0;i<=points;i++){
-        const energy_display_hour_t *h=i<points?&state.history[i]:NULL;
-        const energy_display_reading_t r=!h?(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN}:
-                                         which==0?h->pv:which==1?h->house:h->grid;
+        const energy_display_reading_t r=series_value(i<points?&state.history[i]:NULL,which);
         if(!energy_display_valid(r)){
             /* A lone point (e.g. the first minutes after boot) is a dot, not nothing. */
             if(run==1)circle(l,previous,3,color,color,0);
             run=0;
             continue;
         }
-        const pt_t p={energy_chart_x(i,points,PLOT_L,PLOT_R-PLOT_L),
-                      energy_chart_y(r.watts,state.step,PLOT_T,PLOT_B-PLOT_T)};
+        const pt_t p={energy_chart_x(i,points,PLOT_L,PLOT_R-PLOT_L),series_y(which,r.watts)};
         if(run)line(l,previous,p,color,2);
         previous=p;
         run++;
     }
 }
 
+/* Current chart: zero at the bottom, the fuse as a dashed red line. */
+static void draw_current_chart(lv_layer_t *l)
+{
+    const int32_t legend[]={345,479,628};
+    for(size_t j=0;j<ENERGY_PHASES;j++)
+        line(l,(pt_t){legend[j],301},(pt_t){legend[j]+24,301},phase_colors[j],3);
+    for(int32_t x=PLOT_L;x<=PLOT_R;x+=(PLOT_R-PLOT_L)/4)
+        line(l,(pt_t){x,PLOT_T},(pt_t){x,PLOT_B},C_RIM,1);
+    for(int32_t k=0;k<4;k++){
+        const int32_t y=PLOT_T+k*(PLOT_B-PLOT_T)/3;
+        line(l,(pt_t){PLOT_L,y},(pt_t){PLOT_R,y},k==3?C_ZERO:C_RIM,1);
+    }
+    const int32_t fuse_y=energy_current_y((double)state.fuse_a,state.amp_step,PLOT_T,PLOT_B-PLOT_T);
+    for(int32_t x=PLOT_L;x<PLOT_R;x+=10){
+        const int32_t end=x+6<PLOT_R?x+6:PLOT_R;
+        rect(l,x,fuse_y,end-x,1,0,C_FUSE,LV_OPA_COVER,C_FUSE,0);
+    }
+    for(size_t j=0;j<ENERGY_PHASES;j++)draw_series(l,3+j,phase_colors[j]);
+}
+
 static void draw_chart(lv_layer_t *l)
 {
+    if(state.unit==ENERGY_UNIT_A){
+        draw_current_chart(l);
+        return;
+    }
     if(state.solar)line(l,(pt_t){345,301},(pt_t){369,301},state.valid_pv?C_PV:C_MUTED,3);
     line(l,(pt_t){479,301},(pt_t){503,301},state.valid_house?C_HOUSE:C_MUTED,3);
     line(l,(pt_t){628,301},(pt_t){652,301},state.valid_grid?C_GRID:C_MUTED,3);
@@ -382,6 +435,7 @@ static void draw_body(lv_event_t *e)
     rect(l,441,51,349,224,6,C_CARD,LV_OPA_COVER,C_RIM,1);
     rect(l,10,282,780,135,6,C_CARD,LV_OPA_COVER,C_RIM,1);
     rect(l,0,423,800,25,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
+    rect(l,455,208,322,1,0,C_RIM,LV_OPA_COVER,C_RIM,0);
     draw_flow(l);
     draw_chart(l);
 }
@@ -413,6 +467,14 @@ static void move_text(lv_obj_t *t,int32_t x,int32_t baseline,int32_t width)
     const lv_font_t *font=lv_obj_get_style_text_font(t,0);
     const int32_t ascent=lv_font_get_line_height(font)-font->base_line;
     lv_obj_set_pos(t,x-width/2,baseline-ascent-HEADER_H);
+}
+
+/* Right-align on x at a design baseline; width as in text(). */
+static void place_text(lv_obj_t *t,int32_t right,int32_t baseline,int32_t width)
+{
+    const lv_font_t *font=lv_obj_get_style_text_font(t,0);
+    const int32_t ascent=lv_font_get_line_height(font)-font->base_line;
+    lv_obj_set_pos(t,right-width,baseline-ascent-HEADER_H);
 }
 
 static void set_text(lv_obj_t *t,const char *s,uint32_t color)
@@ -476,33 +538,51 @@ static void render_node(lv_obj_t *value, lv_obj_t *status, const char *name,
              energy_display_valid(reading)?C_CAPTION:C_MUTED);
 }
 
-static void render_consumers(const energy_display_data_t *d,draw_state_t *n)
+/* House ring: verified consumers as segments of the measured total. */
+static void render_ring(const energy_display_data_t *d,draw_state_t *n)
 {
-    const bool available=energy_breakdown_available(d);
     const size_t count=d->consumers?(d->consumer_count<ROWS?d->consumer_count:ROWS):0;
-    show(no_consumers,count==0);
-    for(size_t i=0;i<ROWS;i++){
-        row_t *r=&rows[i];
-        show(r->row,i<count);
-        if(i>=count)continue;
-        const energy_display_consumer_t *c=&d->consumers[i];
-        const uint32_t color=energy_consumer_slot_color(i,c->name);
-        lv_obj_set_style_bg_color(r->dot,lv_color_hex(color),0);
-        set_text(r->name,c->name?c->name:"Unnamed",C_TEXT);
-        char s[32];
-        energy_format_power(s,sizeof s,c->power);
-        set_text(r->value,s,energy_display_valid(c->power)?C_TEXT:C_MUTED);
-        const double share=available?energy_consumer_share(d,i):-1;
-        show(r->track,share>=0);
-        show(r->fill,share>0);
-        if(share>0){
-            lv_obj_set_width(r->fill,(int32_t)lround(share*303)<1?1:(int32_t)lround(share*303));
-            lv_obj_set_style_bg_color(r->fill,lv_color_hex(color),0);
-        }
+    for(size_t i=0;i<count;i++){
         double a,b;
         if(energy_ring_segment(d,i,RING_GAP_DEG,&a,&b))
-            n->segment[n->segments++]=(segment_t){(int32_t)lround(a),(int32_t)lround(b),color};
+            n->segment[n->segments++]=(segment_t){(int32_t)lround(a),(int32_t)lround(b),
+                energy_consumer_slot_color(i,d->consumers[i].name)};
     }
+}
+
+static uint32_t load_color(energy_load_level_t level,uint32_t accent)
+{
+    return level==ENERGY_LOAD_OVER?C_INVALID:level==ENERGY_LOAD_HIGH?C_WARN:accent;
+}
+
+/* PHASES card: L1..L3 in the selected unit against the fuse. */
+static void render_phases(const energy_display_data_t *d)
+{
+    char s[40];
+    for(size_t i=0;i<ENERGY_PHASES;i++){
+        phase_row_t *r=&phase_rows[i];
+        const energy_phase_load_t p=energy_phase_load(d,i,unit_mode,phase_fuse_a);
+        energy_format_phase_value(s,sizeof s,p,unit_mode);
+        set_text(r->value,s,p.valid?C_TEXT:C_MUTED);
+        energy_format_phase_share(s,sizeof s,p,unit_mode,phase_fuse_a);
+        set_text(r->share,s,p.valid?C_AXIS:C_MUTED);
+        set_text(r->name,i==0?"L1":i==1?"L2":"L3",p.valid?C_TEXT:C_MUTED);
+        const int32_t width=(int32_t)lround((p.fraction<1.0?p.fraction:1.0)*PHASE_BAR_W);
+        show(r->fill,p.valid&&p.fraction>0.0);
+        if(p.valid&&p.fraction>0.0){
+            lv_obj_set_width(r->fill,width<1?1:width);
+            lv_obj_set_style_bg_color(r->fill,lv_color_hex(load_color(p.level,phase_colors[i])),0);
+        }
+    }
+    energy_format_imbalance(s,sizeof s,d,unit_mode);
+    set_text(phase_imbalance,s,energy_phase_imbalance(d,unit_mode,NULL)?C_CAPTION:C_MUTED);
+    energy_format_fuse(s,sizeof s,unit_mode,phase_fuse_a);
+    set_text(phase_fuse,s,C_UNIT);
+    /* The toggle knob sits under the selected unit. */
+    const bool amps=unit_mode==ENERGY_UNIT_A;
+    lv_obj_set_x(unit_knob,amps?48:2);
+    set_text(unit_kw,"kW",amps?C_UNIT:C_WHITE);
+    set_text(unit_a,"A",amps?C_WHITE:C_UNIT);
 }
 
 static void render_history(const energy_display_data_t *d,draw_state_t *n)
@@ -515,12 +595,30 @@ static void render_history(const energy_display_data_t *d,draw_state_t *n)
     for(size_t i=0;i<count;i++)n->history[n->history_points-count+i]=d->history[i];
     set_text(chart_title,energy_span_title(d->history_span),C_TEXT);
     for(size_t i=0;i<5;i++)set_text(axis[i],energy_span_label(d->history_span,i),C_AXIS);
-    const int32_t kw=n->step/1000;
+    const bool amps=unit_mode==ENERGY_UNIT_A;
+    n->unit=(uint8_t)unit_mode;
+    n->fuse_a=energy_fuse_amps(phase_fuse_a);
+    n->amp_step=amps?energy_current_step(n->history,n->history_points,phase_fuse_a):0;
+    const int32_t kw=n->step/1000,a=n->amp_step;
     char s[16];
-    const int32_t values[]={2*kw,kw,0,-kw};
+    const int32_t values[]={2*kw,kw,0,-kw},currents[]={3*a,2*a,a,0};
     for(size_t i=0;i<4;i++){
-        (void)snprintf(s,sizeof s,"%ld",(long)values[i]);
+        (void)snprintf(s,sizeof s,"%ld",(long)(amps?currents[i]:values[i]));
         set_text(scale[i],s,C_AXIS);
+    }
+    set_text(chart_unit,amps?"A":"kW",C_UNIT);
+    /* In A the legend names the phases; Solar's slot is L1 even without PV. */
+    set_text(legend_pv,amps?"L1":"Solar",amps||n->valid_pv?C_CAPTION:C_MUTED);
+    set_text(legend_house,amps?"L2":"House",amps||n->valid_house?C_CAPTION:C_MUTED);
+    set_text(legend_grid,amps?"L3":"Grid",amps||n->valid_grid?C_CAPTION:C_MUTED);
+    show(legend_pv,amps||n->solar);
+    show(fuse_tag,amps);
+    if(amps){
+        (void)snprintf(s,sizeof s,"FUSE %u A",(unsigned)n->fuse_a);
+        set_text(fuse_tag,s,C_FUSE);
+        const int32_t y=energy_current_y((double)n->fuse_a,a,PLOT_T,PLOT_B-PLOT_T);
+        /* Above the line, or below it when the fuse is at the top of the chart. */
+        place_text(fuse_tag,PLOT_R-2,y-3<PLOT_T+10?y+11:y-3,120);
     }
 }
 
@@ -599,16 +697,14 @@ void energy_overview_render(const energy_display_data_t *d)
         set_text(bat_soc,s,n.soc>=0?C_WHITE:C_MUTED);
     }
 
-    render_consumers(d,&n);
-    render_history(d,&n);
+    render_ring(d,&n);
+    render_phases(d);
 
     energy_footer_text_t footer;
     energy_format_footer(&footer,d);
     set_text(foot_pv,footer.pv,energy_quantity_valid(d->pv_today)?C_PV:C_MUTED);
     set_text(foot_house,footer.house,energy_quantity_valid(d->house_today)?C_HOUSE:C_MUTED);
-    set_text(legend_pv,"Solar",n.valid_pv?C_CAPTION:C_MUTED);
-    set_text(legend_house,"House",n.valid_house?C_CAPTION:C_MUTED);
-    set_text(legend_grid,"Grid",n.valid_grid?C_CAPTION:C_MUTED);
+    render_history(d,&n);
     set_text(foot_tariff,footer.tariff,C_FOOTER);
     show(sim_label,d->simulated);
 
@@ -633,6 +729,23 @@ static void cycle_span(lv_event_t *event)
     energy_live_next_span();
 }
 #endif
+
+static void select_unit(lv_event_t *event)
+{
+    product_ui_note_input();
+    energy_overview_select_unit((bool)(uintptr_t)lv_event_get_user_data(event));
+    energy_live_refresh();
+}
+
+void energy_overview_select_unit(bool amps)
+{
+    unit_mode=amps?ENERGY_UNIT_A:ENERGY_UNIT_KW;
+}
+
+void energy_overview_configure_phase_fuse(uint32_t amps)
+{
+    phase_fuse_a=energy_fuse_amps(amps);
+}
 
 void energy_overview_configure_solar(bool shown)
 {
@@ -683,25 +796,43 @@ void energy_overview_create(lv_obj_t *parent)
 
     no_flow_data=text(body,"NO LIVE DATA",C_MUTED,f10,218,69,mid,112);
 
-    /* Consumers: dynamic rows in a scrollable list. */
-    text(body,"CONSUMERS",C_TEXT,f16,455,75,left,200);
-    list=plain(body,441,84-HEADER_H,349,186);
-    lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(list,LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_scroll_dir(list,LV_DIR_VER);
-    lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_AUTO);
-    no_consumers=text(list,"No consumer data",C_MUTED,f14,32,17,left,280);
-    for(size_t i=0;i<ROWS;i++){
-        row_t *r=&rows[i];
-        r->row=plain(list,0,(int32_t)i*ROW_H,349,ROW_H);
-        r->dot=plain(r->row,15,8,9,9);
+    /* Phases: L1..L3 against the fuse, in kW or A. */
+    text(body,"PHASES",C_TEXT,f16,455,75,left,200);
+    for(size_t i=0;i<ENERGY_PHASES;i++){
+        phase_row_t *r=&phase_rows[i];
+        const int32_t y=PHASE_ROW_Y+(int32_t)i*PHASE_ROW_H;
+        r->dot=plain(body,456,y+8-HEADER_H,9,9);
         lv_obj_set_style_radius(r->dot,LV_RADIUS_CIRCLE,0);
+        lv_obj_set_style_bg_color(r->dot,lv_color_hex(phase_colors[i]),0);
         lv_obj_set_style_bg_opa(r->dot,LV_OPA_COVER,0);
-        r->name=text(r->row,"",C_TEXT,f14,32,17,left,200);
-        r->value=text(r->row,"",C_TEXT,f14,335,17,right,100);
-        r->track=bar(r->row,32,25,303,C_BAR);
-        r->fill=bar(r->row,32,25,0,C_HOUSE);
-        show(r->row,false);
+        r->name=text(body,"",C_TEXT,f14,473,y+17,left,40);
+        r->value=text(body,"",C_MUTED,f14,640,y+17,right,120);
+        r->share=text(body,"",C_MUTED,f12,776,y+17,right,130);
+        r->track=bar(body,473,y+25-HEADER_H,PHASE_BAR_W,C_BAR);
+        r->fill=bar(body,473,y+25-HEADER_H,0,phase_colors[i]);
+        show(r->fill,false);
+    }
+    phase_imbalance=text(body,"",C_MUTED,f14,473,232,left,180);
+    phase_fuse=text(body,"",C_UNIT,f12,776,232,right,140);
+
+    /* kW | A: switches the PHASES card and the chart between power and current. */
+    lv_obj_t *toggle=plain(body,TOGGLE_X,TOGGLE_Y-HEADER_H,TOGGLE_W,TOGGLE_H);
+    lv_obj_set_style_radius(toggle,TOGGLE_H/2,0);
+    lv_obj_set_style_bg_color(toggle,lv_color_hex(C_NODE),0);
+    lv_obj_set_style_bg_opa(toggle,LV_OPA_COVER,0);
+    lv_obj_set_style_border_color(toggle,lv_color_hex(C_RIM),0);
+    lv_obj_set_style_border_width(toggle,1,0);
+    unit_knob=plain(toggle,2,2,46,TOGGLE_H-4);
+    lv_obj_set_style_radius(unit_knob,(TOGGLE_H-4)/2,0);
+    lv_obj_set_style_bg_color(unit_knob,lv_color_hex(C_RIM),0);
+    lv_obj_set_style_bg_opa(unit_knob,LV_OPA_COVER,0);
+    unit_kw=text(toggle,"kW",C_WHITE,f12,25,17,mid,40);
+    unit_a=text(toggle,"A",C_UNIT,f12,71,17,mid,40);
+    for(uintptr_t amps=0;amps<2;amps++){
+        lv_obj_t *half=plain(toggle,(int32_t)amps*(TOGGLE_W/2),0,TOGGLE_W/2,TOGGLE_H);
+        lv_obj_add_flag(half,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_ext_click_area(half,8);
+        lv_obj_add_event_cb(half,select_unit,LV_EVENT_CLICKED,(void *)amps);
     }
 
     /* Chart labels follow the time base; lines and grid are drawn in draw_chart(). */
@@ -709,7 +840,9 @@ void energy_overview_create(lv_obj_t *parent)
     legend_pv=text(body,"Solar",C_CAPTION,f12,376,305,left,70);
     legend_house=text(body,"House",C_CAPTION,f12,510,305,left,70);
     legend_grid=text(body,"Grid",C_CAPTION,f12,659,305,left,70);
-    text(body,"kW",C_UNIT,f10,23,323,left,30);
+    chart_unit=text(body,"kW",C_UNIT,f10,23,323,left,30);
+    fuse_tag=text(body,"",C_FUSE,f8,PLOT_R-2,PLOT_T,right,120);
+    show(fuse_tag,false);
     for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f10,43,PLOT_T+4+(PLOT_B-PLOT_T)*(int32_t)i/3,right,40);
     for(size_t i=0;i<5;i++)
         axis[i]=text(body,energy_span_label(ENERGY_SPAN_24H,i),C_AXIS,f10,PLOT_L+180*(int32_t)i,415,mid,44);

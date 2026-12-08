@@ -19,6 +19,7 @@ static uint8_t previous[W * H * 4];
 /* Collaborators of the bench view that are not part of the preview. */
 void product_ui_note_input(void) {}
 void energy_live_next_case(void) {}
+void energy_live_refresh(void) {}
 
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
@@ -250,7 +251,8 @@ static bool first_hour_frame(const char *prefix,lv_display_t *display,lv_obj_t *
 {
     energy_display_hour_t points[ENERGY_CHART_POINTS];
     const energy_display_reading_t none={ENERGY_DISPLAY_MISSING,NAN};
-    for(size_t i=0;i<ENERGY_CHART_POINTS;i++)points[i].pv=points[i].house=points[i].grid=none;
+    for(size_t i=0;i<ENERGY_CHART_POINTS;i++)
+        points[i]=(energy_display_hour_t){none,none,none,{none,none,none}};
     points[ENERGY_CHART_POINTS-1].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,1000.0};
     energy_display_data_t d;
     energy_bench_scenario(1,&d);
@@ -274,9 +276,7 @@ static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *v
     const energy_display_reading_t none={ENERGY_DISPLAY_MISSING,NAN};
     for(size_t i=0;i<ENERGY_CHART_POINTS;i++){
         const double w=1500.0+1000.0*sin((double)i*0.4);
-        points[i].pv=none;
-        points[i].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,w};
-        points[i].grid=none;
+        points[i]=(energy_display_hour_t){none,{ENERGY_DISPLAY_VALID,w},none,{none,none,none}};
     }
     energy_display_data_t d;
     energy_bench_scenario(1,&d);
@@ -292,6 +292,72 @@ static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *v
         return false;
     }
     return write_frame(prefix,"history_1h");
+}
+
+/* PHASES card in kW: each phase bar in its own colour. */
+static bool phases_kw_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d;
+    energy_bench_scenario(1,&d);
+    energy_overview_select_unit(false);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const uint32_t colors[]={0xF08A5D,0xE77FB3,0xB8D86B};
+    bool ok=true;
+    for(size_t i=0;i<3;i++)ok=ok&&color_count(470,108,780,186,colors[i])>20;
+    if(!ok){
+        fprintf(stderr,"PHASES card in kW: a phase bar is missing\n");
+        return false;
+    }
+    return write_frame(prefix,"phases_kw");
+}
+
+/* A: the card and the chart switch to phase currents. The chart shows the
+ * three phases and the dashed red fuse line, and no power series. */
+static bool phases_amps_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d;
+    energy_bench_scenario(2,&d);
+    energy_overview_select_unit(true);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const uint32_t colors[]={0xF08A5D,0xE77FB3,0xB8D86B};
+    bool ok=color_count(52,325,772,408,0xE5534B)>100 &&
+            color_count(52,325,772,408,0x49BDE9)==0 && color_count(52,325,772,408,0x65D2A7)==0;
+    for(size_t i=0;i<3;i++)ok=ok&&color_count(52,325,772,408,colors[i])>50&&
+                              color_count(470,108,780,186,colors[i])>20;
+    energy_overview_select_unit(false);
+    if(!ok){
+        fprintf(stderr,"A mode: phase series, fuse line or phase bars missing, or power drawn\n");
+        return false;
+    }
+    return write_frame(prefix,"phases_amps");
+}
+
+/* Load against a 16 A fuse: L1 above the fuse is red, L2 above 80 % amber. */
+static bool phases_over_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d;
+    energy_bench_scenario(1,&d);
+    d.phase_current[0]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,18.9};
+    d.phase_current[1]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,13.5};
+    d.phase_current[2]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,4.0};
+    energy_overview_configure_phase_fuse(16);
+    energy_overview_select_unit(true);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const bool ok=color_count(470,108,780,118,0xE5534B)>100 &&
+                  color_count(470,143,780,153,0xEDAA53)>100 &&
+                  color_count(470,178,780,188,0xB8D86B)>20 &&
+                  color_count(470,108,780,118,0xF08A5D)==0;
+    const bool written=ok&&write_frame(prefix,"phases_over");
+    energy_overview_select_unit(false);
+    energy_overview_configure_phase_fuse(25);
+    if(!ok){
+        fprintf(stderr,"Phase load colours: over-fuse red or high amber missing\n");
+        return false;
+    }
+    return written;
 }
 
 int main(int argc, char **argv)
@@ -355,6 +421,9 @@ int main(int argc, char **argv)
     if(!density_frames(prefix,display,view))return 1;
     if(!first_hour_frame(prefix,display,view))return 1;
     if(!hour_base_frame(prefix,display,view))return 1;
+    if(!phases_kw_frame(prefix,display,view))return 1;
+    if(!phases_amps_frame(prefix,display,view))return 1;
+    if(!phases_over_frame(prefix,display,view))return 1;
     if(!status_frame(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;

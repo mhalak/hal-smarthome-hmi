@@ -24,8 +24,10 @@ typedef struct {
     const char *name;
     energy_display_reading_t power;
 } energy_display_consumer_t;
+/* One chart point: powers in W; phase L1..L3 current in A. */
 typedef struct {
     energy_display_reading_t pv,house,grid;
+    energy_display_reading_t phase[3];
 } energy_display_hour_t;
 /* A non-power quantity (energy in kWh, state of charge in %). */
 typedef struct { energy_display_state_t state; double value; } energy_display_quantity_t;

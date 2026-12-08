@@ -16,6 +16,8 @@ SOURCE = r"""
 #include "energy_overview_model.h"
 #include "energy_bench_scenarios.h"
 #define V(w) {ENERGY_DISPLAY_VALID,(w)}
+/* Chart point without phase currents. */
+#define NO_PHASES {{ENERGY_DISPLAY_MISSING,0},{ENERGY_DISPLAY_MISSING,0},{ENERGY_DISPLAY_MISSING,0}}
 #define Q(v) {ENERGY_DISPLAY_VALID,(v)}
 static int same(const char *a,const char *b){return strcmp(a,b)==0;}
 int main(void){
@@ -193,7 +195,7 @@ int main(void){
     /* Solar node setting: shown keeps the data unchanged; hidden drops the PV
        reading, its day counter and its history (also from the chart scale),
        without touching the caller's borrowed history. */
-    energy_display_hour_t src_hist[2]={{V(9000),V(1000),V(-500)},{V(8000),V(1200),V(300)}};
+    energy_display_hour_t src_hist[2]={{V(9000),V(1000),V(-500),NO_PHASES},{V(8000),V(1200),V(300),NO_PHASES}};
     energy_display_hour_t pv_free[ENERGY_CHART_POINTS];
     energy_display_data_t sol={0};
     sol.pv=(energy_display_reading_t)V(4000);
@@ -251,8 +253,8 @@ int main(void){
     assert(energy_chart_step(&c)==1000);
     assert(energy_chart_step(NULL)==1000);
     energy_display_hour_t hist[3]={
-        {V(6200),V(3500),V(-3800)},{V(0),V(1000),V(0)},
-        {{ENERGY_DISPLAY_MISSING,0},{ENERGY_DISPLAY_STALE,9e5},V(100)}
+        {V(6200),V(3500),V(-3800),NO_PHASES},{V(0),V(1000),V(0),NO_PHASES},
+        {{ENERGY_DISPLAY_MISSING,0},{ENERGY_DISPLAY_STALE,9e5},V(100),NO_PHASES}
     };
     c.history=hist;c.history_count=3;
     assert(energy_chart_step(&c)==4000);
