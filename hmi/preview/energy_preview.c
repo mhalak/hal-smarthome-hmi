@@ -3,6 +3,7 @@
  * Not firmware; see hmi/preview/README.md. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "lvgl.h"
 #include "hmi_view_header.h"
 #include "sdkconfig.h"
@@ -12,6 +13,7 @@
 
 enum { W = 800, H = 448 };
 static uint8_t frame[W * H * 4];
+static uint8_t previous[W * H * 4];
 
 /* Collaborators of the bench view that are not part of the preview. */
 void product_ui_note_input(void) {}
@@ -61,6 +63,81 @@ static bool offline_frame(const char *prefix,lv_display_t *display,lv_obj_t *vie
     const bool ok=fwrite(frame,1,sizeof frame,f)==sizeof frame;
     fclose(f);
     return ok;
+}
+
+static bool write_frame(const char *prefix,const char *name)
+{
+    char path[256];
+    snprintf(path,sizeof path,"%s_%s.bgrx",prefix,name);
+    FILE *f=fopen(path,"wb");
+    if(!f){perror(path);return false;}
+    const bool ok=fwrite(frame,1,sizeof frame,f)==sizeof frame;
+    fclose(f);
+    return ok;
+}
+
+static void redraw(lv_display_t *display,lv_obj_t *view,uint32_t ms)
+{
+    lv_obj_invalidate(view);
+    lv_tick_inc(ms);
+    lv_refr_now(display);
+}
+
+/* Rows outside the flow card (y 51..275) must not change between frames. */
+static bool same_outside_flow(void)
+{
+    const size_t row=W*4;
+    return !memcmp(frame,previous,51*row) &&
+           !memcmp(frame+275*row,previous+275*row,(H-275)*row);
+}
+
+/* Pulses move on active links only: two frames 200 ms apart differ inside
+ * the flow card and nowhere else; with valid zero power they are identical. */
+static bool animation_frames(lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d;
+    energy_bench_scenario(0,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    memcpy(previous,frame,sizeof frame);
+    redraw(display,view,200);
+    if(!memcmp(frame,previous,sizeof frame)||!same_outside_flow()){
+        fprintf(stderr,"Active flow: pulse did not move, or moved outside the flow card
+");
+        return false;
+    }
+    const energy_display_reading_t zero={ENERGY_DISPLAY_VALID,0.0};
+    d.pv=d.grid=d.house=d.battery=zero;
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    memcpy(previous,frame,sizeof frame);
+    redraw(display,view,200);
+    if(memcmp(frame,previous,sizeof frame)){
+        fprintf(stderr,"Valid zero power must not animate
+");
+        return false;
+    }
+    return true;
+}
+
+/* Solar not configured, Grid and House live: Solar stays muted with NOT SET
+ * and never shows its accent colour, the configured links keep animating. */
+static bool partial_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_overview_configure_power(false,true,true);
+    energy_display_data_t d;
+    energy_bench_scenario(1,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const bool ok=color_count(30,54,134,158,0xEDC35B)==0 &&
+                  color_count(30,169,134,273,0x65D2A7)>100;
+    energy_overview_configure_power(true,true,true);
+    if(!ok){
+        fprintf(stderr,"Partial binding: Solar not muted or Grid not shown
+");
+        return false;
+    }
+    return write_frame(prefix,"partial");
 }
 
 int main(int argc, char **argv)
@@ -114,6 +191,8 @@ int main(int argc, char **argv)
         }
         fclose(f);
     }
+    if(!animation_frames(display,view))return 1;
+    if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
     return 0;
 }
