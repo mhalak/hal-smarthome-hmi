@@ -361,7 +361,7 @@ void product_ui_configure_sensor_registers(int unit,int bank,const int offsets[4
 static char wifi_networks[16][33];
 static const char *const communication_labels[HMI_LIVE_FIELD_COUNT]={
     "Wi-Fi SSID","Wi-Fi password","Broker address","MQTT username","MQTT password",
-    "MQTT client ID (optional)","Heartbeat timeout (ms)","Heartbeat topic",
+    "MQTT client ID (optional)","Source timeout (ms)","Heartbeat topic (optional)",
     "PV power topic","Grid power topic","House power topic"
 };
 static bool is_secret_field(unsigned i)
@@ -475,7 +475,7 @@ static void apply_communication(lv_event_t *event)
     }
     case HMI_LIVE_EDIT_INVALID:
         lv_label_set_text(communication_status,sensors?
-            "Check heartbeat timeout and topics. Power topics require a distinct heartbeat topic.":
+            "Check heartbeat timeout and topics. Topics must be distinct.":
             "Invalid or missing fields in this section.");
         break;
     case HMI_LIVE_EDIT_RETRY:

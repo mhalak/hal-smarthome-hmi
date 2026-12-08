@@ -14,13 +14,18 @@ this tool; protect it and the physical device accordingly.
 Verify the source meter boundary, sign, unit and freshness on site. Map
 PV, signed grid and whole-house active power to integer watts. Positive grid
 means import, negative export. Do not infer whole-house load without verifying
-the metering topology. Publish a monotonic unsigned heartbeat counter and a
-fresh complete refresh of all three signals at an interval shorter than the
-configured timeout (suggested 5 s, timeout 30 s). Do not retain these messages.
+the metering topology. Publish a fresh refresh of the signals at an interval
+shorter than the configured source timeout (suggested 5 s, timeout 30 s). Do
+not retain these messages: the panel ignores retained replays.
 If a source is unavailable or stale, send `null`; never manufacture zero or
 re-publish stale data as fresh. Republish all signals after reconnect.
-The caller must validate the source's independent freshness, not simply
-the publisher's heartbeat.
+
+The heartbeat topic is optional. Without one, every non-retained message on a
+configured telemetry topic (a value, `null` or a bad value) proves the source
+alive, and the source turns stale when no such message arrives within the
+timeout. With one, values are shown only while a changing unsigned heartbeat
+counter arrives within the timeout. Either way, the caller must validate the
+source's independent freshness, not simply that messages arrive.
 
 ## Offline provisioning
 
@@ -120,8 +125,9 @@ backup before that operation.
 
 The shared status bar shows a green Wi-Fi icon after the station receives an IP
 address, and a separate green MQTT icon only after the subscription session is
-ready and a valid source heartbeat is fresh. Both are hidden before connection;
-broker disconnect or heartbeat expiry hides MQTT, and loss of IP or Wi-Fi hides
+ready and the source is alive (a fresh heartbeat, or without a heartbeat topic
+any fresh telemetry message). Both are hidden before connection;
+broker disconnect or source timeout hides MQTT, and loss of IP or Wi-Fi hides
 both. The indicators refresh from the System Manager diagnostics status (about
 one second plus GUI polling); offline bench simulation does not enable them.
 Validate each transition, including reconnect and heartbeat expiry, on the panel.
@@ -149,8 +155,8 @@ on restart. The staged draft is excluded from USB export of active settings.
 
 Enter the broker address and port separately. The default port is 1883 and
 the TLS control selects the scheme. Supply credentials if the broker requires
-them. Broker settings can be saved with all topics empty. Add a heartbeat
-topic before mapping any power topics. Open **Settings → Sensors** to edit
+them. Broker settings can be saved with all topics empty. The heartbeat
+topic is optional; power topics can be mapped without it. Open **Settings → Sensors** to edit
 these mappings. The screen also shows the Modbus telemetry bank assignment
 from the shared mapping. If the unit and base are unassigned, it shows the
 relative offsets.

@@ -93,7 +93,6 @@ bool hmi_live_config_mqtt_valid(const hmi_live_config_t *v)
 bool hmi_live_config_sensors_valid(const hmi_live_config_t *v)
 {
     if(!v||!ascii_field(v->hb_ms,sizeof v->hb_ms,1)||!number(v->hb_ms,1000,600000))return false;
-    if(!v->t_hb[0]&&(v->t0[0]||v->t1[0]||v->t2[0]))return false;
     const char *topics[]={v->t_hb,v->t0,v->t1,v->t2};
     for(size_t i=0;i<4;i++){
         if(!ascii_field(topics[i],sizeof v->t_hb,0))return false;
