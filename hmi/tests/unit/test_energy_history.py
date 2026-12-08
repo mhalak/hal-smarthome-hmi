@@ -120,6 +120,30 @@ int main(void){
     for(int i=0;i<47;i++)assert(missing(out[i].grid));
     energy_history_view(&h,ENERGY_SPAN_1H,out);
     for(int i=0;i<47;i++)assert(missing(out[i].grid));
+
+    /* Phase currents: slot averages kept to 0.1 A, gaps stay gaps. */
+    energy_history_reset(&h);
+    d=sample(none,none,none);
+    d.phase_current[0]=V(10.0); d.phase_current[1]=V(0.0); d.phase_current[2]=V(-1.0);
+    energy_history_add(&h,0,&d);
+    d.phase_current[0]=V(13.0); d.phase_current[1]=stale; d.phase_current[2]=nan_valid;
+    energy_history_add(&h,1000,&d);
+    energy_history_view(&h,ENERGY_SPAN_1H,out);
+    assert(is(out[47].phase[0],11.5) && is(out[47].phase[1],0.0) && missing(out[47].phase[2]));
+    for(int i=0;i<47;i++)assert(missing(out[i].phase[0])&&missing(out[i].phase[1]));
+    d.phase_current[0]=V(2.04); d.phase_current[1]=none; d.phase_current[2]=V(4000.0);
+    energy_history_add(&h,SLOT,&d);
+    energy_history_view(&h,ENERGY_SPAN_1H,out);
+    assert(is(out[46].phase[0],11.5) && is(out[46].phase[1],0.0) && missing(out[46].phase[2]));
+    assert(is(out[47].phase[0],2.04) && is(out[47].phase[2],4000.0));
+    energy_history_add(&h,2*SLOT,&d);
+    energy_history_view(&h,ENERGY_SPAN_1H,out);
+    assert(is(out[46].phase[0],2.0) && is(out[46].phase[2],3276.7) && missing(out[46].phase[1]));
+    /* The 6 h view averages phase currents like powers. */
+    energy_history_view(&h,ENERGY_SPAN_6H,out);
+    assert(is(out[47].phase[0],(11.5+2.0+2.04)/3.0));
+    assert(energy_history_deciamps(NAN)==ENERGY_HISTORY_GAP && energy_history_deciamps(-1e9f)==ENERGY_HISTORY_GAP+1);
+    assert(isnan(energy_history_amps(ENERGY_HISTORY_GAP)) && energy_history_amps(125)==12.5);
     return 0;
 }
 """

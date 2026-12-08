@@ -54,5 +54,10 @@ gmr_result_t energy_gmr_bench_case(gmr_t *r,unsigned scenario,uint64_t now,energ
     out->battery=fixture.battery;out->battery_soc=fixture.battery_soc;
     out->pv_today=fixture.pv_today;out->house_today=fixture.house_today;
     out->tariff_high=fixture.tariff_high;out->tariff_low=fixture.tariff_low;
+    /* Per-phase readings are not registered on the bench: demonstration only. */
+    for(size_t i=0;i<3;i++){
+        out->phase_current[i]=fixture.phase_current[i];
+        out->phase_power[i]=fixture.phase_power[i];
+    }
     return GMR_OK;
 }

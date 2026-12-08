@@ -78,7 +78,7 @@ static void refresh_climate(lv_timer_t *timer)
 }
 static hmi_settings_session_t settings;
 static hmi_store_status_t store_status;
-static lv_obj_t *settings_screen,*settings_title,*settings_status,*setting_values[3];
+static lv_obj_t *settings_screen,*settings_title,*settings_status,*setting_values[4];
 static lv_obj_t *energy_settings,*battery_value,*solar_value;
 static const char *const view_names[VIEW_COUNT]={
     [ENERGY_PAGE]="Energy",
@@ -213,6 +213,7 @@ static void refresh_draft(void)
     lv_label_set_text_fmt(setting_values[1],"%lu s",(unsigned long)settings.draft.manual_seconds);
     lv_label_set_text_fmt(setting_values[2],"%lu.%lu kW",(unsigned long)(settings.draft.grid_limit_dkw/10u),
                           (unsigned long)(settings.draft.grid_limit_dkw%10u));
+    lv_label_set_text_fmt(setting_values[3],"%lu A",(unsigned long)settings.draft.phase_fuse_a);
     lv_label_set_text(battery_value,settings.draft.battery_node?"Shown":"Hidden");
     lv_label_set_text(solar_value,settings.draft.solar_node?"Shown":"Hidden");
 }
@@ -244,15 +245,19 @@ static void open_settings(lv_event_t *event)
 }
 
 typedef struct { hmi_setting_field_t field;int32_t delta; } adjustment_t;
-static adjustment_t changes[3][4]={
+static adjustment_t changes[4][4]={
     {{HMI_SETTING_AUTO,-10},{HMI_SETTING_AUTO,-1},{HMI_SETTING_AUTO,1},{HMI_SETTING_AUTO,10}},
     {{HMI_SETTING_MANUAL,-60},{HMI_SETTING_MANUAL,-1},{HMI_SETTING_MANUAL,1},{HMI_SETTING_MANUAL,60}},
     /* Grid connection limit in 0.1 kW steps. */
     {{HMI_SETTING_GRID_LIMIT,-10},{HMI_SETTING_GRID_LIMIT,-1},{HMI_SETTING_GRID_LIMIT,1},
-     {HMI_SETTING_GRID_LIMIT,10}}
+     {HMI_SETTING_GRID_LIMIT,10}},
+    /* Phase fuse in 1 A steps. */
+    {{HMI_SETTING_PHASE_FUSE,-10},{HMI_SETTING_PHASE_FUSE,-1},{HMI_SETTING_PHASE_FUSE,1},
+     {HMI_SETTING_PHASE_FUSE,10}}
 };
-static const char *const change_labels[3][4]={
-    {"-10","-1","+1","+10"},{"-60","-1","+1","+60"},{"-1.0","-0.1","+0.1","+1.0"}
+static const char *const change_labels[4][4]={
+    {"-10","-1","+1","+10"},{"-60","-1","+1","+60"},{"-1.0","-0.1","+0.1","+1.0"},
+    {"-10","-1","+1","+10"}
 };
 
 static void adjust_setting(lv_event_t *event)
@@ -323,6 +328,7 @@ static void apply_settings(lv_event_t *event)
     energy_overview_configure_battery(settings.effective.battery_node);
     energy_overview_configure_solar(settings.effective.solar_node);
     energy_overview_configure_grid_limit(settings.effective.grid_limit_dkw*100u);
+    energy_overview_configure_phase_fuse(settings.effective.phase_fuse_a);
     product_ui_note_input();
 }
 
@@ -782,6 +788,7 @@ static void create_settings(void)
     battery_value=energy_toggle_row("Battery storage","Show the battery node in the energy flow",
                                     toggle_battery);
     setting_row(energy_settings,2,"Grid connection limit","Flow dots are densest at this power, 1.0 - 100.0 kW");
+    setting_row(energy_settings,3,"Phase fuse","Main fuse per phase for the PHASES card, 6 - 63 A");
     settings_status=label(settings_screen,"",MUTED,&lv_font_montserrat_16);
     lv_obj_set_width(settings_status,lv_pct(100));
     lv_obj_t *actions=container(settings_screen,HEADER,LV_FLEX_FLOW_ROW);
@@ -990,11 +997,12 @@ bool product_ui_create(bool (*monotonic_ms)(uint64_t *),struct hmi_gmr_config *c
 #endif
     if(!hmi_dashboard_start(&dashboards))return false;
     settings.effective=(hmi_settings_t){CONFIG_HMI_AUTO_INTERVAL_S,CONFIG_HMI_MANUAL_TIMEOUT_S,false,true,
-                                      HMI_GRID_LIMIT_DEFAULT};
+                                      HMI_GRID_LIMIT_DEFAULT,HMI_PHASE_FUSE_DEFAULT};
     store_status=hmi_settings_load(&settings.effective);
     energy_overview_configure_battery(settings.effective.battery_node);
     energy_overview_configure_solar(settings.effective.solar_node);
     energy_overview_configure_grid_limit(settings.effective.grid_limit_dkw*100u);
+    energy_overview_configure_phase_fuse(settings.effective.phase_fuse_a);
     create_settings();
     if(!hmi_nav_init(&nav,(unsigned)hmi_dashboard_count(&dashboards),
                      settings.effective.auto_seconds*1000u,

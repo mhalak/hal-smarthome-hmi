@@ -13,6 +13,8 @@ void energy_live_start(energy_clock_fn clock);
 void energy_live_next_case(void); /* no-op in production */
 /* Live chart: switch the time base 1 h -> 6 h -> 24 h -> 1 h; no-op on the bench. */
 void energy_live_next_span(void);
+/* Render again now, e.g. after the kW | A toggle; no-op before start. */
+void energy_live_refresh(void);
 #ifdef __cplusplus
 }
 #endif

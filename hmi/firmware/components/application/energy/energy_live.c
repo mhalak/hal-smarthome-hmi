@@ -72,6 +72,10 @@ void energy_live_next_case(void)
     refresh(timer);
 #endif
 }
+void energy_live_refresh(void)
+{
+    if(timer)refresh(timer);
+}
 void energy_live_next_span(void)
 {
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR

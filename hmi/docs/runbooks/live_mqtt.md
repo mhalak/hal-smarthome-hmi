@@ -41,16 +41,33 @@ when the meter does not provide that value.
 The same freshness rules apply: publish them non-retained at the same
 interval and send `null` when a reading is unavailable. A value with more
 decimals than allowed, or outside the range, is shown as invalid, not
-rounded. The phase readings are carried and recorded; their on-screen
-presentation is a separate increment.
+rounded.
+
+### PHASES card
+
+The top-right card shows L1, L2 and L3. The **kW | A** toggle at its top
+right switches the card and the history chart between power and current:
+
+- Each row shows the phase value and its share of the limit, for example
+  `12.4 A` and `50 % of 25 A`, or `2.85 kW` and `50 % of 5.75 kW`. The limit
+  is the phase fuse in A, or fuse x 230 V in kW.
+- The bar is in the phase colour, amber above 80 % and red above 100 % of
+  the limit.
+- A phase with only the other quantity is estimated at 230 V and marked
+  with `~`, for example `~2.30 kW` from 10 A. A missing phase shows `--`.
+- Under the rows: `Imbalance`, the spread between the most and the least
+  loaded phase (needs all three), and `Fuse 3 x 25 A` or `Limit 3 x 5.75 kW`.
+
+Set the fuse in **Settings → Energy → Phase fuse** (default 25 A, 6 to
+63 A in 1 A steps) and Apply; it survives a reboot.
 
 ## Live history chart
 
 The live firmware records its own chart history in one rolling buffer per
-series (PV, house, grid) at the finest chart resolution: a slot every
-1.25 minutes, 48 slots per hour, 1152 slots for 24 hours (about 14 KB of
-RAM). Each slot is the average of the valid samples received in it (one per
-second). Stale, invalid and missing samples do not count, and a slot without
+series (PV, house, grid and the L1 to L3 currents) at the finest chart
+resolution: a slot every 1.25 minutes, 48 slots per hour, 1152 slots for
+24 hours (about 21 KB of RAM; currents are kept to 0.1 A). Each slot is the
+average of the valid samples received in it (one per second). Stale, invalid and missing samples do not count, and a slot without
 any valid sample is a gap, not zero.
 
 Tap the chart title to switch the time base: LAST HOUR, LAST 6 HOURS, LAST
