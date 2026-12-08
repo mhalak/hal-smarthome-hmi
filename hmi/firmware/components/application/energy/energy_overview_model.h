@@ -27,9 +27,58 @@ typedef struct {
     energy_flow_t pv,grid,battery,house;
 } energy_flows_t;
 
+typedef struct { int32_t x,y; } energy_flow_point_t;
+
+/* Walk a bounded orthogonal artwork path in logical pixels. Paths are
+ * ordered node -> junction; reverse when power flows out of the junction.
+ * Idle paths never have a pulse. Constant speed avoids implying a magnitude. */
+static inline bool energy_flow_pulse_point(const energy_flow_point_t *path,size_t count,
+                                          energy_flow_t flow,uint32_t phase,
+                                          energy_flow_point_t *out)
+{
+    if(!path||count<2||!out||
+       (flow!=ENERGY_FLOW_TO_BUS&&flow!=ENERGY_FLOW_FROM_BUS))return false;
+    uint32_t total=0;
+    for(size_t i=1;i<count;i++){
+        const int32_t dx=path[i].x-path[i-1].x,dy=path[i].y-path[i-1].y;
+        if(dx&&dy)return false;
+        total+=(uint32_t)((dx<0?-dx:dx)+(dy<0?-dy:dy));
+    }
+    if(!total)return false;
+    uint32_t distance=phase%total;
+    if(flow==ENERGY_FLOW_FROM_BUS)distance=total-distance;
+    for(size_t i=1;i<count;i++){
+        const int32_t dx=path[i].x-path[i-1].x,dy=path[i].y-path[i-1].y;
+        const uint32_t len=(uint32_t)((dx<0?-dx:dx)+(dy<0?-dy:dy));
+        if(!len)continue;
+        if(distance<=len){
+            out->x=path[i-1].x+(dx>0?(int32_t)distance:dx<0?-(int32_t)distance:0);
+            out->y=path[i-1].y+(dy>0?(int32_t)distance:dy<0?-(int32_t)distance:0);
+            return true;
+        }
+        distance-=len;
+    }
+    return false;
+}
+
 static inline bool energy_power_active(energy_display_reading_t r)
 {
     return energy_display_valid(r) && fabs(r.watts)>=ENERGY_FLOW_MIN_W;
+}
+
+/* An unbound signal cannot report live power, even if a previous sample exists. */
+static inline energy_display_reading_t energy_bound_power(energy_display_reading_t reading,bool bound)
+{
+    if(bound)return reading;
+    return (energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
+}
+
+/* A valid zero is still information; missing/invalid/stale is not. */
+static inline bool energy_any_power_available(const energy_display_data_t *d)
+{
+    return d && (energy_display_valid(d->pv) || energy_display_valid(d->grid) ||
+                 energy_display_valid(d->house) ||
+                 (d->battery_installed && energy_display_valid(d->battery)));
 }
 
 /* Signed node power: grid +import/-export, battery +discharge/-charge. */

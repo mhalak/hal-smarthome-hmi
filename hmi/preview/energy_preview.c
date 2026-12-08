@@ -3,6 +3,7 @@
  * Not firmware; see hmi/preview/README.md. */
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "lvgl.h"
 #include "hmi_view_header.h"
 #include "sdkconfig.h"
@@ -12,6 +13,7 @@
 
 enum { W = 800, H = 448 };
 static uint8_t frame[W * H * 4];
+static uint8_t previous[W * H * 4];
 
 /* Collaborators of the bench view that are not part of the preview. */
 void product_ui_note_input(void) {}
@@ -22,6 +24,117 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
     (void)area;
     (void)pixels;
     lv_display_flush_ready(display);
+}
+
+/* The offline view must actually draw all three mandatory nodes, not just
+ * a blank card. Sample rendered pixels rather than the input view model. */
+static unsigned color_count(int x1,int y1,int x2,int y2,uint32_t rgb)
+{
+    unsigned count=0;
+    for(int y=y1;y<y2;y++)for(int x=x1;x<x2;x++){
+        const uint8_t *p=&frame[(y*W+x)*4];
+        if(p[0]==(uint8_t)rgb&&p[1]==(uint8_t)(rgb>>8)&&p[2]==(uint8_t)(rgb>>16))count++;
+    }
+    return count;
+}
+static bool offline_frame(const char *prefix,lv_display_t *display,lv_obj_t *view,const char *name)
+{
+    const energy_display_data_t empty={0};
+    energy_overview_render(&empty);
+    lv_obj_invalidate(view);
+    lv_tick_inc(100);
+    lv_refr_now(display);
+    if(color_count(40,64,124,148,0x1D2835)<1000 ||
+       color_count(40,179,124,263,0x1D2835)<1000 ||
+       color_count(277,105,387,217,0x202D3A)<1000 ||
+       color_count(45,108,120,139,0xA9BCCB)<10 ||
+       color_count(45,223,120,254,0xA9BCCB)<10 ||
+       color_count(282,174,382,205,0xA9BCCB)<10 ||
+       color_count(12,53,429,273,0xEDC35B)>0 ||
+       color_count(12,53,429,273,0x65D2A7)>0 ||
+       color_count(12,53,429,273,0x49BDE9)>0){
+        fprintf(stderr,"Offline flow nodes or muted values missing, or active colors present (%s)\n",name);
+        return false;
+    }
+    char path[256];
+    snprintf(path,sizeof path,"%s_%s.bgrx",prefix,name);
+    FILE *f=fopen(path,"wb");
+    if(!f){perror(path);return false;}
+    const bool ok=fwrite(frame,1,sizeof frame,f)==sizeof frame;
+    fclose(f);
+    return ok;
+}
+
+static bool write_frame(const char *prefix,const char *name)
+{
+    char path[256];
+    snprintf(path,sizeof path,"%s_%s.bgrx",prefix,name);
+    FILE *f=fopen(path,"wb");
+    if(!f){perror(path);return false;}
+    const bool ok=fwrite(frame,1,sizeof frame,f)==sizeof frame;
+    fclose(f);
+    return ok;
+}
+
+static void redraw(lv_display_t *display,lv_obj_t *view,uint32_t ms)
+{
+    lv_obj_invalidate(view);
+    lv_tick_inc(ms);
+    lv_refr_now(display);
+}
+
+/* Rows outside the flow card (y 51..275) must not change between frames. */
+static bool same_outside_flow(void)
+{
+    const size_t row=W*4;
+    return !memcmp(frame,previous,51*row) &&
+           !memcmp(frame+275*row,previous+275*row,(H-275)*row);
+}
+
+/* Pulses move on active links only: two frames 200 ms apart differ inside
+ * the flow card and nowhere else; with valid zero power they are identical. */
+static bool animation_frames(lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d;
+    energy_bench_scenario(0,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    memcpy(previous,frame,sizeof frame);
+    redraw(display,view,200);
+    if(!memcmp(frame,previous,sizeof frame)||!same_outside_flow()){
+        fprintf(stderr,"Active flow: pulse did not move, or moved outside the flow card\n");
+        return false;
+    }
+    const energy_display_reading_t zero={ENERGY_DISPLAY_VALID,0.0};
+    d.pv=d.grid=d.house=d.battery=zero;
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    memcpy(previous,frame,sizeof frame);
+    redraw(display,view,200);
+    if(memcmp(frame,previous,sizeof frame)){
+        fprintf(stderr,"Valid zero power must not animate\n");
+        return false;
+    }
+    return true;
+}
+
+/* Solar not configured, Grid and House live: Solar stays muted with NOT SET
+ * and never shows its accent colour, the configured links keep animating. */
+static bool partial_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_overview_configure_power(false,true,true);
+    energy_display_data_t d;
+    energy_bench_scenario(1,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const bool ok=color_count(30,54,134,158,0xEDC35B)==0 &&
+                  color_count(30,169,134,273,0x65D2A7)>100;
+    energy_overview_configure_power(true,true,true);
+    if(!ok){
+        fprintf(stderr,"Partial binding: Solar not muted or Grid not shown\n");
+        return false;
+    }
+    return write_frame(prefix,"partial");
 }
 
 int main(int argc, char **argv)
@@ -53,9 +166,12 @@ int main(int argc, char **argv)
                                                .page_colors = colors};
     lv_obj_t *mode = hmi_view_header_create(view, "ENERGY OVERVIEW", ENERGY_PAGE, VIEW_COUNT, &actions);
     lv_label_set_text(mode, "MANUAL");
+    energy_overview_configure_power(false,false,false);
     energy_overview_create(view);
     lv_screen_load(view);
+    if(!offline_frame(prefix,display,view,"offline_boot"))return 1;
 
+    energy_overview_configure_power(true,true,true);
     for (unsigned i = 0; i < ENERGY_BENCH_SCENARIO_COUNT; i++) {
         energy_display_data_t d;
         energy_bench_scenario(i, &d);
@@ -72,5 +188,8 @@ int main(int argc, char **argv)
         }
         fclose(f);
     }
+    if(!animation_frames(display,view))return 1;
+    if(!partial_frame(prefix,display,view))return 1;
+    if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
     return 0;
 }
