@@ -78,7 +78,7 @@ static void refresh_climate(lv_timer_t *timer)
 }
 static hmi_settings_session_t settings;
 static hmi_store_status_t store_status;
-static lv_obj_t *settings_screen,*settings_title,*settings_status,*setting_values[2];
+static lv_obj_t *settings_screen,*settings_title,*settings_status,*setting_values[3];
 static lv_obj_t *energy_settings,*battery_value,*solar_value;
 static const char *const view_names[VIEW_COUNT]={
     [ENERGY_PAGE]="Energy",
@@ -211,6 +211,8 @@ static void refresh_draft(void)
 {
     lv_label_set_text_fmt(setting_values[0],"%lu s",(unsigned long)settings.draft.auto_seconds);
     lv_label_set_text_fmt(setting_values[1],"%lu s",(unsigned long)settings.draft.manual_seconds);
+    lv_label_set_text_fmt(setting_values[2],"%lu.%lu kW",(unsigned long)(settings.draft.grid_limit_dkw/10u),
+                          (unsigned long)(settings.draft.grid_limit_dkw%10u));
     lv_label_set_text(battery_value,settings.draft.battery_node?"Shown":"Hidden");
     lv_label_set_text(solar_value,settings.draft.solar_node?"Shown":"Hidden");
 }
@@ -242,9 +244,15 @@ static void open_settings(lv_event_t *event)
 }
 
 typedef struct { hmi_setting_field_t field;int32_t delta; } adjustment_t;
-static adjustment_t changes[2][4]={
+static adjustment_t changes[3][4]={
     {{HMI_SETTING_AUTO,-10},{HMI_SETTING_AUTO,-1},{HMI_SETTING_AUTO,1},{HMI_SETTING_AUTO,10}},
-    {{HMI_SETTING_MANUAL,-60},{HMI_SETTING_MANUAL,-1},{HMI_SETTING_MANUAL,1},{HMI_SETTING_MANUAL,60}}
+    {{HMI_SETTING_MANUAL,-60},{HMI_SETTING_MANUAL,-1},{HMI_SETTING_MANUAL,1},{HMI_SETTING_MANUAL,60}},
+    /* Grid connection limit in 0.1 kW steps. */
+    {{HMI_SETTING_GRID_LIMIT,-10},{HMI_SETTING_GRID_LIMIT,-1},{HMI_SETTING_GRID_LIMIT,1},
+     {HMI_SETTING_GRID_LIMIT,10}}
+};
+static const char *const change_labels[3][4]={
+    {"-10","-1","+1","+10"},{"-60","-1","+1","+60"},{"-1.0","-0.1","+0.1","+1.0"}
 };
 
 static void adjust_setting(lv_event_t *event)
@@ -314,6 +322,7 @@ static void apply_settings(lv_event_t *event)
     nav.manual_timeout_ms=settings.effective.manual_seconds*1000u;
     energy_overview_configure_battery(settings.effective.battery_node);
     energy_overview_configure_solar(settings.effective.solar_node);
+    energy_overview_configure_grid_limit(settings.effective.grid_limit_dkw*100u);
     product_ui_note_input();
 }
 
@@ -327,13 +336,13 @@ static void setting_row(lv_obj_t *parent,unsigned index,const char *name,const c
     lv_obj_set_flex_grow(description,1);
     label(description,name,TEXT,&lv_font_montserrat_16);
     label(description,range,MUTED,&lv_font_montserrat_16);
-    action_button(row,index?"-60":"-10",58,adjust_setting,&changes[index][0]);
-    action_button(row,"-1",48,adjust_setting,&changes[index][1]);
+    action_button(row,change_labels[index][0],58,adjust_setting,&changes[index][0]);
+    action_button(row,change_labels[index][1],58,adjust_setting,&changes[index][1]);
     setting_values[index]=label(row,"",TEXT,&lv_font_montserrat_24);
     lv_obj_set_width(setting_values[index],120);
     lv_obj_set_style_text_align(setting_values[index],LV_TEXT_ALIGN_CENTER,0);
-    action_button(row,"+1",48,adjust_setting,&changes[index][2]);
-    action_button(row,index?"+60":"+10",58,adjust_setting,&changes[index][3]);
+    action_button(row,change_labels[index][2],58,adjust_setting,&changes[index][2]);
+    action_button(row,change_labels[index][3],58,adjust_setting,&changes[index][3]);
 }
 
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
@@ -769,6 +778,7 @@ static void create_settings(void)
     solar_value=energy_toggle_row("Solar plant","Hide it if the installation has no PV",toggle_solar);
     battery_value=energy_toggle_row("Battery storage","Show the battery node in the energy flow",
                                     toggle_battery);
+    setting_row(energy_settings,2,"Grid connection limit","Flow dots are densest at this power, 1.0 - 100.0 kW");
     settings_status=label(settings_screen,"",MUTED,&lv_font_montserrat_16);
     lv_obj_set_width(settings_status,lv_pct(100));
     lv_obj_t *actions=container(settings_screen,HEADER,LV_FLEX_FLOW_ROW);
@@ -976,10 +986,12 @@ bool product_ui_create(bool (*monotonic_ms)(uint64_t *),struct hmi_gmr_config *c
     create_zone_screen();
 #endif
     if(!hmi_dashboard_start(&dashboards))return false;
-    settings.effective=(hmi_settings_t){CONFIG_HMI_AUTO_INTERVAL_S,CONFIG_HMI_MANUAL_TIMEOUT_S,false,true};
+    settings.effective=(hmi_settings_t){CONFIG_HMI_AUTO_INTERVAL_S,CONFIG_HMI_MANUAL_TIMEOUT_S,false,true,
+                                      HMI_GRID_LIMIT_DEFAULT};
     store_status=hmi_settings_load(&settings.effective);
     energy_overview_configure_battery(settings.effective.battery_node);
     energy_overview_configure_solar(settings.effective.solar_node);
+    energy_overview_configure_grid_limit(settings.effective.grid_limit_dkw*100u);
     create_settings();
     if(!hmi_nav_init(&nav,(unsigned)hmi_dashboard_count(&dashboards),
                      settings.effective.auto_seconds*1000u,

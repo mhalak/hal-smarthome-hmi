@@ -215,6 +215,34 @@ static bool solar_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
     return write_frame(prefix,"solar_off");
 }
 
+/* Pulse density shows power against the grid connection limit: the same
+ * 2.5 kW grid flow at a 2.5 kW limit fills the direct link with pulses, at a
+ * 50 kW limit it shows at most one. */
+static unsigned link_pulses(lv_display_t *display,lv_obj_t *view,uint32_t limit_w)
+{
+    energy_display_data_t d;
+    energy_overview_configure_grid_limit(limit_w);
+    energy_bench_scenario(1,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    return color_count(130,150,268,172,0xFFFFFF);
+}
+
+static bool density_frames(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_overview_configure_solar(false);
+    const unsigned sparse=link_pulses(display,view,50000);
+    const unsigned dense=link_pulses(display,view,2500);
+    const bool ok=dense>150 && dense>4*sparse && write_frame(prefix,"density_max");
+    energy_overview_configure_grid_limit(ENERGY_GRID_LIMIT_DEFAULT_W);
+    energy_overview_configure_solar(true);
+    if(!ok){
+        fprintf(stderr,"Pulse density does not follow power (dense %u, sparse %u)\n",dense,sparse);
+        return false;
+    }
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     const char *prefix = argc > 1 ? argv[1] : "energy";
@@ -273,6 +301,7 @@ int main(int argc, char **argv)
     energy_overview_configure_battery(false);
     if(!battery_frames(prefix,display,view))return 1;
     if(!solar_frame(prefix,display,view))return 1;
+    if(!density_frames(prefix,display,view))return 1;
     if(!status_frame(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
