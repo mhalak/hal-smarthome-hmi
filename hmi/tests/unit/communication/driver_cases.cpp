@@ -81,8 +81,10 @@ static void settings() {
     const Kv unknown_transport[] = {{"transport", "auto"}};
     CHECK(load(&st, unknown_transport) == COMM_ERR_TRANSPORT_NAME);
 
-    // MQTT: topics by signal index in mapping order; exact topics only.
-    const Kv mq_ok[] = {{"transport", "mqtt"}, {"t_hb", "site/a/hb"}, {"t0", "site/a/pv"}, {"t1", "site/a/grid"}, {"t2", "site/a/house"}};
+    // MQTT: topics by signal index in mapping order; exact topics only. Outside live mode every mapped signal,
+    // including the per-phase readings, needs a topic.
+    const Kv mq_ok[] = {{"transport", "mqtt"}, {"t_hb", "site/a/hb"}, {"t0", "site/a/pv"}, {"t1", "site/a/grid"}, {"t2", "site/a/house"},
+        {"t3", "site/a/l1a"}, {"t4", "site/a/l2a"}, {"t5", "site/a/l3a"}, {"t6", "site/a/l1w"}, {"t7", "site/a/l2w"}, {"t8", "site/a/l3w"}};
     CHECK(load(&st, mq_ok) == COMM_OK && st.config.transport == COMM_TRANSPORT_MQTT);
     CHECK(!std::strcmp(st.mapping.signals[1].mqtt_topic, "site/a/grid") && !std::strcmp(st.mapping.mqtt_heartbeat_topic, "site/a/hb"));
     CHECK(a.start(withreg(st.config), 0) == COMM_OK); a.stop(0);
@@ -90,7 +92,7 @@ static void settings() {
     CHECK(comm_live_mqtt_validate(nullptr) == COMM_ERR_SETTING);
     CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_NETWORK);
     const Kv live[] = {{"transport", "mqtt"}, {"t_hb", "test/hb"}, {"t0", "test/pv"},
-        {"t1", "test/grid"}, {"t2", "test/house"}, {"wifi_ssid", "test-network"},
+        {"t1", "test/grid"}, {"t2", "test/house"}, {"t3", "test/l1a"}, {"t4", "test/l2a"}, {"t5", "test/l3a"}, {"t6", "test/l1w"}, {"t7", "test/l2w"}, {"t8", "test/l3w"}, {"wifi_ssid", "test-network"},
         {"mqtt_uri", "mqtts://broker.example"}, {"mqtt_user", "reader"}, {"mqtt_pass", "test-secret"}};
     CHECK(load(&st, live) == COMM_OK);
     CHECK(comm_live_mqtt_validate(&st) == COMM_OK);
