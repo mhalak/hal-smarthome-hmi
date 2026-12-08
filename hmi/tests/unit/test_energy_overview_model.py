@@ -199,14 +199,14 @@ int main(void){
 
     /* Source status: configured-but-never-received, online, offline (was
        received, now expired or disconnected) and invalid look different. */
-    const energy_display_reading_t online=V(1200),zero=V(0),nan_valid={ENERGY_DISPLAY_VALID,NAN},
+    const energy_display_reading_t online=V(1200),valid_zero=V(0),nan_valid={ENERGY_DISPLAY_VALID,NAN},
         stale={ENERGY_DISPLAY_STALE,NAN},missing={ENERGY_DISPLAY_MISSING,NAN},
         invalid={ENERGY_DISPLAY_INVALID,NAN};
     assert(energy_source_status(false,online)==ENERGY_SOURCE_NOT_SET);
     assert(energy_source_status(false,missing)==ENERGY_SOURCE_NOT_SET);
     assert(energy_source_status(true,missing)==ENERGY_SOURCE_NO_DATA);
     assert(energy_source_status(true,online)==ENERGY_SOURCE_ONLINE);
-    assert(energy_source_status(true,zero)==ENERGY_SOURCE_ONLINE);     /* valid zero */
+    assert(energy_source_status(true,valid_zero)==ENERGY_SOURCE_ONLINE);     /* valid zero */
     assert(energy_source_status(true,stale)==ENERGY_SOURCE_OFFLINE);
     assert(energy_source_status(true,invalid)==ENERGY_SOURCE_INVALID);
     assert(energy_source_status(true,nan_valid)==ENERGY_SOURCE_INVALID);
