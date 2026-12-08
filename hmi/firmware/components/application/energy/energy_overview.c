@@ -19,7 +19,9 @@ enum {
     C_BAR=0x354150, C_JUNCTION=0xD1DCE6, C_TEXT=0xEEEEEE, C_WHITE=0xFFFFFF,
     C_CAPTION=0xDDDDDD, C_MUTED=0xA9BCCB, C_AXIS=0xB6C1CB, C_UNIT=0x9EAFBD,
     C_ZERO=0xA7B6C4, C_FOOTER=0xC2CCD5, C_ICON=0xF2F5F8, C_WARN=0xEDAA53,
-    C_PV=0xEDC35B, C_HOUSE=0x49BDE9, C_GRID=0x65D2A7, C_BATTERY=0xA6A0FA
+    C_PV=0xEDC35B, C_HOUSE=0x49BDE9, C_GRID=0x65D2A7, C_BATTERY=0xA6A0FA,
+    /* Source status: offline is amber, invalid red, no data a dashed rim. */
+    C_OFFLINE=0xEDAA53, C_INVALID=0xE5534B, C_DASH=0x6B7C8D
 };
 enum { HOUSE_LABEL_W=100 };
 enum { HEADER_H=43, BODY_W=800, BODY_H=448-HEADER_H, ROWS=12, ROW_H=35 };
@@ -33,6 +35,7 @@ typedef struct { int32_t a,b; uint32_t color; } segment_t;
 /* Everything the custom draw needs, copied: input arrays are borrowed. */
 typedef struct {
     bool battery,solar,valid_pv,valid_grid,valid_battery,valid_house;
+    uint8_t status_pv,status_grid,status_battery,status_house; /* energy_source_status_t */
     energy_flows_t flows;
     int soc;
     size_t segments;
@@ -108,6 +111,40 @@ static void rect(lv_layer_t *l,int32_t x,int32_t y,int32_t w,int32_t h,int32_t r
 static void circle(lv_layer_t *l,pt_t c,int32_t r,uint32_t fill,uint32_t border,int32_t width)
 {
     rect(l,c.x-r,c.y-r,2*r+1,2*r+1,LV_RADIUS_CIRCLE,fill,LV_OPA_COVER,border,width);
+}
+
+static void arc(lv_layer_t *l,pt_t c,int32_t radius,int32_t width,
+                int32_t from,int32_t to,uint32_t color);
+
+/* Ring colour for a source status: the accent colour only when online. */
+static uint32_t status_color(uint8_t status,uint32_t accent)
+{
+    switch(status){
+    case ENERGY_SOURCE_ONLINE:return accent;
+    case ENERGY_SOURCE_OFFLINE:return C_OFFLINE;
+    case ENERGY_SOURCE_INVALID:return C_INVALID;
+    default:return C_RIM;
+    }
+}
+
+/* Caption text: amber/red for offline/invalid, otherwise muted but legible. */
+static uint32_t status_text_color(uint8_t status)
+{
+    return status==ENERGY_SOURCE_OFFLINE||status==ENERGY_SOURCE_INVALID?
+           status_color(status,C_MUTED):C_MUTED;
+}
+
+/* Node disc with a ring that shows the source status; a dashed ring means
+ * configured but no data has ever arrived. */
+static void status_ring(lv_layer_t *l,pt_t c,int32_t r,int32_t width,uint8_t status,
+                        uint32_t accent)
+{
+    if(status!=ENERGY_SOURCE_NO_DATA){
+        circle(l,c,r,C_NODE,status_color(status,accent),width);
+        return;
+    }
+    circle(l,c,r,C_NODE,C_NODE,0);
+    for(int32_t a=0;a<360;a+=20)arc(l,c,r+1,width,a,a+11,C_DASH);
 }
 
 /* Arc in degrees clockwise from 12 o'clock; `radius` is the outer edge. */
@@ -225,7 +262,7 @@ static void draw_flow(lv_layer_t *l)
         polyline(l,pv,3,flow_color(f.pv,C_PV),3);
         if(f.pv==ENERGY_FLOW_TO_BUS)arrow(l,pv[3],1,0,C_PV);
         pulse(l,pv,4,f.pv,C_PV,phase);
-        circle(l,PV_C,44,C_NODE,state.valid_pv?C_PV:C_RIM,3);
+        status_ring(l,PV_C,44,3,state.status_pv,C_PV);
         solar_icon(l,PV_C,state.valid_pv?C_PV:C_MUTED);
         polyline(l,grid,3,flow_color(f.grid,C_GRID),3);
         if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
@@ -240,7 +277,7 @@ static void draw_flow(lv_layer_t *l)
         pulse(l,grid,2,f.grid,C_GRID,phase+28u);
     }
     const pt_t grid_c=state.solar?GRID_C:GRID_SOLO_C;
-    circle(l,grid_c,44,C_NODE,state.valid_grid?C_GRID:C_RIM,3);
+    status_ring(l,grid_c,44,3,state.status_grid,C_GRID);
     grid_icon(l,grid_c,state.valid_grid?C_GRID:C_MUTED);
     pt_t house=HOUSE_C;
     int32_t ring=59;
@@ -265,12 +302,17 @@ static void draw_flow(lv_layer_t *l)
     const bool active=flow_active(f);
     circle(l,JUNCTION,5,active?C_JUNCTION:C_RIM,C_RIM,0);
     if(state.battery){
-        circle(l,BAT_C,44,C_NODE,state.valid_battery?C_BATTERY:C_RIM,3);
+        status_ring(l,BAT_C,44,3,state.status_battery,C_BATTERY);
         battery_icon(l,BAT_C,state.valid_battery?C_BATTERY:C_MUTED,state.soc);
     }
     /* House: filled disc, neutral track, then consumer segments. */
     circle(l,house,ring,C_RING_FILL,C_RING_FILL,0);
-    arc(l,house,ring+5,9,0,360,C_RING_TRACK);
+    /* The consumer ring track carries the house source status. */
+    if(state.status_house==ENERGY_SOURCE_NO_DATA)
+        for(int32_t a=0;a<360;a+=20)arc(l,house,ring+5,9,a,a+11,C_DASH);
+    else arc(l,house,ring+5,9,0,360,state.status_house==ENERGY_SOURCE_ONLINE||
+             state.status_house==ENERGY_SOURCE_NOT_SET?C_RING_TRACK:
+             status_color(state.status_house,C_RING_TRACK));
     for(size_t i=0;i<state.segments;i++)
         arc(l,house,ring+5,9,state.segment[i].a,state.segment[i].b,state.segment[i].color);
     house_icon(l,house,state.valid_house?C_ICON:C_MUTED);
@@ -481,6 +523,10 @@ void energy_overview_render(const energy_display_data_t *d)
     n.valid_grid=energy_display_valid(d->grid);
     n.valid_battery=energy_display_valid(d->battery);
     n.valid_house=energy_display_valid(d->house);
+    n.status_pv=(uint8_t)energy_source_status(bound_pv,d->pv);
+    n.status_grid=(uint8_t)energy_source_status(bound_grid,d->grid);
+    n.status_house=(uint8_t)energy_source_status(bound_house,d->house);
+    n.status_battery=(uint8_t)energy_source_status(n.battery,d->battery);
     show(no_flow_data,!energy_any_power_available(d));
     set_text(pv_caption,"SOLAR",n.valid_pv?C_CAPTION:C_MUTED);
     set_text(grid_caption,"GRID",n.valid_grid?C_CAPTION:C_MUTED);
@@ -492,15 +538,19 @@ void energy_overview_render(const energy_display_data_t *d)
     render_node(grid_value,grid_state,"GRID",d->grid,n.flows.grid,true,C_GRID,&lv_font_montserrat_14);
     render_node(house_value,house_state,"HOUSE",d->house,ENERGY_FLOW_IDLE,false,C_WHITE,
                 &lv_font_montserrat_18);
-    if(!bound_pv)set_text(pv_state,"NOT SET",C_MUTED);
+    /* Not online: the caption names the source status in its ring colour. */
+    lv_obj_t *const status_labels[]={pv_state,grid_state,house_state};
+    const uint8_t statuses[]={n.status_pv,n.status_grid,n.status_house};
+    for(size_t i=0;i<3;i++)
+        if(statuses[i]!=ENERGY_SOURCE_ONLINE)
+            set_text(status_labels[i],energy_source_word((energy_source_status_t)statuses[i]),
+                     status_text_color(statuses[i]));
     lv_obj_t *const solar_labels[]={pv_value,pv_caption,pv_state,legend_pv,foot_pv};
     for(size_t i=0;i<sizeof solar_labels/sizeof *solar_labels;i++)show(solar_labels[i],n.solar);
     const pt_t grid_c=n.solar?GRID_C:GRID_SOLO_C;
     move_text(grid_value,grid_c.x,grid_c.y+13,76);
     move_text(grid_caption,grid_c.x,grid_c.y+24,58);
     move_text(grid_state,grid_c.x,grid_c.y+33,52);
-    if(!bound_grid)set_text(grid_state,"NOT SET",C_MUTED);
-    if(!bound_house)set_text(house_state,"NOT SET",C_MUTED);
     const pt_t house=n.battery?HOUSE_BAT_C:HOUSE_C;
     move_text(house_value,house.x,house.y+22,HOUSE_LABEL_W);
     move_text(house_caption,house.x,house.y+32,HOUSE_LABEL_W);
@@ -513,7 +563,8 @@ void energy_overview_render(const energy_display_data_t *d)
         energy_format_node_power(s,sizeof s,d->battery,true);
         fit_node_power(bat_value,s,&lv_font_montserrat_14);
         set_text(bat_value,s,n.valid_battery?C_BATTERY:C_MUTED);
-        set_text(bat_state,energy_battery_state(d),n.valid_battery?C_BATTERY:C_MUTED);
+        set_text(bat_state,energy_battery_state(d),n.valid_battery?C_BATTERY:
+                 status_text_color(n.status_battery));
         if(n.soc>=0)(void)snprintf(s,sizeof s,"%d%%",n.soc);
         else (void)snprintf(s,sizeof s,"--%%");
         set_text(bat_soc,s,n.soc>=0?C_WHITE:C_MUTED);

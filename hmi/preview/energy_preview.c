@@ -166,6 +166,29 @@ static bool battery_frames(const char *prefix,lv_display_t *display,lv_obj_t *vi
     return write_frame(prefix,"battery_missing");
 }
 
+/* Source status is visible on the node ring: in the fault case Solar is
+ * offline (amber), Grid invalid (red) and House has no data (dashed track).
+ * The battery case shows a configured battery with no data. */
+static bool status_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d;
+    energy_bench_scenario(3,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const bool ok=color_count(30,54,134,158,0xEDAA53)>100 &&
+                  color_count(30,54,134,158,0xE5534B)==0 &&
+                  color_count(30,169,134,273,0xE5534B)>100 &&
+                  color_count(30,169,134,273,0xEDAA53)==0 &&
+                  color_count(260,90,404,232,0x6B7C8D)>100 &&
+                  color_count(260,90,404,232,0xEDAA53)==0 &&
+                  color_count(260,90,404,232,0xE5534B)==0;
+    if(!ok){
+        fprintf(stderr,"Source status not visible: offline, invalid or no-data ring missing\n");
+        return false;
+    }
+    return write_frame(prefix,"status");
+}
+
 /* Solar plant hidden in Energy settings: no solar colour anywhere below the
  * header (node, link, chart legend/series, footer counter), and the grid
  * node sits on the junction row. */
@@ -245,6 +268,7 @@ int main(int argc, char **argv)
     energy_overview_configure_battery(false);
     if(!battery_frames(prefix,display,view))return 1;
     if(!solar_frame(prefix,display,view))return 1;
+    if(!status_frame(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
     return 0;
