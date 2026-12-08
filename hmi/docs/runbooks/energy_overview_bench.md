@@ -16,7 +16,7 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
 ## Physical acceptance
 
 - Cold boot: ENERGY OVERVIEW, SIMULATION - NOT LIVE in the footer; compare with the reference SVGs for clipping, overlap and text that leaves a node circle at 800x480.
-- Energy settings hide parts the installation does not have. **Solar plant** is Shown by default; set it to Hidden and Apply: the solar node, its link, the Solar chart legend and series and PV TODAY disappear, and the grid node moves to the junction row with a straight link. Restore Shown afterwards.
+- Energy settings hide parts the installation does not have. **Solar plant** is Shown by default; set it to Hidden and Apply: the solar node, its link, the Solar chart legend and series and PV TODAY disappear, and the grid node moves to the junction row. With the battery also Hidden, grid connects to the house with one direct link and one arrow, without a junction dot. Restore Shown afterwards.
 - The battery node is off by default (HMI-ENG-013). Open the gear on the Energy page, set **Energy → Battery storage** to Shown and Apply; the setting survives a reboot. With it Hidden, every case shows the three-node layout.
 - With the battery Shown, tapping the flow card cycles four cases; verify arrows, captions and node borders, then return to the first case:
   1. Charging, battery shown: solar 5.0 kW, grid -1.0 kW GRID • EXPORT (arrow toward grid), battery 72 %, -1.5 kW CHARGING (arrow into battery), house 2.5 kW.
