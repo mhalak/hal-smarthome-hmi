@@ -36,8 +36,8 @@ def namespace():
     return entry(0,1,'comm',b'\x01'+b'\xff'*7)
 
 
-def index(value, count=1, start=0):
-    return entry(1,0x48,'live_config',len(value).to_bytes(4,'little')+bytes([count,start])+b'\xff'*2)
+def index(value, count=1, start=0, key="live_config"):
+    return entry(1,0x48,key,len(value).to_bytes(4,'little')+bytes([count,start])+b'\xff'*2)
 
 
 def partition(*pages):
@@ -72,6 +72,18 @@ class DeviceBackupTest(unittest.TestCase):
         corrupt=record()[:4]+b'X'*777
         with self.assertRaises(ValueError):
             decode_partition(partition([namespace(),*legacy,payload(1,0x42,'live_config',corrupt,0),index(corrupt)]))
+
+    def test_staged_settings_are_not_exported(self):
+        blob = record()
+        staged = record(dict(wifi_ssid='Pending WiFi', wifi_pass='pending-secret', hb_ms=30000))
+        pending = [payload(1,0x42,'live_pending',staged,0), index(staged,key='live_pending')]
+        current = [payload(1,0x42,'live_config',blob,0), index(blob)]
+        image = partition([namespace(), *pending, *current])
+        self.assertEqual(config_rows(decode_partition(image)), config_rows(GOOD))
+        with self.assertRaises(ValueError):
+            decode_partition(partition([namespace(), *pending]))
+        with self.assertRaises(ValueError):
+            decode_partition(partition([namespace(), pending[0], *current]))
 
     def test_fail_closed(self):
         blob=record()

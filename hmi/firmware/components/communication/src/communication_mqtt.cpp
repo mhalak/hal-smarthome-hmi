@@ -91,7 +91,7 @@ bool MqttBackend::dispatch(Core &core, comm_diagnostics_t &diag, uint64_t now_ms
         length = 1;
     }
 
-    if (!strcmp(topic, map_->mqtt_heartbeat_topic)) {
+    if (map_->mqtt_heartbeat_topic && !strcmp(topic, map_->mqtt_heartbeat_topic)) {
         bool neg; int64_t counter; int frac;
         if (!parse_decimal(payload, length, &neg, &counter, &frac) || neg || frac != 0) {
             diag.mqtt_bad_payload++;
@@ -111,7 +111,7 @@ bool MqttBackend::dispatch(Core &core, comm_diagnostics_t &diag, uint64_t now_ms
 
     for (int i = 0; i < core.count(); i++) {
         const comm_signal_def_t &d = core.def(i);
-        if (strcmp(topic, d.mqtt_topic)) continue;
+        if (!d.mqtt_topic || strcmp(topic, d.mqtt_topic)) continue;
         if (is_null(payload, length)) {
             core.report(i, COMM_STATE_MISSING, 0.0, now_ms);
             diag.updates_accepted++;

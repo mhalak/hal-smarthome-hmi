@@ -68,12 +68,14 @@ typedef struct {
 /* COMM_OK only when the selected transport is fully assigned and the result passes
  * comm_validate_config. A malformed value is COMM_ERR_SETTING, never coerced. */
 comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn get, void *ctx);
+/* Live-only setup allows a broker with no topics. Mapped power requires a heartbeat. */
+comm_error_t comm_settings_load_live_mqtt(comm_settings_t *out, comm_kv_get_fn get, void *ctx);
 
 /* The MQTT transport additionally needs a network assignment (SSID and broker URI):
  * COMM_OK, or COMM_ERR_NETWORK when it is missing. Checked by the driver before any radio use. */
 comm_error_t comm_network_validate(const comm_network_t *net);
 
-/* Explicit live variant: telemetry only, no named operations or anonymous broker. */
+/* Explicit live variant: telemetry only, with optional broker authentication. */
 comm_error_t comm_live_mqtt_validate(const comm_settings_t *settings);
 
 #ifdef __cplusplus

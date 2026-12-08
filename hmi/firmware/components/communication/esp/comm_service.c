@@ -70,11 +70,13 @@ static comm_kv_result_t nvs_get(void *ctx, const char *key, char *out, size_t ca
     return err == ESP_ERR_NVS_NOT_FOUND ? COMM_KV_ABSENT : COMM_KV_ERROR;
 }
 
+#ifndef CONFIG_HMI_LIVE_TELEMETRY_ONLY
 static comm_kv_result_t nothing_stored(void *ctx, const char *key, char *out, size_t cap)
 {
     (void)ctx; (void)key; (void)out; (void)cap;
     return COMM_KV_ABSENT;
 }
+#endif
 
 static comm_error_t load_settings(void)
 {
@@ -84,13 +86,18 @@ static comm_error_t load_settings(void)
 #ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
     if (nvs_flash_init_partition("comm_cfg") != ESP_OK) return COMM_ERR_DRIVER;
     const esp_err_t err = nvs_open_from_partition("comm_cfg", NVS_NAMESPACE, NVS_READONLY, &handle);
+    if (err == ESP_ERR_NVS_NOT_FOUND) return COMM_ERR_SETTING;
 #else
     if (nvs_flash_init() != ESP_OK) return COMM_ERR_DRIVER;
     const esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle);
-#endif
     if (err == ESP_ERR_NVS_NOT_FOUND) return comm_settings_load(&s_settings, nothing_stored, NULL);
+#endif
     if (err != ESP_OK) return COMM_ERR_DRIVER;
+#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    const comm_error_t result = comm_settings_load_live_mqtt(&s_settings, nvs_get, &handle);
+#else
     const comm_error_t result = comm_settings_load(&s_settings, nvs_get, &handle);
+#endif
     nvs_close(handle);
     return result;
 }
@@ -288,19 +295,17 @@ static comm_error_t start_service(const int *reserved_gpios,size_t reserved_coun
 #ifdef CONFIG_HMI_MANIFEST_TEST_MODE
     if (!s_manifest_prepared) return COMM_ERR_SETTING;
 #endif
-    comm_error_t err = s_manifest_prepared ? COMM_OK :
+    comm_error_t err;
+#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    err = source ? comm_settings_load_live_mqtt(&s_settings,source,context) : load_settings();
+#else
+    err = s_manifest_prepared ? COMM_OK :
         source ? comm_settings_load(&s_settings,source,context) : load_settings();
+#endif
     if (err != COMM_OK) {
         ESP_LOGW(TAG, "not started: %s", comm_error_name(err));
         return err;
     }
-#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
-    err = comm_live_mqtt_validate(&s_settings);
-    if (err != COMM_OK) {
-        ESP_LOGW(TAG, "live MQTT settings refused: %s", comm_error_name(err));
-        return err;
-    }
-#endif
     /* The registry owns the values. The same bootstrap the Energy dashboard uses registers the
      * entities (idempotent), so neither side depends on who starts first. */
     gmr_t *registry = gmr_global();
@@ -325,7 +330,13 @@ static comm_error_t start_service(const int *reserved_gpios,size_t reserved_coun
         if (!comm_adapter_set_manifest_active_revision(s_owner_revision)) err = COMM_ERR_SETTING;
         else err = comm_adapter_set_manifest_test_mode(true);
     }
-    if (err == COMM_OK) err = comm_adapter_start(&s_settings.config, now_ms());
+    if (err == COMM_OK) {
+#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+        err = comm_adapter_start_live_mqtt(&s_settings.config, now_ms());
+#else
+        err = comm_adapter_start(&s_settings.config, now_ms());
+#endif
+    }
     xSemaphoreGive(s_lock);
     if (err != COMM_OK) {
         ESP_LOGW(TAG, "not started: %s", comm_error_name(err));

@@ -86,7 +86,7 @@ static void settings() {
     CHECK(load(&st, mq_ok) == COMM_OK && st.config.transport == COMM_TRANSPORT_MQTT);
     CHECK(!std::strcmp(st.mapping.signals[1].mqtt_topic, "site/a/grid") && !std::strcmp(st.mapping.mqtt_heartbeat_topic, "site/a/hb"));
     CHECK(a.start(withreg(st.config), 0) == COMM_OK); a.stop(0);
-    // Live telemetry commissioning must never activate RTU, named operations or anonymous access.
+    // Live telemetry commissioning allows a broker-only connection and rejects RTU and named operations.
     CHECK(comm_live_mqtt_validate(nullptr) == COMM_ERR_SETTING);
     CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_NETWORK);
     const Kv live[] = {{"transport", "mqtt"}, {"t_hb", "test/hb"}, {"t0", "test/pv"},
@@ -97,8 +97,16 @@ static void settings() {
     std::strcpy(st.named_prefix, "test/management");
     CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_SETTING);
     st.named_prefix[0] = 0;
-    st.net.mqtt_pass[0] = 0;
+    st.net.mqtt_user[0] = 0;
     CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_NETWORK);
+    const Kv broker_only[] = {{"transport", "mqtt"}, {"wifi_ssid", "test-network"},
+        {"mqtt_uri", "mqtt://192.168.1.25:1883"}};
+    Store broker_store = {broker_only, sizeof broker_only / sizeof broker_only[0]};
+    CHECK(comm_settings_load_live_mqtt(&st, get, &broker_store) == COMM_OK);
+    CHECK(st.mapping.mqtt_heartbeat_topic == nullptr && st.signals[0].mqtt_topic == nullptr);
+    CHECK(a.start(withreg(st.config), 0, true) == COMM_OK);
+    a.stop(0);
+    CHECK(load(&st, broker_only) == COMM_ERR_UNASSIGNED_MQTT);
     CHECK(load(&st, rtu_ok) == COMM_OK);
     CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_SETTING);
     const Kv mq_missing[] = {{"transport", "mqtt"}, {"t_hb", "site/a/hb"}, {"t0", "site/a/pv"}, {"t1", "site/a/grid"}};

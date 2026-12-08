@@ -8,6 +8,7 @@
 extern "C" {
 #endif
 comm_error_t comm_adapter_start(const comm_config_t *config, uint64_t now_ms);
+comm_error_t comm_adapter_start_live_mqtt(const comm_config_t *config, uint64_t now_ms);
 /* Marks everything the adapter wrote stale in the registry, then stops. False if some entity
  * could not be invalidated. */
 bool comm_adapter_stop(uint64_t now_ms);

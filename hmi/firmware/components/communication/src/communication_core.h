@@ -8,7 +8,7 @@
 namespace smarthome {
 namespace detail {
 
-comm_error_t validate_config(const comm_config_t &config);
+comm_error_t validate_config(const comm_config_t &config, bool live_mqtt = false);
 /* raw is the integer exactly as the mapping defines it (canonical = raw / 10^decimals).
  * Both transports funnel through this so identical input gives identical bits. */
 comm_signal_state_t decode_raw(const comm_signal_def_t &def, int64_t raw, double *value);

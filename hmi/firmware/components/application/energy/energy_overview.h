@@ -9,6 +9,8 @@ extern "C" {
  * ownership of all data; render copies values into widgets synchronously.
  */
 void energy_overview_create(lv_obj_t *parent);
+/* Configure commissioning visibility before creating the view. */
+void energy_overview_configure_power(bool pv,bool grid,bool house);
 void energy_overview_render(const energy_display_data_t *data);
 #ifdef __cplusplus
 }

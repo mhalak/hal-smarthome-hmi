@@ -1,12 +1,13 @@
 #include "hmi_live_config.h"
+#include <stdio.h>
 #include <string.h>
 
-typedef struct { const char *key; size_t offset,cap,min; } field_t;
-#define FIELD(name, min) {#name,offsetof(hmi_live_config_t,name),sizeof(((hmi_live_config_t *)0)->name),min}
+typedef struct { const char *key; size_t offset,cap; } field_t;
+#define FIELD(name) {#name,offsetof(hmi_live_config_t,name),sizeof(((hmi_live_config_t *)0)->name)}
 static const field_t fields[]={
-    FIELD(hb_ms,1),FIELD(wifi_ssid,1),FIELD(wifi_pass,8),
-    FIELD(mqtt_uri,1),FIELD(mqtt_user,1),FIELD(mqtt_pass,1),FIELD(mqtt_cid,0),
-    FIELD(t_hb,1),FIELD(t0,1),FIELD(t1,1),FIELD(t2,1)
+    FIELD(hb_ms),FIELD(wifi_ssid),FIELD(wifi_pass),
+    FIELD(mqtt_uri),FIELD(mqtt_user),FIELD(mqtt_pass),FIELD(mqtt_cid),
+    FIELD(t_hb),FIELD(t0),FIELD(t1),FIELD(t2)
 };
 #undef FIELD
 #define FIELD_COUNT (sizeof fields/sizeof fields[0])
@@ -48,22 +49,79 @@ static bool uri_valid(const char *p)
     }
     return p!=host&&(!*p||(strlen(p+1)<=5&&number(p+1,1,65535)));
 }
-bool hmi_live_config_valid(const hmi_live_config_t *v)
+bool hmi_live_broker_uri_build(char *uri,size_t capacity,const char *host,const char *port,bool tls)
 {
-    if(!v||memcmp(v->version,"HLC1",4))return false;
-    for(size_t i=0;i<FIELD_COUNT;i++){
-        const field_t *f=&fields[i];
-        if(!ascii_field((const char *)v+f->offset,f->cap,f->min))return false;
-    }
-    if(!number(v->hb_ms,1000,600000)||!uri_valid(v->mqtt_uri))return false;
+    if(!uri||!capacity||!host||!*host||strchr(host,':')||!port||
+       strlen(port)>5||!number(port,1,65535))return false;
+    int written=snprintf(uri,capacity,"%s://%s:%s",tls?"mqtts":"mqtt",host,port);
+    if(written>0&&(size_t)written>=capacity&&!strcmp(port,tls?"8883":"1883"))
+        written=snprintf(uri,capacity,"%s://%s",tls?"mqtts":"mqtt",host);
+    return written>0&&(size_t)written<capacity&&uri_valid(uri);
+}
+bool hmi_live_broker_uri_split(const char *uri,char *host,size_t capacity,char port[6],bool *tls)
+{
+    if(!uri||!host||!capacity||!port||!tls||!uri_valid(uri))return false;
+    const bool secure=!strncmp(uri,"mqtts://",8);
+    const char *start=uri+(secure?8:7);
+    const char *separator=strchr(start,':');
+    const size_t size=separator?(size_t)(separator-start):strlen(start);
+    if(size>=capacity)return false;
+    memcpy(host,start,size);
+    host[size]=0;
+    strcpy(port,separator?separator+1:(secure?"8883":"1883"));
+    *tls=secure;
+    return true;
+}
+bool hmi_live_config_wifi_valid(const hmi_live_config_t *v)
+{
+    return v && ascii_field(v->wifi_ssid,sizeof v->wifi_ssid,1) &&
+           ascii_field(v->wifi_pass,sizeof v->wifi_pass,8);
+}
+
+bool hmi_live_config_mqtt_valid(const hmi_live_config_t *v)
+{
+    if(!v||!ascii_field(v->mqtt_uri,sizeof v->mqtt_uri,1)||!uri_valid(v->mqtt_uri)||
+       !ascii_field(v->mqtt_user,sizeof v->mqtt_user,0)||
+       !ascii_field(v->mqtt_pass,sizeof v->mqtt_pass,0)||
+       !ascii_field(v->mqtt_cid,sizeof v->mqtt_cid,0))return false;
+    if(!v->mqtt_user[0]&&v->mqtt_pass[0])return false;
     for(const char *p=v->mqtt_cid;*p;p++)
         if(!alnum_ascii(*p)&&*p!='_'&&*p!='-')return false;
+    return true;
+}
+
+bool hmi_live_config_sensors_valid(const hmi_live_config_t *v)
+{
+    if(!v||!ascii_field(v->hb_ms,sizeof v->hb_ms,1)||!number(v->hb_ms,1000,600000))return false;
+    if(!v->t_hb[0]&&(v->t0[0]||v->t1[0]||v->t2[0]))return false;
     const char *topics[]={v->t_hb,v->t0,v->t1,v->t2};
     for(size_t i=0;i<4;i++){
+        if(!ascii_field(topics[i],sizeof v->t_hb,0))return false;
+        if(!topics[i][0])continue;
         if(strpbrk(topics[i]," #+"))return false;
         for(size_t j=0;j<i;j++)if(!strcmp(topics[i],topics[j]))return false;
     }
     return true;
+}
+
+bool hmi_live_config_valid(const hmi_live_config_t *v)
+{
+    return v && !memcmp(v->version,"HLC1",4) &&
+           hmi_live_config_wifi_valid(v) && hmi_live_config_mqtt_valid(v) && hmi_live_config_sensors_valid(v);
+}
+
+static bool pending_valid(const hmi_live_config_t *v)
+{
+    if(memcmp(v->version,"HLC1",4))return false;
+    for(size_t i=0;i<FIELD_COUNT;i++){
+        const field_t *f=&fields[i];
+        if(!ascii_field((const char *)v+f->offset,f->cap,0))return false;
+    }
+    const bool wifi=hmi_live_config_wifi_valid(v);
+    const bool mqtt=hmi_live_config_mqtt_valid(v);
+    return !(wifi&&mqtt)&&hmi_live_config_sensors_valid(v)&&
+           (wifi||(!v->wifi_ssid[0]&&!v->wifi_pass[0]))&&
+           (mqtt||(!v->mqtt_uri[0]&&!v->mqtt_user[0]&&!v->mqtt_pass[0]&&!v->mqtt_cid[0]));
 }
 /* Call only after validation: all fields have a bounded terminator. */
 static void normalize(hmi_live_config_t *out,const hmi_live_config_t *v)
@@ -96,32 +154,33 @@ hmi_live_value_status_t hmi_live_config_get(const hmi_live_config_t *v,
     memcpy(out,s,n);
     return HMI_LIVE_VALUE_OK;
 }
-hmi_live_config_status_t hmi_live_config_load(const hmi_storage_port_t *port,
-    hmi_live_config_t *out)
+static hmi_live_config_status_t load(const hmi_storage_port_t *port,
+    hmi_live_config_t *out,const char *key,bool pending)
 {
     if(!out)return HMI_LIVE_CONFIG_FAILED;
     hmi_live_config_t raw,canonical;
     size_t size=0;
-    hmi_storage_result_t status=hmi_storage_read(port,"comm","live_config",
+    hmi_storage_result_t status=hmi_storage_read(port,"comm",key,
         (uint8_t *)&raw,sizeof raw,&size);
     hmi_live_config_status_t result=HMI_LIVE_CONFIG_FAILED;
     if(status==HMI_STORAGE_NOT_FOUND)result=HMI_LIVE_CONFIG_ABSENT;
-    else if(status==HMI_STORAGE_OK&&size==sizeof raw&&hmi_live_config_valid(&raw)){
+    else if(status==HMI_STORAGE_OK&&size==sizeof raw&&(pending?pending_valid(&raw):hmi_live_config_valid(&raw))){
         normalize(&canonical,&raw);
         if(!memcmp(&raw,&canonical,sizeof raw)){*out=raw;result=HMI_LIVE_CONFIG_LOADED;}
     }
     clear_record(&raw);clear_record(&canonical);
     return result;
 }
-hmi_record_outcome_t hmi_live_config_save(const hmi_storage_port_t *port,
-    const hmi_live_config_t *expected,const hmi_live_config_t *candidate)
+static hmi_record_outcome_t save(const hmi_storage_port_t *port,
+    const hmi_live_config_t *expected,const hmi_live_config_t *candidate,const char *key,bool pending)
 {
-    if(!hmi_live_config_valid(candidate)||(expected&&!hmi_live_config_valid(expected)))
+    if(!candidate || !(pending?pending_valid(candidate):hmi_live_config_valid(candidate)) ||
+       (expected && !(pending?pending_valid(expected):hmi_live_config_valid(expected))))
         return HMI_RECORD_BAD_ARGUMENT;
     hmi_live_config_t old,newer,scratch;
     if(expected)normalize(&old,expected);
     normalize(&newer,candidate);
-    const hmi_record_store_t store={port,"comm","live_config",sizeof newer};
+    const hmi_record_store_t store={port,"comm",key,sizeof newer};
     const hmi_record_view_t before={expected?(const uint8_t *)&old:NULL,expected?sizeof old:0};
     const hmi_record_view_t after={(const uint8_t *)&newer,sizeof newer};
     hmi_record_store_report_t report;
@@ -129,4 +188,27 @@ hmi_record_outcome_t hmi_live_config_save(const hmi_storage_port_t *port,
         (uint8_t *)&scratch,sizeof scratch,&report);
     clear_record(&old);clear_record(&newer);clear_record(&scratch);
     return result;
+}
+
+
+hmi_live_config_status_t hmi_live_config_load(const hmi_storage_port_t *port,hmi_live_config_t *out)
+{
+    return load(port,out,"live_config",false);
+}
+
+hmi_live_config_status_t hmi_live_config_load_pending(const hmi_storage_port_t *port,hmi_live_config_t *out)
+{
+    return load(port,out,"live_pending",true);
+}
+
+hmi_record_outcome_t hmi_live_config_save(const hmi_storage_port_t *port,
+    const hmi_live_config_t *expected,const hmi_live_config_t *candidate)
+{
+    return save(port,expected,candidate,"live_config",false);
+}
+
+hmi_record_outcome_t hmi_live_config_save_pending(const hmi_storage_port_t *port,
+    const hmi_live_config_t *expected,const hmi_live_config_t *candidate)
+{
+    return save(port,expected,candidate,"live_pending",true);
 }

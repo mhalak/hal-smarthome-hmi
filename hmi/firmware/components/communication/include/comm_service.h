@@ -32,6 +32,11 @@ typedef struct {
 } comm_manifest_owner_t;
 comm_error_t comm_service_prepare_manifest(const comm_manifest_owner_t *owner);
 bool comm_service_running(void);
+/* Live firmware: asynchronous station scan. Poll with start=false for the result.
+ * -2 indicates running, -1 failure, and nonnegative values are SSID counts. */
+bool comm_service_wifi_connected(void);
+bool comm_service_mqtt_broker_connected(void);
+int comm_service_wifi_scan(bool start, char (*ssids)[33], size_t capacity);
 /* Thread safe. Without a running service every signal is missing. */
 void comm_service_snapshot(comm_live_data_t *out);
 void comm_service_diagnostics(comm_diagnostics_t *out);

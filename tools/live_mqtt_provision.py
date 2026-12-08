@@ -16,9 +16,10 @@ import yaml
 
 PARTITION_SIZE = 0x6000
 ROOT = Path(__file__).resolve().parents[1]
-REQUIRED = {"wifi_ssid", "wifi_pass", "mqtt_uri", "mqtt_user", "mqtt_pass",
-            "t_hb", "t0", "t1", "t2"}
-OPTIONAL = {"hb_ms", "mqtt_cid"}
+REQUIRED = {"wifi_ssid", "wifi_pass", "mqtt_uri"}
+POWER_TOPICS = ("t0", "t1", "t2")
+TOPICS = ("t_hb", *POWER_TOPICS)
+OPTIONAL = {"hb_ms", "mqtt_user", "mqtt_pass", "mqtt_cid", *TOPICS}
 
 
 def config_rows(config):
@@ -35,7 +36,7 @@ def config_rows(config):
             raise ValueError("Invalid length/type: " + key)
         if not all(32 <= ord(ch) <= 126 for ch in value):
             raise ValueError("Unsupported character: " + key)
-        if key in {"t_hb", "t0", "t1", "t2"} and any(ch in " #+" for ch in value):
+        if key in TOPICS and any(ch in " #+" for ch in value):
             raise ValueError("Topic must be exact: " + key)
         if key == "mqtt_uri":
             m = re.fullmatch(r"mqtts?://[A-Za-z0-9.-]+(?::([0-9]{1,5}))?", value)
@@ -47,7 +48,12 @@ def config_rows(config):
     hb = result["hb_ms"]
     if not re.fullmatch(r"[0-9]{1,6}", hb) or not 1000 <= int(hb) <= 600000:
         raise ValueError("Invalid heartbeat timeout")
-    if len({result[k] for k in ("t_hb", "t0", "t1", "t2")}) != 4:
+    if "mqtt_pass" in result and "mqtt_user" not in result:
+        raise ValueError("MQTT username required with password")
+    if any(key in result for key in POWER_TOPICS) and "t_hb" not in result:
+        raise ValueError("Heartbeat topic required with power topics")
+    topics = [result[key] for key in TOPICS if key in result]
+    if len(set(topics)) != len(topics):
         raise ValueError("Topics must be distinct")
     return result
 
@@ -105,7 +111,7 @@ def export_yaml(config, include_secrets=False):
     rows["hb_ms"] = int(rows["hb_ms"])
     if not include_secrets:
         rows.pop("wifi_pass")
-        rows.pop("mqtt_pass")
+        rows.pop("mqtt_pass", None)
     return yaml.safe_dump({"schema_version": 1, "complete": include_secrets,
                            "communication": rows}, sort_keys=False)
 

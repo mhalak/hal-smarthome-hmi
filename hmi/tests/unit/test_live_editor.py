@@ -26,7 +26,8 @@ class LiveEditorTests(unittest.TestCase):
         self.assertIn("lv_textarea_set_password_show_time(field,0)", ui)
         self.assertIn("if(communication_open)discard_communication()", ui)
         self.assertIn("if(is_secret_field(i))", ui)
-        self.assertEqual(ui.count("hmi_live_editor_apply()"), 1)
+        self.assertEqual(ui.count("hmi_live_editor_apply_group(group)"), 1)
+        self.assertIn('action_button(actions,"Sensors",130,open_communication', ui)
         self.assertLess(root.index("hmi_live_config_load(hmi_storage_comm_nvs()"),
                         root.index("graphics_start(create_ui"))
         self.assertLess(root.index("hmi_live_editor_bind(hmi_storage_comm_nvs()"),
@@ -73,18 +74,30 @@ class LiveEditorTests(unittest.TestCase):
 #include <stdio.h>
 #include <string.h>
 static hmi_live_config_t saved;
-static size_t length;
+static hmi_live_config_t pending;
+static size_t length, pending_length;
 static unsigned writes;
 static int mode;
 static hmi_storage_result_t read_record(void *ctx,const char *ns,const char *key,uint8_t *out,size_t cap,size_t *n){
-    (void)ctx;(void)ns;(void)key;
+    (void)ctx;(void)ns;
+    if(!strcmp(key,"live_pending")){
+        if(!pending_length)return HMI_STORAGE_NOT_FOUND;
+        *n=pending_length;
+        if(cap<pending_length)return HMI_STORAGE_BUFFER_TOO_SMALL;
+        memcpy(out,&pending,pending_length);
+        return HMI_STORAGE_OK;
+    }
     if(mode==3)return HMI_STORAGE_UNAVAILABLE;
     if(!length)return HMI_STORAGE_NOT_FOUND;
     *n=length;if(cap<length)return HMI_STORAGE_BUFFER_TOO_SMALL;
     memcpy(out,&saved,length);return HMI_STORAGE_OK;
 }
 static hmi_storage_result_t commit_record(void *ctx,const char *ns,const char *key,const uint8_t *data,size_t n){
-    (void)ctx;(void)ns;(void)key;writes++;
+    (void)ctx;(void)ns;writes++;
+    if(!strcmp(key,"live_pending")){
+        if(mode!=1){memcpy(&pending,data,n);pending_length=n;}
+        return HMI_STORAGE_COMMIT_UNKNOWN;
+    }
     if(mode!=1){memcpy(&saved,data,n);length=n;}
     if(mode==2)saved.version[0]='X';
     return HMI_STORAGE_COMMIT_UNKNOWN;
@@ -100,6 +113,17 @@ static void fill(void){
     assert(hmi_live_editor_set(HMI_LIVE_TOPIC_GRID,"example/grid"));
     assert(hmi_live_editor_set(HMI_LIVE_TOPIC_HOUSE,"example/house"));
 }
+static int scan(bool start,char (*ssids)[33],size_t count){
+    if(start)return -2;
+    if(!ssids || !count)return 0;
+    strcpy(ssids[0],"Example");
+    return 1;
+}
+static hmi_live_test_result_t test_link(hmi_live_test_t connection){
+    if(connection==HMI_TEST_WIFI)return HMI_TEST_CONNECTED;
+    if(connection==HMI_TEST_MQTT)return HMI_TEST_DISCONNECTED;
+    return HMI_TEST_UNAVAILABLE;
+}
 int main(int argc,char **argv){
     assert(argc==3);
     FILE *file=fopen(argv[1],"rb"); assert(file);
@@ -108,6 +132,16 @@ int main(int argc,char **argv){
     uint8_t bad[HMI_LIVE_IMPORT_SIZE];
     file=fopen(argv[2],"rb"); assert(file);
     assert(fread(bad,1,sizeof bad,file)==sizeof bad); fclose(file);
+    char ssid[1][33];
+    assert(hmi_live_editor_scan(true,NULL,0)==-1);
+    hmi_live_editor_bind_scanner(scan);
+    assert(hmi_live_editor_scan(true,NULL,0)==-2);
+    assert(hmi_live_editor_scan(false,ssid,1)==1 && !strcmp(ssid[0],"Example"));
+    assert(hmi_live_editor_test(HMI_TEST_WIFI)==HMI_TEST_UNAVAILABLE);
+    hmi_live_editor_bind_test(test_link);
+    assert(hmi_live_editor_test(HMI_TEST_WIFI)==HMI_TEST_CONNECTED);
+    assert(hmi_live_editor_test(HMI_TEST_MQTT)==HMI_TEST_DISCONNECTED);
+    assert(hmi_live_editor_test(HMI_TEST_MODBUS)==HMI_TEST_UNAVAILABLE);
     const hmi_storage_port_t port={NULL,read_record,commit_record};
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_FAILED);
     hmi_live_editor_bind(&port);
@@ -131,12 +165,13 @@ int main(int argc,char **argv){
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,"new-temporary-secret"));
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,"")); /* keep existing */
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_USER,"another"));
+    assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,"")); /* a different account starts without a password */
     mode=1;
     assert(hmi_live_editor_apply()==HMI_LIVE_EDIT_RETRY&&writes==2);
     assert(!strcmp(saved.mqtt_user,"reader"));
     mode=0;
     assert(hmi_live_editor_apply()==HMI_LIVE_EDIT_SAVED&&writes==3);
-    assert(!strcmp(saved.mqtt_user,"another")&&!strcmp(saved.mqtt_pass,"example-secret"));
+    assert(!strcmp(saved.mqtt_user,"another")&&!saved.mqtt_pass[0]);
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_LOADED);
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_USER,"changed"));
     mode=2;
@@ -178,20 +213,83 @@ int main(int argc,char **argv){
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,""));
     assert(hmi_live_editor_apply()==HMI_LIVE_EDIT_SAVED && writes==6);
     assert(!strcmp(saved.mqtt_pass,"imported-secret"));
+
+    mode=0; length=0; pending_length=0;
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
+    fill(); /* Unsaved MQTT fields must not be committed by Wi-Fi Apply. */
+    assert(hmi_live_editor_apply_section(true)==HMI_LIVE_EDIT_SAVED);
+    assert(!length && pending_length==sizeof pending && !pending.mqtt_user[0]);
+    assert(hmi_live_editor_saved(true) && !hmi_live_editor_saved(false));
+    hmi_live_editor_cancel();
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_LOADED);
+    assert(!strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_SSID),"Example"));
+    assert(hmi_live_editor_has_secret(HMI_LIVE_WIFI_PASS));
+    assert(!*hmi_live_editor_text(HMI_LIVE_MQTT_URI));
+    fill();
+    assert(hmi_live_editor_apply_section(false)==HMI_LIVE_EDIT_SAVED);
+    assert(hmi_live_config_valid(&saved) && hmi_live_editor_saved(false));
+    assert(hmi_live_editor_set(HMI_LIVE_WIFI_SSID,"Different"));
+    assert(hmi_live_editor_set(HMI_LIVE_WIFI_PASS,""));
+    assert(hmi_live_editor_apply_section(true)==HMI_LIVE_EDIT_INVALID);
+    assert(!strcmp(saved.wifi_ssid,"Example"));
+    assert(hmi_live_editor_set(HMI_LIVE_WIFI_PASS,"different-password"));
+    mode=1;
+    assert(hmi_live_editor_apply_section(true)==HMI_LIVE_EDIT_RETRY);
+    mode=0;
+    assert(hmi_live_editor_apply_section(true)==HMI_LIVE_EDIT_SAVED);
+    assert(!strcmp(saved.mqtt_user,"reader") && !strcmp(saved.wifi_ssid,"Different"));
+    hmi_live_editor_cancel();
+
+    length=0; pending_length=0;
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
+    fill();
+    assert(hmi_live_editor_apply_section(false)==HMI_LIVE_EDIT_SAVED);
+    assert(!length && !pending.wifi_ssid[0] && hmi_live_editor_saved(false));
+    hmi_live_editor_cancel();
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_LOADED);
+    fill();
+    assert(hmi_live_editor_apply_section(true)==HMI_LIVE_EDIT_SAVED);
+    assert(hmi_live_config_valid(&saved) && hmi_live_editor_saved(true));
+    hmi_live_editor_cancel();
+
+    length=0; pending_length=0;
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
+    fill();
+    assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_SENSORS)==HMI_LIVE_EDIT_SAVED);
+    assert(!length && pending.t_hb[0] && !pending.mqtt_uri[0]);
+    hmi_live_editor_cancel();
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_LOADED);
+    assert(hmi_live_editor_set(HMI_LIVE_MQTT_URI,"mqtt://broker.example:1883"));
+    assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_MQTT)==HMI_LIVE_EDIT_SAVED);
+    assert(!length && pending.t_hb[0] && pending.mqtt_uri[0]);
+    hmi_live_editor_cancel();
+
+    length=0; pending_length=0;
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
+    assert(hmi_live_editor_stage_import(frame,sizeof frame));
+    assert(hmi_live_editor_set(HMI_LIVE_WIFI_PASS,""));
+    assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_WIFI)==HMI_LIVE_EDIT_SAVED);
+    assert(!length && !strcmp(pending.wifi_pass,"imported-password") && !pending.mqtt_uri[0]);
+    assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,""));
+    assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_MQTT)==HMI_LIVE_EDIT_SAVED);
+    assert(!strcmp(saved.mqtt_pass,"imported-secret") && !saved.t_hb[0]);
+    assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_SENSORS)==HMI_LIVE_EDIT_SAVED);
+    assert(!strcmp(saved.t_hb,"imported/hb"));
+    hmi_live_editor_cancel();
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp)
-            src, exe = p / "test.c", p / "test"
+            src, exe = p / "test.c", p / ("test.exe" if os.name == "nt" else "test")
             src.write_text(source)
             subprocess.run(shlex.split(os.environ.get("CC", "cc")) +
-                ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                  "-I", str(BSP), "-I", str(CFG), str(src), str(BSP / "storage_port.c"),
                  str(CFG / "hmi_record_store.c"), str(CFG / "hmi_live_config.c"),
                  str(CFG / "hmi_live_editor.c"), "-o", str(exe)], check=True)
             frame = encode_import(dict(wifi_ssid="Imported", wifi_pass="imported-password",
                 mqtt_uri="mqtts://broker.example", mqtt_user="reader", mqtt_pass="imported-secret",
-                t_hb="example/hb", t0="example/pv", t1="example/grid", t2="example/house"))
+                t_hb="imported/hb", t0="imported/pv", t1="imported/grid", t2="imported/house"))
             self.assertEqual(len(frame), 789)
             self.assertEqual(decode_record(frame[4:-4])["wifi_ssid"], "Imported")
             self.assertEqual(int.from_bytes(frame[-4:], "little"), crc32(frame[:-4]))

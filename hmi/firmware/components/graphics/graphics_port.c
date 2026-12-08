@@ -4,6 +4,7 @@
 #include "hmi_startup_trace.h"
 #include "esp_lv_adapter.h"
 #include "esp_log.h"
+#include "sdkconfig.h"
 
 static const char *TAG="graphics";
 static graphics_status_t state=GRAPHICS_NOT_STARTED;
@@ -25,7 +26,13 @@ static bool init(void *context)
     ESP_LOGI(TAG,"LCD and touch initialized");
     esp_lv_adapter_config_t config=ESP_LV_ADAPTER_DEFAULT_CONFIG();
     config.task_stack_size=12*1024;
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    /* Communication Settings commits NVS on the LVGL task. Flash writes
+     * disable the PSRAM cache, so that task needs an internal stack. */
+    config.stack_in_psram=false;
+#else
     config.stack_in_psram=true;
+#endif
     hmi_startup_trace(HMI_TRACE_GFX_ADAPTER_INIT);
     ESP_LOGI(TAG,"Initialize LVGL adapter");
     result=esp_lv_adapter_init(&config);

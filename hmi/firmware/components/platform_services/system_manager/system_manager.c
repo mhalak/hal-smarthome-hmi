@@ -11,6 +11,28 @@
 #include "hmi_live_editor.h"
 /* Keep the roughly 800-byte boot record off the main task's stack. */
 static hmi_live_config_t live_config;
+
+static void configure_sensor_registers(void)
+{
+    const comm_mapping_t *map=comm_production_mapping();
+    int offsets[4]={1,-1,-1,-1}; /* 1 is the heartbeat in the telemetry-bank header. */
+    int widths[4]={1,0,0,0};
+    for(unsigned i=0;i<3&&i<map->signal_count;i++){
+        const comm_signal_def_t *signal=&map->signals[i];
+        offsets[i+1]=signal->reg_offset;
+        widths[i+1]=(signal->type==COMM_SIGNAL_S32||signal->type==COMM_SIGNAL_U32)?2:1;
+    }
+    product_ui_configure_sensor_registers(map->rtu_slave_address,map->rtu_bank_base,offsets,widths);
+}
+
+static hmi_live_test_result_t test_live_connection(hmi_live_test_t connection)
+{
+    if(connection==HMI_TEST_MODBUS)return HMI_TEST_UNAVAILABLE;
+    if(connection==HMI_TEST_WIFI)
+        return comm_service_wifi_connected()?HMI_TEST_CONNECTED:HMI_TEST_DISCONNECTED;
+    return comm_service_mqtt_broker_connected()?
+        HMI_TEST_CONNECTED:HMI_TEST_DISCONNECTED;
+}
 static comm_kv_result_t live_value(void *context,const char *key,char *out,size_t cap)
 {
     switch(hmi_live_config_get(context,key,out,cap)){
@@ -238,8 +260,14 @@ void system_manager_start(void)
         (unsigned long)esp_get_free_heap_size(),(unsigned long)esp_get_minimum_free_heap_size());
     (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_GRAPHICS_START);
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    /* Leave internal RAM for Wi-Fi and task stacks. Capability-specific
+     * allocations still use their explicit heap capabilities. */
+    heap_caps_malloc_extmem_enable(0);
     /* Capture boot configuration before the editor becomes interactive. */
     const hmi_live_config_status_t loaded=hmi_live_config_load(hmi_storage_comm_nvs(),&live_config);
+    if(loaded==HMI_LIVE_CONFIG_LOADED)
+        product_ui_configure_energy(live_config.t0[0]!=0,live_config.t1[0]!=0,live_config.t2[0]!=0);
+    configure_sensor_registers();
     hmi_live_editor_bind(hmi_storage_comm_nvs());
 #endif
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
@@ -286,6 +314,10 @@ void system_manager_start(void)
         ESP_LOGW("hmi","communication service not started: %s",comm_error_name(comm));
     }
     }else status.communication=HMI_COMPONENT_DISABLED;
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    hmi_live_editor_bind_scanner(comm_service_wifi_scan);
+    hmi_live_editor_bind_test(test_live_connection);
+#endif
 #endif
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
     /* The driver owns its validated snapshot; avoid retaining a second copy. */

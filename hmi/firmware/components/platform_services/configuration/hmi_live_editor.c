@@ -1,5 +1,6 @@
 #include "hmi_live_editor.h"
 #include <string.h>
+#include <stdatomic.h>
 
 typedef struct { size_t offset,capacity; bool secret; } field_t;
 #define F(name,secret) {offsetof(hmi_live_config_t,name),sizeof(((hmi_live_config_t *)0)->name),secret}
@@ -11,12 +12,20 @@ static const field_t fields[HMI_LIVE_FIELD_COUNT]={
 #undef F
 static const hmi_storage_port_t *storage;
 static hmi_live_config_t original,draft;
-static bool open,had_record;
+static bool open,had_record,had_pending;
+static _Atomic(hmi_live_scan_fn) scan_networks;
+static _Atomic(hmi_live_test_fn) test_connection;
 static char wifi_baseline[sizeof draft.wifi_pass],mqtt_baseline[sizeof draft.mqtt_pass];
-static void set_secret_baseline(void)
+static char wifi_baseline_ssid[sizeof draft.wifi_ssid],mqtt_baseline_user[sizeof draft.mqtt_user];
+static void set_wifi_baseline(void)
 {
     memcpy(wifi_baseline,draft.wifi_pass,sizeof wifi_baseline);
+    memcpy(wifi_baseline_ssid,draft.wifi_ssid,sizeof wifi_baseline_ssid);
+}
+static void set_mqtt_baseline(void)
+{
     memcpy(mqtt_baseline,draft.mqtt_pass,sizeof mqtt_baseline);
+    memcpy(mqtt_baseline_user,draft.mqtt_user,sizeof mqtt_baseline_user);
 }
 
 static void wipe(void *v,size_t n)
@@ -30,7 +39,9 @@ void hmi_live_editor_cancel(void)
     wipe(&draft,sizeof draft);
     wipe(wifi_baseline,sizeof wifi_baseline);
     wipe(mqtt_baseline,sizeof mqtt_baseline);
-    open=false;had_record=false;
+    wipe(wifi_baseline_ssid,sizeof wifi_baseline_ssid);
+    wipe(mqtt_baseline_user,sizeof mqtt_baseline_user);
+    open=false;had_record=false;had_pending=false;
 }
 void hmi_live_editor_bind(const hmi_storage_port_t *port)
 {
@@ -44,14 +55,20 @@ hmi_live_config_status_t hmi_live_editor_begin(void)
     const hmi_live_config_status_t result=hmi_live_config_load(storage,&original);
     if(result==HMI_LIVE_CONFIG_FAILED)return result;
     had_record=result==HMI_LIVE_CONFIG_LOADED;
-    if(had_record)draft=original;
+    if(!had_record){
+        const hmi_live_config_status_t pending=hmi_live_config_load_pending(storage,&original);
+        if(pending==HMI_LIVE_CONFIG_FAILED)return pending;
+        had_pending=pending==HMI_LIVE_CONFIG_LOADED;
+    }
+    if(had_record||had_pending)draft=original;
     else {
         memcpy(draft.version,"HLC1",4);
         memcpy(draft.hb_ms,"30000",6);
     }
-    set_secret_baseline();
+    set_wifi_baseline();
+    set_mqtt_baseline();
     open=true;
-    return result;
+    return had_pending?HMI_LIVE_CONFIG_LOADED:result;
 }
 size_t hmi_live_editor_limit(hmi_live_field_t field)
 {
@@ -78,7 +95,8 @@ bool hmi_live_editor_set(hmi_live_field_t field,const char *text)
     }
     if(n==f.capacity)return false;
     char *dest=(char *)&draft+f.offset;
-    if(f.secret&&!n){
+    if(f.secret&&!n&&(field==HMI_LIVE_WIFI_PASS?
+       !strcmp(draft.wifi_ssid,wifi_baseline_ssid):!strcmp(draft.mqtt_user,mqtt_baseline_user))){
         memcpy(dest,field==HMI_LIVE_WIFI_PASS?wifi_baseline:mqtt_baseline,f.capacity);
     }else{
         memset(dest,0,f.capacity);
@@ -113,7 +131,11 @@ bool hmi_live_editor_stage_import(const uint8_t *frame,size_t size)
         for(size_t n=strlen(value)+1;n<f.capacity;n++)
             if(value[n])valid=false;
     }
-    if(valid){draft=candidate;set_secret_baseline();}
+    if(valid){
+        draft=candidate;
+        set_wifi_baseline();
+        set_mqtt_baseline();
+    }
     wipe(&candidate,sizeof candidate);
     return valid;
 }
@@ -125,4 +147,84 @@ hmi_live_edit_result_t hmi_live_editor_apply(void)
     if(result==HMI_RECORD_OLD)return HMI_LIVE_EDIT_RETRY;
     hmi_live_editor_cancel();
     return result==HMI_RECORD_NEW?HMI_LIVE_EDIT_SAVED:HMI_LIVE_EDIT_RECOVERY;
+}
+
+
+bool hmi_live_editor_saved(bool wifi)
+{
+    return open && (wifi?hmi_live_config_wifi_valid(&original):hmi_live_config_mqtt_valid(&original));
+}
+
+static hmi_live_edit_result_t apply_group(hmi_live_edit_group_t group,bool combined)
+{
+    if(!open)return HMI_LIVE_EDIT_RECOVERY;
+    const bool wifi=group==HMI_LIVE_EDIT_WIFI;
+    const bool sensors=group==HMI_LIVE_EDIT_SENSORS;
+    hmi_live_config_t candidate=original;
+    if(!had_record&&!had_pending){
+        memcpy(candidate.version,"HLC1",4);
+        memcpy(candidate.hb_ms,"30000",6);
+    }
+    const unsigned start=wifi?HMI_LIVE_WIFI_SSID:sensors?HMI_LIVE_HEARTBEAT_MS:HMI_LIVE_MQTT_URI;
+    const unsigned end=wifi?HMI_LIVE_MQTT_URI:sensors||combined?HMI_LIVE_FIELD_COUNT:HMI_LIVE_HEARTBEAT_MS;
+    for(unsigned i=start;i<end;i++){
+        const field_t f=fields[i];
+        memcpy((char *)&candidate+f.offset,(const char *)&draft+f.offset,f.capacity);
+    }
+    hmi_live_edit_result_t outcome=HMI_LIVE_EDIT_INVALID;
+    const bool group_valid=wifi?hmi_live_config_wifi_valid(&candidate):
+        sensors?hmi_live_config_sensors_valid(&candidate):hmi_live_config_mqtt_valid(&candidate);
+    if(group_valid&&hmi_live_config_sensors_valid(&candidate)){
+        const bool complete=hmi_live_config_valid(&candidate);
+        const hmi_record_outcome_t result=complete?
+            hmi_live_config_save(storage,had_record?&original:NULL,&candidate):
+            hmi_live_config_save_pending(storage,had_pending?&original:NULL,&candidate);
+        if(result==HMI_RECORD_NEW){
+            original=candidate;
+            had_record=complete;
+            had_pending=!complete;
+            if(wifi)set_wifi_baseline();
+            else if(!sensors)set_mqtt_baseline();
+            outcome=HMI_LIVE_EDIT_SAVED;
+        }else if(result==HMI_RECORD_OLD)outcome=HMI_LIVE_EDIT_RETRY;
+        else{
+            hmi_live_editor_cancel();
+            outcome=HMI_LIVE_EDIT_RECOVERY;
+        }
+    }
+    wipe(&candidate,sizeof candidate);
+    return outcome;
+}
+
+hmi_live_edit_result_t hmi_live_editor_apply_section(bool wifi)
+{
+    return apply_group(wifi?HMI_LIVE_EDIT_WIFI:HMI_LIVE_EDIT_MQTT,!wifi);
+}
+
+hmi_live_edit_result_t hmi_live_editor_apply_group(hmi_live_edit_group_t group)
+{
+    if((unsigned)group>HMI_LIVE_EDIT_SENSORS)return HMI_LIVE_EDIT_INVALID;
+    return apply_group(group,false);
+}
+
+void hmi_live_editor_bind_scanner(hmi_live_scan_fn scanner)
+{
+    atomic_store(&scan_networks,scanner);
+}
+
+int hmi_live_editor_scan(bool start,char (*ssids)[33],size_t capacity)
+{
+    const hmi_live_scan_fn scanner=atomic_load(&scan_networks);
+    return scanner?scanner(start,ssids,capacity):-1;
+}
+
+void hmi_live_editor_bind_test(hmi_live_test_fn test)
+{
+    atomic_store(&test_connection,test);
+}
+
+hmi_live_test_result_t hmi_live_editor_test(hmi_live_test_t connection)
+{
+    const hmi_live_test_fn test=atomic_load(&test_connection);
+    return test?test(connection):HMI_TEST_UNAVAILABLE;
 }

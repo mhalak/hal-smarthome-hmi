@@ -35,6 +35,23 @@ bool hmi_live_editor_set(hmi_live_field_t field,const char *text);
 #define HMI_LIVE_IMPORT_SIZE (4u+sizeof(hmi_live_config_t)+4u)
 bool hmi_live_editor_stage_import(const uint8_t *frame,size_t size);
 hmi_live_edit_result_t hmi_live_editor_apply(void);
+bool hmi_live_editor_saved(bool wifi);
+hmi_live_edit_result_t hmi_live_editor_apply_section(bool wifi);
+typedef enum { HMI_LIVE_EDIT_WIFI, HMI_LIVE_EDIT_MQTT, HMI_LIVE_EDIT_SENSORS } hmi_live_edit_group_t;
+hmi_live_edit_result_t hmi_live_editor_apply_group(hmi_live_edit_group_t group);
+/* Start or poll a scan. -2 means working, -1 means failed, >=0 is count. */
+typedef int (*hmi_live_scan_fn)(bool start,char (*ssids)[33],size_t capacity);
+void hmi_live_editor_bind_scanner(hmi_live_scan_fn scanner);
+int hmi_live_editor_scan(bool start,char (*ssids)[33],size_t capacity);
+typedef enum {
+    HMI_TEST_WIFI, HMI_TEST_MQTT, HMI_TEST_MODBUS
+} hmi_live_test_t;
+typedef enum {
+    HMI_TEST_UNAVAILABLE, HMI_TEST_DISCONNECTED, HMI_TEST_CONNECTED
+} hmi_live_test_result_t;
+typedef hmi_live_test_result_t (*hmi_live_test_fn)(hmi_live_test_t);
+void hmi_live_editor_bind_test(hmi_live_test_fn test);
+hmi_live_test_result_t hmi_live_editor_test(hmi_live_test_t connection);
 void hmi_live_editor_cancel(void);
 #ifdef __cplusplus
 }

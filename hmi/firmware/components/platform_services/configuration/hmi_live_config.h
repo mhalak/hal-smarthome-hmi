@@ -21,6 +21,15 @@ typedef enum {
 typedef enum {
     HMI_LIVE_VALUE_OK=0, HMI_LIVE_VALUE_ABSENT, HMI_LIVE_VALUE_ERROR
 } hmi_live_value_status_t;
+bool hmi_live_config_wifi_valid(const hmi_live_config_t *value);
+bool hmi_live_config_mqtt_valid(const hmi_live_config_t *value);
+bool hmi_live_config_sensors_valid(const hmi_live_config_t *value);
+bool hmi_live_broker_uri_build(char *uri, size_t capacity, const char *host, const char *port, bool tls);
+bool hmi_live_broker_uri_split(const char *uri, char *host, size_t capacity, char port[6], bool *tls);
+/* An individually saved section is staged and never used by the boot loader. */
+hmi_live_config_status_t hmi_live_config_load_pending(const hmi_storage_port_t *port,hmi_live_config_t *out);
+hmi_record_outcome_t hmi_live_config_save_pending(const hmi_storage_port_t *port,
+    const hmi_live_config_t *expected,const hmi_live_config_t *candidate);
 bool hmi_live_config_valid(const hmi_live_config_t *value);
 hmi_live_value_status_t hmi_live_config_get(const hmi_live_config_t *value,
     const char *key,char *out,size_t cap);
