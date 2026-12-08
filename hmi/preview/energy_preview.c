@@ -102,8 +102,7 @@ static bool animation_frames(lv_display_t *display,lv_obj_t *view)
     memcpy(previous,frame,sizeof frame);
     redraw(display,view,200);
     if(!memcmp(frame,previous,sizeof frame)||!same_outside_flow()){
-        fprintf(stderr,"Active flow: pulse did not move, or moved outside the flow card
-");
+        fprintf(stderr,"Active flow: pulse did not move, or moved outside the flow card\n");
         return false;
     }
     const energy_display_reading_t zero={ENERGY_DISPLAY_VALID,0.0};
@@ -113,8 +112,7 @@ static bool animation_frames(lv_display_t *display,lv_obj_t *view)
     memcpy(previous,frame,sizeof frame);
     redraw(display,view,200);
     if(memcmp(frame,previous,sizeof frame)){
-        fprintf(stderr,"Valid zero power must not animate
-");
+        fprintf(stderr,"Valid zero power must not animate\n");
         return false;
     }
     return true;
@@ -133,8 +131,7 @@ static bool partial_frame(const char *prefix,lv_display_t *display,lv_obj_t *vie
                   color_count(30,169,134,273,0x65D2A7)>100;
     energy_overview_configure_power(true,true,true);
     if(!ok){
-        fprintf(stderr,"Partial binding: Solar not muted or Grid not shown
-");
+        fprintf(stderr,"Partial binding: Solar not muted or Grid not shown\n");
         return false;
     }
     return write_frame(prefix,"partial");
