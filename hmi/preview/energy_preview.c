@@ -243,6 +243,28 @@ static bool density_frames(const char *prefix,lv_display_t *display,lv_obj_t *vi
     return true;
 }
 
+/* Live chart just after boot: only the current hour has data. It must show
+ * as a dot at "Now", not as an empty chart. */
+static bool first_hour_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_hour_t hours[ENERGY_HISTORY_HOURS];
+    const energy_display_reading_t none={ENERGY_DISPLAY_MISSING,NAN};
+    for(size_t i=0;i<ENERGY_HISTORY_HOURS;i++)hours[i].pv=hours[i].house=hours[i].grid=none;
+    hours[ENERGY_HISTORY_HOURS-1].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,1000.0};
+    energy_display_data_t d;
+    energy_bench_scenario(1,&d);
+    d.history=hours;
+    d.history_count=ENERGY_HISTORY_HOURS;
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const bool ok=color_count(760,325,784,408,0x49BDE9)>15 && color_count(60,325,750,408,0x49BDE9)==0;
+    if(!ok){
+        fprintf(stderr,"First live hour not shown as a dot at Now\n");
+        return false;
+    }
+    return write_frame(prefix,"history_first_hour");
+}
+
 int main(int argc, char **argv)
 {
     const char *prefix = argc > 1 ? argv[1] : "energy";
@@ -302,6 +324,7 @@ int main(int argc, char **argv)
     if(!battery_frames(prefix,display,view))return 1;
     if(!solar_frame(prefix,display,view))return 1;
     if(!density_frames(prefix,display,view))return 1;
+    if(!first_hour_frame(prefix,display,view))return 1;
     if(!status_frame(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
