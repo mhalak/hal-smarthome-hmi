@@ -27,6 +27,23 @@ timeout. With one, values are shown only while a changing unsigned heartbeat
 counter arrives within the timeout. Either way, the caller must validate the
 source's independent freshness, not simply that messages arrive.
 
+### Optional per-phase readings
+
+Six more topics carry the meter's per-phase readings, in signal-mapping
+order after the three power topics. All are optional; leave a topic empty
+when the meter does not provide that value.
+
+| Key | Signal | Unit and format |
+|---|---|---|
+| `t3`, `t4`, `t5` | L1, L2, L3 current | A, 0 to 1000, at most one decimal (`12.4`) |
+| `t6`, `t7`, `t8` | L1, L2, L3 active power | integer W, signed: positive import, negative export |
+
+The same freshness rules apply: publish them non-retained at the same
+interval and send `null` when a reading is unavailable. A value with more
+decimals than allowed, or outside the range, is shown as invalid, not
+rounded. The phase readings are carried and recorded; their on-screen
+presentation is a separate increment.
+
 ## Live history chart
 
 The live firmware records its own chart history in one rolling buffer per
@@ -69,6 +86,12 @@ communication:
   t0: "example/pv"
   t1: "example/grid"
   t2: "example/house"
+  t3: "example/l1_current"     # optional per-phase readings, see above
+  t4: "example/l2_current"
+  t5: "example/l3_current"
+  t6: "example/l1_power"
+  t7: "example/l2_power"
+  t8: "example/l3_power"
   hb_ms: 30000
 ```
 
@@ -130,8 +153,11 @@ configuration paths. No separate provisioning data is shipped in CI.
 ## Transactional configuration record
 
 The live firmware checks the dedicated partition's `comm/live_config` blob
-first. Its fixed-size V1 record carries the complete MQTT configuration; the
-magic/version is part of the blob, not the NVS key. Only a missing blob
+first. Its fixed-size V2 record (`HLC2`, 1357 bytes) carries the complete MQTT
+configuration, including the six phase topics; the magic/version is part of the
+blob, not the NVS key. A stored V1 record (`HLC1`, 781 bytes, without phase
+topics) still loads, with empty phase topics, and the next save replaces it
+with V2 after checking that the stored V1 record is the one being edited. Only a missing blob
 permits the older per-key commissioning input. A malformed, unsupported,
 or unreadable blob refuses communication rather than using old settings.
 No normal firmware flash writes `comm_cfg`.
@@ -218,7 +244,7 @@ python tools/live_device_backup.py /private/comm-readback.bin /private/current.y
 
 The host reader accepts stable unencrypted ESP-IDF NVS v1/v2 images only;
 it verifies written page, entry and data CRCs, ignores erased entries,
-reassembles the indexed blob across pages, and validates the canonical HLC1
+reassembles the indexed blob across pages, and validates the canonical HLC2 (or older HLC1)
 record. Legacy provisioning is accepted only when no transactional record
 or chunks exist. Ambiguous/incomplete writes, corruption, unknown data or
 unsupported formats fail closed; do not erase or attempt automatic repair.
@@ -247,8 +273,9 @@ Prepare the private binary envelope from a complete YAML backup:
 python tools/live_device_import.py /private/current.yaml /private/import.bin
 ```
 
-The 789-byte `HIM1` frame is four ASCII magic bytes, the canonical 781-byte
-`HLC1` record and little-endian IEEE CRC32 of the preceding 785 bytes. It
+The 1365-byte `HIM1` frame is four ASCII magic bytes, the canonical 1357-byte
+`HLC2` record and little-endian IEEE CRC32 of the preceding 1361 bytes. The
+editor also accepts an older 789-byte frame holding an `HLC1` record. It
 contains plaintext credentials; restrict it like the full YAML backup.
 The configuration editor validates the complete frame, and stages it only
 in an open editor session. Invalid frames leave the draft unchanged. Apply

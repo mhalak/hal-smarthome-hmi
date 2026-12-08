@@ -465,8 +465,15 @@ const comm_mapping_t *comm_production_mapping(void)
         {"pv_power", "energy", COMM_SIGNAL_S32, 0, 0.0, 1000000.0, nullptr, 3, COMM_WORD_HIGH_FIRST, 0, 0},
         {"grid_power", "energy", COMM_SIGNAL_S32, 0, -1000000.0, 1000000.0, nullptr, 5, COMM_WORD_HIGH_FIRST, 1, 0},
         {"house_power", "energy", COMM_SIGNAL_S32, 0, 0.0, 1000000.0, nullptr, 7, COMM_WORD_HIGH_FIRST, 2, 0},
+        /* Per-phase meter readings, appended: existing offsets, bits and handles are unchanged. */
+        {"l1_current", "energy", COMM_SIGNAL_U16, 1, 0.0, 1000.0, nullptr, 9, COMM_WORD_HIGH_FIRST, 3, 0},
+        {"l2_current", "energy", COMM_SIGNAL_U16, 1, 0.0, 1000.0, nullptr, 10, COMM_WORD_HIGH_FIRST, 4, 0},
+        {"l3_current", "energy", COMM_SIGNAL_U16, 1, 0.0, 1000.0, nullptr, 11, COMM_WORD_HIGH_FIRST, 5, 0},
+        {"l1_power", "energy", COMM_SIGNAL_S32, 0, -1000000.0, 1000000.0, nullptr, 12, COMM_WORD_HIGH_FIRST, 6, 0},
+        {"l2_power", "energy", COMM_SIGNAL_S32, 0, -1000000.0, 1000000.0, nullptr, 14, COMM_WORD_HIGH_FIRST, 7, 0},
+        {"l3_power", "energy", COMM_SIGNAL_S32, 0, -1000000.0, 1000000.0, nullptr, 16, COMM_WORD_HIGH_FIRST, 8, 0},
     };
-    static const comm_mapping_t mapping = {COMM_MAPPING_VERSION, "production-unassigned", nullptr, -1, 0, 10, 3, signals};
+    static const comm_mapping_t mapping = {COMM_MAPPING_VERSION, "production-unassigned", nullptr, -1, 0, 18, 9, signals};
     return &mapping;
 }
 

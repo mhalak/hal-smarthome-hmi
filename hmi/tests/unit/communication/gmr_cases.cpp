@@ -440,7 +440,7 @@ static void stop_fails_closed(const comm_mapping_t *m) {
 
 // The bootstrap registers the whole group or nothing.
 static void bootstrap_is_all_or_nothing() {
-    gmr_t *r = gmr_create(8);
+    gmr_t *r = gmr_create(16);
     gmr_descriptor_t other{};
     std::snprintf(other.name, sizeof other.name, "other.thing");
     std::snprintf(other.display_name, sizeof other.display_name, "Other");
@@ -456,7 +456,7 @@ static void bootstrap_is_all_or_nothing() {
     CHECK(gmr_find(r, GMR_LOCAL, "energy.pv_power", &none) == GMR_NOT_FOUND);
     gmr_destroy(r);
 
-    r = gmr_create(8);                                                   // an incompatible entity of the same name
+    r = gmr_create(16);                                                  // an incompatible entity of the same name
     std::snprintf(other.name, sizeof other.name, "energy.house_power");
     other.handle = 3; other.max_age_ms = 777;
     CHECK(gmr_register(r, &other, &h) == GMR_OK);

@@ -42,7 +42,7 @@ static void settings() {
     const Kv rtu_ok[] = {{"rtu_slave", "17"}, {"rtu_base", "100"}, {"rtu_baud", "19200"}, {"rtu_par", "even"}, {"hb_ms", "20000"}};
     CHECK(load(&st, rtu_ok) == COMM_OK);
     CHECK(st.config.heartbeat_timeout_ms == 20000 && st.rtu_baud == 19200 && st.rtu_parity == COMM_PARITY_EVEN);
-    CHECK(st.mapping.rtu_slave_address == 17 && st.mapping.rtu_bank_base == 100 && st.mapping.signal_count == 3);
+    CHECK(st.mapping.rtu_slave_address == 17 && st.mapping.rtu_bank_base == 100 && st.mapping.signal_count == 9);
     smarthome::CommunicationAdapter a;
     CHECK(a.start(withreg(st.config), 0) == COMM_OK);          // the loaded config is directly usable
     a.stop(0);

@@ -12,7 +12,10 @@ from live_mqtt_provision import (OPTIONAL, PARTITION_SIZE, config_rows, export_y
 
 FIELDS = (('hb_ms', 7), ('wifi_ssid', 33), ('wifi_pass', 64),
           ('mqtt_uri', 128), ('mqtt_user', 64), ('mqtt_pass', 64),
-          ('mqtt_cid', 33), ('t_hb', 96), ('t0', 96), ('t1', 96), ('t2', 96))
+          ('mqtt_cid', 33), ('t_hb', 96), ('t0', 96), ('t1', 96), ('t2', 96),
+          ('t3', 96), ('t4', 96), ('t5', 96), ('t6', 96), ('t7', 96), ('t8', 96))
+V1_FIELDS = FIELDS[:11]   # HLC1 records end after t2; V2 (HLC2) adds the phase topics
+RECORD_SIZE = {b'HLC1': 781, b'HLC2': 1357}
 PAGE_SIZE = 4096
 ENTRY_SIZE = 32
 
@@ -31,10 +34,10 @@ def checksum(data):
 
 
 def unpack_record(data):
-    require(len(data) == 781 and data[:4] == b'HLC1')
+    require(RECORD_SIZE.get(bytes(data[:4])) == len(data))
     position = 4
     config = {}
-    for key, width in FIELDS:
+    for key, width in (V1_FIELDS if data[:4] == b'HLC1' else FIELDS):
         raw = data[position:position+width]
         position += width
         value, terminator, rest = raw.partition(b'\0')

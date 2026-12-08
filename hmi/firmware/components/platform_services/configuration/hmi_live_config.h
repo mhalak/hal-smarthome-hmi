@@ -5,16 +5,25 @@
 extern "C" {
 #endif
 
-/* V1 wire record: fixed-width ASCII fields, all NUL-terminated and zero-filled
+/* V2 wire record: fixed-width ASCII fields, all NUL-terminated and zero-filled
  * after the first NUL. No native integers, pointers or platform padding.
- * Contains secrets: never publish, log or copy into the registry. */
+ * Contains secrets: never publish, log or copy into the registry.
+ * Topics t0..t8 follow the production signal mapping order: PV, grid and house
+ * power, then L1..L3 current and L1..L3 power. V2 appends t3..t8 to the V1
+ * record (HLC1, the first HMI_LIVE_CONFIG_V1_SIZE bytes); a stored V1 record
+ * still loads, with empty phase topics, and is replaced by V2 on the next save. */
 typedef struct {
-    char version[4]; /* exactly HLC1 */
+    char version[4]; /* exactly HLC2 */
     char hb_ms[7];
     char wifi_ssid[33], wifi_pass[64];
     char mqtt_uri[128], mqtt_user[64], mqtt_pass[64], mqtt_cid[33];
     char t_hb[96], t0[96], t1[96], t2[96];
+    char t3[96], t4[96], t5[96], t6[96], t7[96], t8[96];
 } hmi_live_config_t;
+#define HMI_LIVE_CONFIG_V1_SIZE 781u
+/* Copies stored bytes of either record version into the current layout, without
+ * validating them. False on any other size or version tag. */
+bool hmi_live_config_upgrade(const void *bytes,size_t size,hmi_live_config_t *out);
 typedef enum {
     HMI_LIVE_CONFIG_LOADED=0, HMI_LIVE_CONFIG_ABSENT, HMI_LIVE_CONFIG_FAILED
 } hmi_live_config_status_t;

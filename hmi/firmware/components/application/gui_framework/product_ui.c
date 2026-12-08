@@ -357,10 +357,11 @@ static lv_timer_t *wifi_scan_timer;
 static bool communication_dirty[2],communication_restart;
 static lv_obj_t *communication_sections[SENSOR_SECTION+1],*communication_tabs[COMMUNICATION_TAB_COUNT];
 static unsigned communication_section;
-static int sensor_rtu_unit,sensor_rtu_bank=-1,sensor_rtu_offsets[4]={-1,-1,-1,-1};
-static int sensor_rtu_widths[4];
+static int sensor_rtu_unit,sensor_rtu_bank=-1,sensor_rtu_offsets[PRODUCT_UI_SENSOR_TOPICS]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
+static int sensor_rtu_widths[PRODUCT_UI_SENSOR_TOPICS];
 
-void product_ui_configure_sensor_registers(int unit,int bank,const int offsets[4],const int widths[4])
+void product_ui_configure_sensor_registers(int unit,int bank,const int offsets[PRODUCT_UI_SENSOR_TOPICS],
+                                           const int widths[PRODUCT_UI_SENSOR_TOPICS])
 {
     sensor_rtu_unit=unit;
     sensor_rtu_bank=bank;
@@ -371,7 +372,9 @@ static char wifi_networks[16][33];
 static const char *const communication_labels[HMI_LIVE_FIELD_COUNT]={
     "Wi-Fi SSID","Wi-Fi password","Broker address","MQTT username","MQTT password",
     "MQTT client ID (optional)","Source timeout (ms)","Heartbeat topic (optional)",
-    "PV power topic","Grid power topic","House power topic"
+    "PV power topic","Grid power topic","House power topic",
+    "L1 current topic","L2 current topic","L3 current topic",
+    "L1 power topic","L2 power topic","L3 power topic"
 };
 static bool is_secret_field(unsigned i)
 {
@@ -696,7 +699,7 @@ static void create_communication_screen(void)
         }
         if(i==HMI_LIVE_WIFI_SSID || i==HMI_LIVE_MQTT_URI)
             communication_ticks[i==HMI_LIVE_WIFI_SSID?0:1]=label(row,"",0x63D396,&lv_font_montserrat_16);
-        if(i==HMI_LIVE_WIFI_PASS || i==HMI_LIVE_MQTT_CID || i==HMI_LIVE_TOPIC_HOUSE){
+        if(i==HMI_LIVE_WIFI_PASS || i==HMI_LIVE_MQTT_CID || i==HMI_LIVE_TOPIC_L3_POWER){
             const hmi_live_edit_group_t group=i==HMI_LIVE_WIFI_PASS?HMI_LIVE_EDIT_WIFI:
                 i==HMI_LIVE_MQTT_CID?HMI_LIVE_EDIT_MQTT:HMI_LIVE_EDIT_SENSORS;
             lv_obj_t *actions=container(communication_sections[section],CARD,LV_FLEX_FLOW_ROW);
