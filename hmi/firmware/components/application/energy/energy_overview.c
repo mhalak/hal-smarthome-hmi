@@ -268,6 +268,13 @@ static void draw_flow(lv_layer_t *l)
         if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
         if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[2],0,-1,C_GRID);
         pulse(l,grid,4,f.grid,C_GRID,phase+28u);
+    }else if(!state.battery){
+        /* Grid is the only source: one direct link to the house, one arrow, no junction. */
+        const pt_t grid[]={{125,161},{275,161}};
+        polyline(l,grid,2,flow_color(f.grid,C_GRID),3);
+        if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
+        if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[1],1,0,C_GRID);
+        pulse(l,grid,2,f.grid,C_GRID,phase+28u);
     }else{
         /* Solar plant hidden in Energy settings: a straight grid link. */
         const pt_t grid[]={{125,161},{224,161}};
@@ -293,14 +300,15 @@ static void draw_flow(lv_layer_t *l)
         pulse(l,load,3,f.house,C_HOUSE,phase+12u);
         house=HOUSE_BAT_C;
         ring=47;
-    }else{
+    }else if(state.solar){
         const pt_t load[]={{275,161},{224,161}};
         polyline(l,load,2,flow_color(f.house,C_HOUSE),3);
         if(f.house==ENERGY_FLOW_FROM_BUS)arrow(l,load[0],1,0,C_HOUSE);
         pulse(l,load,2,f.house,C_HOUSE,phase+12u);
     }
-    const bool active=flow_active(f);
-    circle(l,JUNCTION,5,active?C_JUNCTION:C_RIM,C_RIM,0);
+    /* A junction only where flows merge or split. */
+    if(state.solar||state.battery)
+        circle(l,JUNCTION,5,flow_active(f)?C_JUNCTION:C_RIM,C_RIM,0);
     if(state.battery){
         status_ring(l,BAT_C,44,3,state.status_battery,C_BATTERY);
         battery_icon(l,BAT_C,state.valid_battery?C_BATTERY:C_MUTED,state.soc);

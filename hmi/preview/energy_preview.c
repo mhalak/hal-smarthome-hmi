@@ -199,12 +199,17 @@ static bool solar_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
     energy_bench_scenario(1,&d);
     energy_overview_render(&d);
     redraw(display,view,100);
+    /* Grid is the only source: one direct link in grid colour, no junction and no
+     * separate house segment. */
     const bool ok=color_count(0,45,W,H,0xEDC35B)==0 &&
                   color_count(30,110,134,212,0x65D2A7)>100 &&
+                  color_count(214,151,234,171,0xD1DCE6)==0 &&
+                  color_count(130,150,268,172,0x49BDE9)==0 &&
+                  color_count(230,155,268,167,0x65D2A7)>50 &&
                   color_count(30,169,134,273,0x1D2835)<color_count(30,110,134,212,0x1D2835);
     energy_overview_configure_solar(true);
     if(!ok){
-        fprintf(stderr,"Solar hidden: solar colour still drawn or grid not centred\n");
+        fprintf(stderr,"Solar hidden: solar colour drawn, grid not centred or link not direct\n");
         return false;
     }
     return write_frame(prefix,"solar_off");
