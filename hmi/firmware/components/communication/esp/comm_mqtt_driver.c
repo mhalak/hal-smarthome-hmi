@@ -34,13 +34,16 @@ static uint32_t s_wifi_attempt;
 static char s_client_id[COMM_CLIENT_ID_MAX + 1];
 static esp_netif_t *s_netif;
 static bool s_wifi_inited, s_handlers;
+static bool s_wifi_ready; /* guarded by comm_service_lock() */
 
 void comm_mqtt_driver_stats(comm_mqtt_session_stats_t *out) { *out = s_session.stats; }
+bool comm_mqtt_driver_wifi_ready(void) { return s_wifi_ready; }
 
 /* The network or broker connection is gone: the session ends and the adapter is told. */
-static void session_lost(void)
+static void session_lost(bool wifi_lost)
 {
     comm_service_lock();
+    if (wifi_lost) s_wifi_ready = false;
     comm_mqtt_session_end(&s_session);
     comm_adapter_on_mqtt_connection(comm_service_now_ms(), false);
     comm_service_unlock();
@@ -116,7 +119,7 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
     }
     case MQTT_EVENT_DISCONNECTED:
-        session_lost();
+        session_lost(false);
         break;
     case MQTT_EVENT_ERROR:
         ESP_LOGW(TAG, "client error (type %d)", ev->error_handle ? (int)ev->error_handle->error_type : -1);
@@ -180,10 +183,16 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        session_lost();                              /* the broker connection cannot outlive the link */
+        session_lost(true);                          /* the broker connection cannot outlive the link */
         esp_timer_stop(s_wifi_retry);
         esp_timer_start_once(s_wifi_retry, (uint64_t)comm_mqtt_reconnect_delay_ms(s_wifi_attempt++) * 1000ull);
+    } else if ((base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) ||
+               (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP)) {
+        session_lost(true);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        comm_service_lock();
+        s_wifi_ready = true;
+        comm_service_unlock();
         s_wifi_attempt = 0;
         if (!s_client && !mqtt_create()) ESP_LOGW(TAG, "MQTT client not started");
     }
@@ -215,7 +224,7 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
     if (esp_wifi_set_storage(WIFI_STORAGE_RAM) != ESP_OK) goto fail;       /* credentials are not copied to flash */
     if (esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL) != ESP_OK) goto fail;
     s_handlers = true;
-    if (esp_event_handler_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL) != ESP_OK) goto fail;
+    if (esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL) != ESP_OK) goto fail;
     {
         wifi_config_t wc;
         memset(&wc, 0, sizeof wc);
@@ -235,7 +244,7 @@ fail:
     ESP_LOGW(TAG, "Wi-Fi could not be started");
     if (s_handlers) {
         esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event);
-        esp_event_handler_unregister(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event);
+        esp_event_handler_unregister(IP_EVENT, ESP_EVENT_ANY_ID, wifi_event);
         s_handlers = false;
     }
     if (s_wifi_inited) {

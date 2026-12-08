@@ -118,6 +118,14 @@ backup before that operation.
 
 ## On-device communication settings
 
+The shared status bar shows a green Wi-Fi icon after the station receives an IP
+address, and a separate green MQTT icon only after the subscription session is
+ready and a valid source heartbeat is fresh. Both are hidden before connection;
+broker disconnect or heartbeat expiry hides MQTT, and loss of IP or Wi-Fi hides
+both. The indicators refresh from the System Manager diagnostics status (about
+one second plus GUI polling); offline bench simulation does not enable them.
+Validate each transition, including reconnect and heartbeat expiry, on the panel.
+
 On the live firmware only, open the gear menu and choose Communication.
 Enter the Wi-Fi SSID and password, MQTT URI/user/password, optional client ID,
 heartbeat timeout in milliseconds, and four exact topic names. Scroll the

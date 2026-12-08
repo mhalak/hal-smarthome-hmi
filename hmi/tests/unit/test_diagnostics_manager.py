@@ -4,6 +4,28 @@ import os, shlex, subprocess, tempfile, unittest
 DIAG=Path(__file__).resolve().parents[2]/"firmware/components/platform_services/diagnostics"
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_connectivity_wiring(self):
+        root=DIAG.parents[1]
+        driver=(root/"communication/esp/comm_mqtt_driver.c").read_text()
+        service=(root/"communication/esp/comm_service.c").read_text()
+        manager=(root/"platform_services/system_manager/system_manager.c").read_text()
+        gui=(root/"application/gui_framework/product_ui.c").read_text()
+        header=(root/"application/gui_framework/hmi_view_header.c").read_text()
+        self.assertIn("if (wifi_lost) s_wifi_ready = false",driver)
+        self.assertIn("s_wifi_ready = true",driver)
+        self.assertIn("IP_EVENT_STA_LOST_IP",driver)
+        self.assertIn("session_lost(false)",driver)
+        self.assertIn("out->wifi_ready = comm_mqtt_driver_wifi_ready()",service)
+        self.assertIn("status.wifi_ready=counters.wifi_ready",manager)
+        self.assertIn("status.mqtt_connected=counters.connected",manager)
+        self.assertIn("diagnostics_connectivity(diagnostics_global()",gui)
+        self.assertIn(".connectivity = &connectivity[page]",gui)
+        self.assertIn("hmi_view_header_set_connectivity(&connectivity[i], wifi, mqtt)",gui)
+        self.assertIn("LV_SYMBOL_WIFI",header)
+        self.assertIn('" MQTT"',header)
+        self.assertIn("hmi_view_header_set_connectivity(actions->connectivity, false, false)",header)
+        self.assertIn("show_when(status->mqtt, wifi && mqtt)",header)
+
     def test_errors_and_status(self):
         source=r"""
 #include "diagnostics_manager.h"
@@ -44,6 +66,37 @@ int main()
     std::strcpy(status.version,"test");
     assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
     assert(diagnostics_snapshot(d,&s)==HMI_DIAG_OK&&s.status.heap_free_bytes==100&&!std::strcmp(s.status.version,"test"));
+    bool wifi=true,mqtt=true;
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&!wifi&&!mqtt);
+    assert(diagnostics_connectivity(nullptr,&wifi,&mqtt)==HMI_DIAG_BAD_ARGUMENT);
+    assert(diagnostics_connectivity(d,nullptr,&mqtt)==HMI_DIAG_BAD_ARGUMENT);
+    assert(diagnostics_connectivity(d,&wifi,nullptr)==HMI_DIAG_BAD_ARGUMENT);
+    // RTU and unknown status must not show network icons even with stray flags.
+    status.wifi_ready=status.mqtt_connected=true;
+    status.source=HMI_DIAG_SOURCE_ALIVE;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&!wifi&&!mqtt);
+    status.transport=HMI_DIAG_MQTT;status.comm_known=false;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&!wifi&&!mqtt);
+    status.comm_known=true;status.wifi_ready=false;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&!wifi&&!mqtt);
+    status.wifi_ready=true;status.mqtt_connected=false;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&wifi&&!mqtt);
+    status.mqtt_connected=true;status.source=HMI_DIAG_SOURCE_NO_DATA;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&wifi&&!mqtt);
+    status.source=HMI_DIAG_SOURCE_ALIVE;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&wifi&&mqtt);
+    status.source=HMI_DIAG_SOURCE_LOST;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&wifi&&!mqtt);
+    status.wifi_ready=false;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    assert(diagnostics_connectivity(d,&wifi,&mqtt)==HMI_DIAG_OK&&!wifi&&!mqtt);
     auto invalid=status;invalid.heap_min_bytes=101;
     assert(diagnostics_publish_status(d,&invalid)==HMI_DIAG_BAD_ARGUMENT);
     invalid=status;invalid.uptime_ms=999;

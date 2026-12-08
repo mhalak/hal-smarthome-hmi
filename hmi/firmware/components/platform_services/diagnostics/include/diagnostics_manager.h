@@ -26,6 +26,7 @@ typedef struct {
     hmi_diag_transport_t transport;
     hmi_diag_link_state_t source;
     bool uptime_known,heap_known,comm_known;
+    bool wifi_ready,mqtt_connected;
     uint64_t uptime_ms;
     size_t heap_free_bytes,heap_min_bytes;
     uint32_t updates_accepted,updates_rejected,heartbeats,rtu_crc_errors,mqtt_bad_payload,gmr_write_failures;
@@ -55,6 +56,9 @@ hmi_diag_result_t diagnostics_query_active(hmi_diagnostics_t *d,hmi_diag_error_t
 /* Single status producer (System Manager); atomic replacement. */
 hmi_diag_result_t diagnostics_publish_status(hmi_diagnostics_t *d,const hmi_diag_status_t *status);
 hmi_diag_result_t diagnostics_snapshot(hmi_diagnostics_t *d,hmi_diag_snapshot_t *out);
+/* Status-bar visibility: MQTT requires a ready Wi-Fi link, subscribed broker
+ * session, and a fresh source heartbeat. No icons for unknown or RTU status. */
+hmi_diag_result_t diagnostics_connectivity(hmi_diagnostics_t *d,bool *wifi,bool *mqtt);
 #ifdef __cplusplus
 }
 #endif

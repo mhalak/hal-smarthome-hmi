@@ -96,6 +96,7 @@ typedef struct {
     bool running;
     bool rtu_initialized, mqtt_initialized; /* only the selected transport is ever initialized */
     bool connected;                   /* MQTT session state; RTU: true once a frame was accepted */
+    bool wifi_ready;                  /* ESP station has an IP address; false on loss */
     uint32_t heartbeat_age_ms;        /* UINT32_MAX when no heartbeat was seen */
     uint32_t inactive_input_rejected; /* input offered to the transport that is not selected */
     uint32_t updates_accepted, updates_rejected, heartbeats, heartbeat_repeats;

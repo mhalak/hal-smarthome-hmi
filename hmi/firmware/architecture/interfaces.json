@@ -113,6 +113,10 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "hmi_view_header_set_connectivity",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "hmi_split_keyboard_create",
           "state": "IMPLEMENTED"
         },
@@ -974,6 +978,10 @@
         },
         {
           "name": "diagnostics_snapshot",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_connectivity",
           "state": "IMPLEMENTED"
         },
         {

@@ -118,6 +118,8 @@ static void publish_status(void)
         comm_service_diagnostics(&counters);
         comm_service_snapshot(&live);
         status.comm_known=true;
+        status.wifi_ready=counters.wifi_ready;
+        status.mqtt_connected=counters.connected;
         status.transport=counters.transport==COMM_TRANSPORT_MQTT?HMI_DIAG_MQTT:HMI_DIAG_RTU;
         status.source=live.source==COMM_SOURCE_ALIVE?HMI_DIAG_SOURCE_ALIVE:
             live.source==COMM_SOURCE_LOST?HMI_DIAG_SOURCE_LOST:HMI_DIAG_SOURCE_NO_DATA;

@@ -1,6 +1,7 @@
 #include "product_ui.h"
 #include "hmi_dashboard.h"
 #include "hmi_view_header.h"
+#include "diagnostics_manager.h"
 #include "hmi_split_keyboard.h"
 #include "energy_overview.h"
 #include "water_overview.h"
@@ -38,6 +39,7 @@ enum {
 };
 
 static lv_obj_t *views[VIEW_COUNT],*mode_labels[VIEW_COUNT];
+static hmi_view_header_connectivity_t connectivity[VIEW_COUNT];
 static hmi_nav_t nav;
 static hmi_dashboard_registry_t dashboards;
 static bool ready,creation_attempted;
@@ -133,6 +135,14 @@ static void navigation_tick(lv_timer_t *timer)
         apply_navigation();
     }
     hmi_dashboard_update(&dashboards,now);
+    static uint32_t last_connectivity_poll;
+    if (now - last_connectivity_poll >= 500u) {
+        last_connectivity_poll = now;
+        bool wifi = false, mqtt = false;
+        (void)diagnostics_connectivity(diagnostics_global(), &wifi, &mqtt);
+        for (unsigned i = 0; i < VIEW_COUNT; ++i)
+            hmi_view_header_set_connectivity(&connectivity[i], wifi, mqtt);
+    }
 }
 
 static lv_obj_t *label(lv_obj_t *parent, const char *text, uint32_t color, const lv_font_t *font)
@@ -485,7 +495,8 @@ static void view_header(lv_obj_t *view, const char *title, unsigned page)
     const hmi_view_header_actions_t actions = {
          .navigate = navigate, .previous = (void *)&previous_direction,
         .next = (void *)&next_direction, .settings = open_settings,
-        .select = select_view, .page_names = view_names, .page_icons = view_icons
+        .select = select_view, .page_names = view_names, .page_icons = view_icons,
+        .connectivity = &connectivity[page]
     };
     mode_labels[page] = hmi_view_header_create(view, title, page, VIEW_COUNT, &actions);
 }

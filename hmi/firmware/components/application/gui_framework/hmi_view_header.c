@@ -4,7 +4,7 @@
  * least 36 x 43 px although the glyphs are small. */
 enum {
     HEADER_BG = 0x202B37, PRESSED = 0x344251, TEXT = 0xFFFFFF, DIM = 0xBAC8D6,
-    TOUCH = 44, TOUCH_NARROW = 36
+    TOUCH = 44, TOUCH_NARROW = 36, ONLINE = 0x65D2A7
 };
 
 static lv_obj_t *header_label(lv_obj_t *header, const char *text, uint32_t color,
@@ -35,6 +35,20 @@ static void header_button(lv_obj_t *header, const char *symbol, int32_t x, int32
     if (callback) lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, context);
 }
 
+static void show_when(lv_obj_t *icon, bool show)
+{
+    if (!icon) return;
+    if (show && lv_obj_has_flag(icon, LV_OBJ_FLAG_HIDDEN)) lv_obj_remove_flag(icon, LV_OBJ_FLAG_HIDDEN);
+    else if (!show && !lv_obj_has_flag(icon, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(icon, LV_OBJ_FLAG_HIDDEN);
+}
+
+void hmi_view_header_set_connectivity(hmi_view_header_connectivity_t *status, bool wifi, bool mqtt)
+{
+    if (!status) return;
+    show_when(status->wifi, wifi);
+    show_when(status->mqtt, wifi && mqtt);
+}
+
 lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned page,
                                  unsigned page_count, const hmi_view_header_actions_t *actions)
 {
@@ -48,6 +62,12 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
     lv_obj_set_style_bg_opa(header, LV_OPA_COVER, 0);
     header_button(header, LV_SYMBOL_LEFT, 0, TOUCH, actions->navigate, actions->previous);
     if (actions->page_names && actions->page_icons && page_count) {
+        if (actions->connectivity) {
+            /* Reserved left slots stay clear of the centred navigation at 3–6 pages. */
+            actions->connectivity->wifi = header_label(header, LV_SYMBOL_WIFI, ONLINE, &lv_font_montserrat_18, 52);
+            actions->connectivity->mqtt = header_label(header, LV_SYMBOL_REFRESH " MQTT", ONLINE, &lv_font_montserrat_12, 80);
+            hmi_view_header_set_connectivity(actions->connectivity, false, false);
+        }
         const int32_t slot = 80;
         const int32_t start = (800 - slot * (int32_t)page_count) / 2;
         for (unsigned i = 0; i < page_count; ++i) {

@@ -11,13 +11,20 @@ extern "C" {
 enum { HMI_VIEW_HEADER_HEIGHT = 43 };
 
 typedef struct {
+    lv_obj_t *wifi, *mqtt;
+} hmi_view_header_connectivity_t;
+
+typedef struct {
     lv_event_cb_t navigate;      /* user data: the previous/next context */
     void *previous, *next;
     lv_event_cb_t settings;      /* user data: NULL */
     lv_event_cb_t select;        /* user data: page index */
     const char *const *page_names;
     const char *const *page_icons;
+    hmi_view_header_connectivity_t *connectivity; /* optional, GUI-owned */
 } hmi_view_header_actions_t;
+
+void hmi_view_header_set_connectivity(hmi_view_header_connectivity_t *status, bool wifi, bool mqtt);
 
 /* Returns the mode label so the caller can show AUTO or MANUAL. */
 lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned page,
