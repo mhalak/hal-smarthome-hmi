@@ -26,6 +26,7 @@ bool comm_service_manifest_apply_pending(comm_mqtt_reply_t *reply);
 comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings);
 /* Session counters, taken under comm_service_lock(). */
 void comm_mqtt_driver_stats(comm_mqtt_session_stats_t *out);
+bool comm_mqtt_driver_wifi_ready(void); /* under comm_service_lock() */
 
 #ifdef __cplusplus
 }
