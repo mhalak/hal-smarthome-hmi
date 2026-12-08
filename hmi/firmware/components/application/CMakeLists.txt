@@ -13,5 +13,5 @@ idf_component_register(
     SRCS ${app_sources}
     INCLUDE_DIRS "gui_framework"
     PRIV_INCLUDE_DIRS "diagnostics" "energy" "water" "heating" "vrf" "cabinet" "climate_shared" "navigation"
-    PRIV_REQUIRES lvgl__lvgl configuration gmr diagnostics
+    PRIV_REQUIRES lvgl__lvgl configuration gmr diagnostics heap
 )
