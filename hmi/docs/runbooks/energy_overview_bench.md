@@ -20,9 +20,9 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
 - The battery node is off by default (HMI-ENG-013). Open the gear on the Energy page, set **Energy → Battery storage** to Shown and Apply; the setting survives a reboot. With it Hidden, every case shows the three-node layout.
 - With the battery Shown, tapping the flow card cycles four cases; verify arrows, captions and node borders, then return to the first case:
   1. Charging, battery shown: solar 5.0 kW, grid -1.0 kW GRID • EXPORT (arrow toward grid), battery 72 %, -1.5 kW CHARGING (arrow into battery), house 2.5 kW.
-  2. Export, no battery data: the battery node stays visible but muted, -- kW and MISSING, with no flow (enabled but unavailable is not zero). With the setting Hidden, the battery space is reclaimed: solar 5.0 kW, grid -2.5 kW, larger house ring.
+  2. Export, no battery data: the battery node stays visible but muted with a dashed grey ring, -- kW and NO DATA, with no flow (enabled but unavailable is not zero). With the setting Hidden, the battery space is reclaimed: solar 5.0 kW, grid -2.5 kW, larger house ring.
   3. Night: solar 0.0 kW with a muted line and no arrow, grid +0.7 kW GRID • IMPORT (arrow up to the junction), battery +1.8 kW DISCHARGING (arrow down to the junction).
-  4. Faults: SOLAR • STALE, GRID • INVALID, HOUSE • MISSING, all -- kW with muted borders; No consumer data; footer counters --.
+  4. Faults: SOLAR • OFFLINE with an amber ring, GRID • INVALID with a red ring, HOUSE • NO DATA with a dashed grey ring (topic configured, nothing received yet), all -- kW; No consumer data; footer counters --.
 - Consumers: five rows with colored dots, kW values and proportional bars; the house ring shows the same colors in the same order with small gaps, and Other is grey.
 - Chart: three lines, labelled axis (8/4/0/-4 kW for the design data), brighter zero line, gap at the missing hour in case 4. Data is synthetic.
 - Header: both chevrons reach Diagnostics and return; one tap moves one page; the gear opens settings; the default rotation is Energy (1/3), Cabinet (2/3), Diagnostics (3/3). Water, Heating and VRF are not created or reachable until individually enabled via Kconfig.

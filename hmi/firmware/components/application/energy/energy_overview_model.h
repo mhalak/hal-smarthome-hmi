@@ -148,14 +148,48 @@ static inline void energy_format_node_power(char *out,size_t len,
 static inline const char *energy_state_word(energy_display_state_t s)
 {
     switch(s){
-    case ENERGY_DISPLAY_STALE:return "STALE";
+    case ENERGY_DISPLAY_STALE:return "OFFLINE";
     case ENERGY_DISPLAY_VALID:
     case ENERGY_DISPLAY_INVALID:return "INVALID";
-    default:return "MISSING";
+    default:return "NO DATA";
     }
 }
 
-/* Node caption under the value, e.g. "GRID • EXPORT" or "SOLAR • STALE". */
+/* What a node shows about its source, beyond the value:
+ * NOT_SET  no topic/binding configured;
+ * NO_DATA  configured, but nothing ever received (absent or misnamed topic);
+ * ONLINE   fresh valid data (a valid zero is online);
+ * OFFLINE  data was received but expired, or the connection dropped;
+ * INVALID  data arrives but cannot be used (unit, range, malformed). */
+typedef enum {
+    ENERGY_SOURCE_NOT_SET=0,ENERGY_SOURCE_NO_DATA,ENERGY_SOURCE_ONLINE,
+    ENERGY_SOURCE_OFFLINE,ENERGY_SOURCE_INVALID
+} energy_source_status_t;
+
+static inline energy_source_status_t energy_source_status(bool bound,energy_display_reading_t r)
+{
+    if(!bound)return ENERGY_SOURCE_NOT_SET;
+    switch(r.state){
+    case ENERGY_DISPLAY_VALID:
+        return energy_display_valid(r)?ENERGY_SOURCE_ONLINE:ENERGY_SOURCE_INVALID;
+    case ENERGY_DISPLAY_STALE:return ENERGY_SOURCE_OFFLINE;
+    case ENERGY_DISPLAY_INVALID:return ENERGY_SOURCE_INVALID;
+    default:return ENERGY_SOURCE_NO_DATA;
+    }
+}
+
+static inline const char *energy_source_word(energy_source_status_t s)
+{
+    switch(s){
+    case ENERGY_SOURCE_NOT_SET:return "NOT SET";
+    case ENERGY_SOURCE_NO_DATA:return "NO DATA";
+    case ENERGY_SOURCE_OFFLINE:return "OFFLINE";
+    case ENERGY_SOURCE_INVALID:return "INVALID";
+    default:return "";
+    }
+}
+
+/* Node caption under the value, e.g. "GRID • EXPORT" or "SOLAR • OFFLINE". */
 #define ENERGY_BULLET " \xE2\x80\xA2 "
 static inline void energy_format_caption(char *out,size_t len,const char *name,
                                          energy_display_reading_t r,energy_flow_t flow,

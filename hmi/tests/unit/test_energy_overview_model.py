@@ -115,7 +115,7 @@ int main(void){
 
     /* Captions name the direction or the data state. */
     energy_format_caption(s,sizeof s,"GRID",d.grid,energy_signed_flow(d.grid),true);
-    assert(same(s,"GRID" ENERGY_BULLET "STALE"));
+    assert(same(s,"GRID" ENERGY_BULLET "OFFLINE"));
     d.grid=(energy_display_reading_t)V(-2500);
     energy_format_caption(s,sizeof s,"GRID",d.grid,energy_signed_flow(d.grid),true);
     assert(same(s,"GRID" ENERGY_BULLET "EXPORT"));
@@ -129,7 +129,7 @@ int main(void){
     assert(same(s,"SOLAR"));
     energy_format_caption(s,sizeof s,"SOLAR",(energy_display_reading_t){ENERGY_DISPLAY_MISSING,0},
                           ENERGY_FLOW_IDLE,false);
-    assert(same(s,"SOLAR" ENERGY_BULLET "MISSING"));
+    assert(same(s,"SOLAR" ENERGY_BULLET "NO DATA"));
     energy_format_caption(s,sizeof s,"SOLAR",(energy_display_reading_t){ENERGY_DISPLAY_INVALID,0},
                           ENERGY_FLOW_IDLE,false);
     assert(same(s,"SOLAR" ENERGY_BULLET "INVALID"));
@@ -142,7 +142,7 @@ int main(void){
     d.battery.watts=0;
     assert(same(energy_battery_state(&d),"IDLE"));
     d.battery.state=ENERGY_DISPLAY_STALE;
-    assert(same(energy_battery_state(&d),"STALE"));
+    assert(same(energy_battery_state(&d),"OFFLINE"));
     d.battery_soc=(energy_display_quantity_t)Q(72.4);
     assert(energy_battery_soc(&d)==72);
     d.battery_soc.value=0;
@@ -169,7 +169,7 @@ int main(void){
     bat.battery_installed=false;
     shown=energy_apply_battery_setting(&bat,true);
     assert(shown.battery_installed && shown.battery.state==ENERGY_DISPLAY_MISSING);
-    assert(energy_battery_soc(&shown)==-1 && same(energy_battery_state(&shown),"MISSING"));
+    assert(energy_battery_soc(&shown)==-1 && same(energy_battery_state(&shown),"NO DATA"));
     assert(energy_flows(&shown).battery==ENERGY_FLOW_IDLE);
     assert(!energy_any_power_available(&shown));
 
@@ -196,6 +196,25 @@ int main(void){
     sol.history=NULL;
     shown=energy_apply_solar_setting(&sol,false,pv_free);
     assert(!shown.history && shown.pv.state==ENERGY_DISPLAY_MISSING);
+
+    /* Source status: configured-but-never-received, online, offline (was
+       received, now expired or disconnected) and invalid look different. */
+    const energy_display_reading_t online=V(1200),valid_zero=V(0),nan_valid={ENERGY_DISPLAY_VALID,NAN},
+        stale={ENERGY_DISPLAY_STALE,NAN},missing={ENERGY_DISPLAY_MISSING,NAN},
+        invalid={ENERGY_DISPLAY_INVALID,NAN};
+    assert(energy_source_status(false,online)==ENERGY_SOURCE_NOT_SET);
+    assert(energy_source_status(false,missing)==ENERGY_SOURCE_NOT_SET);
+    assert(energy_source_status(true,missing)==ENERGY_SOURCE_NO_DATA);
+    assert(energy_source_status(true,online)==ENERGY_SOURCE_ONLINE);
+    assert(energy_source_status(true,valid_zero)==ENERGY_SOURCE_ONLINE);     /* valid zero */
+    assert(energy_source_status(true,stale)==ENERGY_SOURCE_OFFLINE);
+    assert(energy_source_status(true,invalid)==ENERGY_SOURCE_INVALID);
+    assert(energy_source_status(true,nan_valid)==ENERGY_SOURCE_INVALID);
+    assert(same(energy_source_word(ENERGY_SOURCE_NOT_SET),"NOT SET"));
+    assert(same(energy_source_word(ENERGY_SOURCE_NO_DATA),"NO DATA"));
+    assert(same(energy_source_word(ENERGY_SOURCE_OFFLINE),"OFFLINE"));
+    assert(same(energy_source_word(ENERGY_SOURCE_INVALID),"INVALID"));
+    assert(same(energy_source_word(ENERGY_SOURCE_ONLINE),""));
 
     /* Footer counters: valid zero is shown, negative and NaN are not. */
     d.pv_today=(energy_display_quantity_t)Q(18.6);
