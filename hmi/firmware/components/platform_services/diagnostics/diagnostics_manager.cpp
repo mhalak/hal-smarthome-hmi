@@ -74,6 +74,7 @@ hmi_diag_result_t diagnostics_publish_status(hmi_diagnostics_t *d,const hmi_diag
     if(!old.comm_known){
         old.updates_accepted=old.updates_rejected=old.heartbeats=0;
         old.rtu_crc_errors=old.mqtt_bad_payload=old.gmr_write_failures=0;
+        old.wifi_ready=old.mqtt_connected=false;
     }
     return HMI_DIAG_OK;
 }
@@ -82,6 +83,15 @@ hmi_diag_result_t diagnostics_snapshot(hmi_diagnostics_t *d,hmi_diag_snapshot_t 
     if(!d||!out)return HMI_DIAG_BAD_ARGUMENT;
     std::lock_guard<std::mutex> lock(d->mutex);
     *out=d->value;
+    return HMI_DIAG_OK;
+}
+hmi_diag_result_t diagnostics_connectivity(hmi_diagnostics_t *d,bool *wifi,bool *mqtt)
+{
+    if(!d||!wifi||!mqtt)return HMI_DIAG_BAD_ARGUMENT;
+    std::lock_guard<std::mutex> lock(d->mutex);
+    const auto &status=d->value.status;
+    *wifi=status.comm_known&&status.transport==HMI_DIAG_MQTT&&status.wifi_ready;
+    *mqtt=*wifi&&status.mqtt_connected&&status.source==HMI_DIAG_SOURCE_ALIVE;
     return HMI_DIAG_OK;
 }
 }
