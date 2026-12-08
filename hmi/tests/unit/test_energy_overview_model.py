@@ -194,7 +194,7 @@ int main(void){
        reading, its day counter and its history (also from the chart scale),
        without touching the caller's borrowed history. */
     energy_display_hour_t src_hist[2]={{V(9000),V(1000),V(-500)},{V(8000),V(1200),V(300)}};
-    energy_display_hour_t pv_free[ENERGY_HISTORY_HOURS];
+    energy_display_hour_t pv_free[ENERGY_CHART_POINTS];
     energy_display_data_t sol={0};
     sol.pv=(energy_display_reading_t)V(4000);
     sol.pv_today=(energy_display_quantity_t)Q(18.6);
@@ -273,6 +273,17 @@ int main(void){
     assert(energy_chart_x(0,24,52,720)==52);
     assert(energy_chart_x(23,24,52,720)==772);
     assert(energy_chart_x(5,1,52,720)==52);
+    assert(energy_chart_x(47,48,52,720)==772);
+    /* Chart time base: 24 h by default (zero value), a tap cycles 1 h, 6 h, 24 h. */
+    assert(!strcmp(energy_span_title((energy_history_span_t)0),"LAST 24 HOURS"));
+    assert(!strcmp(energy_span_title(ENERGY_SPAN_1H),"LAST HOUR"));
+    assert(!strcmp(energy_span_title(ENERGY_SPAN_6H),"LAST 6 HOURS"));
+    assert(!strcmp(energy_span_label(ENERGY_SPAN_24H,0),"-24h") && !strcmp(energy_span_label(ENERGY_SPAN_24H,4),"Now"));
+    assert(!strcmp(energy_span_label(ENERGY_SPAN_1H,0),"-60m") && !strcmp(energy_span_label(ENERGY_SPAN_1H,3),"-15m"));
+    assert(!strcmp(energy_span_label(ENERGY_SPAN_6H,1),"-4.5h") && !strcmp(energy_span_label(ENERGY_SPAN_6H,4),"Now"));
+    assert(!strcmp(energy_span_label(ENERGY_SPAN_6H,5),""));
+    assert(energy_span_next(ENERGY_SPAN_1H)==ENERGY_SPAN_6H && energy_span_next(ENERGY_SPAN_6H)==ENERGY_SPAN_24H);
+    assert(energy_span_next(ENERGY_SPAN_24H)==ENERGY_SPAN_1H && energy_span_next((energy_history_span_t)99)==ENERGY_SPAN_1H);
 
     /* Consumer colors follow list position; "Other" is neutral grey. */
     assert(energy_consumer_slot_color(0,"Heat pump")==0x49BDE9);

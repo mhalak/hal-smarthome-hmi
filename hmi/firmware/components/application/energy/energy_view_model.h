@@ -8,7 +8,11 @@
 extern "C" {
 #endif
 
-enum { ENERGY_HISTORY_HOURS=24 };
+/* Bench design data is hourly (24 points); the live chart shows up to
+ * ENERGY_CHART_POINTS points over the selected time base. */
+enum { ENERGY_HISTORY_HOURS=24, ENERGY_CHART_POINTS=48 };
+/* Chart time base. The zero value is 24 h, so bench data keeps its axis. */
+typedef enum { ENERGY_SPAN_24H=0, ENERGY_SPAN_1H, ENERGY_SPAN_6H } energy_history_span_t;
 typedef enum {
     ENERGY_DISPLAY_MISSING=0, ENERGY_DISPLAY_VALID,
     ENERGY_DISPLAY_STALE, ENERGY_DISPLAY_INVALID
@@ -26,7 +30,8 @@ typedef struct {
 /* A non-power quantity (energy in kWh, state of charge in %). */
 typedef struct { energy_display_state_t state; double value; } energy_display_quantity_t;
 /* Borrowed arrays are consumed synchronously by the LVGL view. History
- * slots are hourly buckets in oldest-to-newest order; missing slots remain gaps.
+ * points are equal intervals over history_span in oldest-to-newest order,
+ * the last one ending now; missing points remain gaps.
  * No transport IDs, register offsets, or topic names belong here.
  */
 typedef struct {
@@ -35,6 +40,7 @@ typedef struct {
     size_t consumer_count;
     const energy_display_hour_t *history;
     size_t history_count;
+    energy_history_span_t history_span;   /* axis of the history points */
     bool simulated;
     /* True only when monitored loads are verified non-overlapping subsets
      * of the measured house total, on the same measurement boundary. */
@@ -73,7 +79,7 @@ static inline int energy_history_limit(const energy_display_data_t *d)
 {
     double max=1000;
     if (d->history) {
-        size_t n=d->history_count<ENERGY_HISTORY_HOURS ? d->history_count : (size_t)ENERGY_HISTORY_HOURS;
+        size_t n=d->history_count<ENERGY_CHART_POINTS ? d->history_count : (size_t)ENERGY_CHART_POINTS;
         for(size_t i=0;i<n;i++){
             const energy_display_hour_t h=d->history[i];
             const energy_display_reading_t values[]={h.pv,h.house,h.grid};
