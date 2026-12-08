@@ -1,6 +1,7 @@
 #include "product_ui.h"
 #include "hmi_dashboard.h"
 #include "hmi_view_header.h"
+#include "hmi_split_keyboard.h"
 #include "energy_overview.h"
 #include "water_overview.h"
 #include "heating_overview.h"
@@ -280,7 +281,8 @@ static void setting_row(lv_obj_t *parent,unsigned index,const char *name,const c
 }
 
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
-static lv_obj_t *communication_screen,*communication_form,*communication_keyboard;
+static lv_obj_t *communication_screen,*communication_form;
+static hmi_split_keyboard_t communication_keyboard;
 static lv_obj_t *communication_status,*communication_apply,*communication_fields[HMI_LIVE_FIELD_COUNT];
 static const char *const communication_labels[HMI_LIVE_FIELD_COUNT]={
     "Wi-Fi SSID","Wi-Fi password","MQTT broker URI","MQTT username","MQTT password",
@@ -293,20 +295,12 @@ static bool is_secret_field(unsigned i)
 }
 static void hide_communication_keyboard(void)
 {
-    lv_keyboard_set_textarea(communication_keyboard,NULL);
-    lv_obj_add_flag(communication_keyboard,LV_OBJ_FLAG_HIDDEN);
-}
-static void communication_keyboard_done(lv_event_t *event)
-{
-    (void)event;
-    hide_communication_keyboard();
-    product_ui_note_input();
+    hmi_split_keyboard_hide(&communication_keyboard);
 }
 static void communication_focus(lv_event_t *event)
 {
     lv_obj_t *field=lv_event_get_target(event);
-    lv_keyboard_set_textarea(communication_keyboard,field);
-    lv_obj_remove_flag(communication_keyboard,LV_OBJ_FLAG_HIDDEN);
+    hmi_split_keyboard_show(&communication_keyboard,field);
     lv_obj_update_layout(communication_screen);
     lv_obj_scroll_to_view_recursive(field,LV_ANIM_OFF);
     product_ui_note_input();
@@ -402,11 +396,7 @@ static void create_communication_screen(void)
         }
         lv_obj_add_event_cb(field,communication_focus,LV_EVENT_CLICKED,NULL);
     }
-    communication_keyboard=lv_keyboard_create(communication_screen);
-    lv_obj_set_size(communication_keyboard,lv_pct(100),176);
-    lv_obj_add_event_cb(communication_keyboard,communication_keyboard_done,LV_EVENT_READY,NULL);
-    lv_obj_add_event_cb(communication_keyboard,communication_keyboard_done,LV_EVENT_CANCEL,NULL);
-    hide_communication_keyboard();
+    hmi_split_keyboard_create(&communication_keyboard,communication_screen,192);
 }
 static void open_communication(lv_event_t *event)
 {
