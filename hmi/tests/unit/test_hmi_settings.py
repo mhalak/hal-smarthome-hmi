@@ -128,7 +128,7 @@ int main(void){
     assert(decoded.solar_node && !decoded.battery_node && decoded.auto_seconds==30);
     /* Same transaction as the other settings: closed ignores, Cancel discards. */
     hmi_settings_t stored={0,0,false,true};
-    hmi_settings_session_t s={.effective=shown};
+    hmi_settings_session_t s={.effective=shown,.draft=shown};
     hmi_settings_set_solar_node(&s,false);
     assert(s.effective.solar_node && s.draft.solar_node);
     hmi_settings_begin(&s);

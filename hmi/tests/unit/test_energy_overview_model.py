@@ -195,7 +195,7 @@ int main(void){
     assert(energy_flows(&shown).pv==ENERGY_FLOW_IDLE && !energy_any_power_available(&shown));
     sol.history=NULL;
     shown=energy_apply_solar_setting(&sol,false,pv_free);
-    assert(!shown.history && shown.history_count==0);
+    assert(!shown.history && shown.pv.state==ENERGY_DISPLAY_MISSING);
 
     /* Footer counters: valid zero is shown, negative and NaN are not. */
     d.pv_today=(energy_display_quantity_t)Q(18.6);
