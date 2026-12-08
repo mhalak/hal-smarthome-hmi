@@ -42,6 +42,7 @@ typedef struct {
 } draw_state_t;
 static draw_state_t state;
 static bool bound_pv=true,bound_grid=true,bound_house=true;
+static bool battery_enabled;
 
 typedef struct { lv_obj_t *row,*dot,*name,*value,*track,*fill; } row_t;
 static row_t rows[ROWS];
@@ -452,7 +453,7 @@ void energy_overview_render(const energy_display_data_t *d)
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->simulated)d=&empty;
 #endif
-    energy_display_data_t masked=*d;
+    energy_display_data_t masked=energy_apply_battery_setting(d,battery_enabled);
     masked.pv=energy_bound_power(masked.pv,bound_pv);
     masked.grid=energy_bound_power(masked.grid,bound_grid);
     masked.house=energy_bound_power(masked.house,bound_house);
@@ -524,6 +525,11 @@ static void cycle_bench(lv_event_t *event)
     energy_live_next_case();
 }
 #endif
+
+void energy_overview_configure_battery(bool enabled)
+{
+    battery_enabled=enabled;
+}
 
 void energy_overview_configure_power(bool pv,bool grid,bool house)
 {

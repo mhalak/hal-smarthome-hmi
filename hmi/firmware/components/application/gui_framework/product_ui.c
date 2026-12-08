@@ -79,6 +79,7 @@ static void refresh_climate(lv_timer_t *timer)
 static hmi_settings_session_t settings;
 static hmi_store_status_t store_status;
 static lv_obj_t *settings_screen,*settings_title,*settings_status,*setting_values[2];
+static lv_obj_t *energy_settings,*battery_value;
 static const char *const view_names[VIEW_COUNT]={
     [ENERGY_PAGE]="Energy",
 #if CONFIG_HMI_ENABLE_WATER
@@ -210,6 +211,7 @@ static void refresh_draft(void)
 {
     lv_label_set_text_fmt(setting_values[0],"%lu s",(unsigned long)settings.draft.auto_seconds);
     lv_label_set_text_fmt(setting_values[1],"%lu s",(unsigned long)settings.draft.manual_seconds);
+    lv_label_set_text(battery_value,settings.draft.battery_node?"Shown":"Hidden");
 }
 
 static const char *storage_message(void)
@@ -230,6 +232,9 @@ static void open_settings(lv_event_t *event)
     product_ui_note_input();
     lv_label_set_text_fmt(settings_title,"%s settings",view_names[nav.page]);
     lv_label_set_text(settings_status,storage_message());
+    /* Contextual: the Energy section only appears in Energy settings. */
+    if(nav.page==ENERGY_PAGE)lv_obj_remove_flag(energy_settings,LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_add_flag(energy_settings,LV_OBJ_FLAG_HIDDEN);
     refresh_draft();
     lv_screen_load(settings_screen);
 }
@@ -245,6 +250,15 @@ static void adjust_setting(lv_event_t *event)
     adjustment_t *a=lv_event_get_user_data(event);
     product_ui_note_input();
     hmi_settings_adjust(&settings,a->field,a->delta);
+    refresh_draft();
+    lv_label_set_text(settings_status,"Unsaved changes");
+}
+
+static void toggle_battery(lv_event_t *event)
+{
+    (void)event;
+    product_ui_note_input();
+    hmi_settings_set_battery_node(&settings,!settings.draft.battery_node);
     refresh_draft();
     lv_label_set_text(settings_status,"Unsaved changes");
 }
@@ -269,6 +283,7 @@ static void apply_settings(lv_event_t *event)
     store_status=HMI_STORE_LOADED;
     nav.auto_interval_ms=settings.effective.auto_seconds*1000u;
     nav.manual_timeout_ms=settings.effective.manual_seconds*1000u;
+    energy_overview_configure_battery(settings.effective.battery_node);
     product_ui_note_input();
 }
 
@@ -714,6 +729,22 @@ static void create_settings(void)
     label(settings_screen,"Global navigation",TEXT,&lv_font_montserrat_24);
     setting_row(settings_screen,0,"AUTO interval","1 - 3600 seconds");
     setting_row(settings_screen,1,"MANUAL timeout","1 - 86400 seconds");
+    energy_settings=container(settings_screen,BACKGROUND,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_size(energy_settings,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(energy_settings,0,0);
+    label(energy_settings,"Energy",TEXT,&lv_font_montserrat_24);
+    lv_obj_t *row=container(energy_settings,CARD,LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(row,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *description=container(row,CARD,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_size(description,0,LV_SIZE_CONTENT);
+    lv_obj_set_flex_grow(description,1);
+    label(description,"Battery storage",TEXT,&lv_font_montserrat_16);
+    label(description,"Show the battery node in the energy flow",MUTED,&lv_font_montserrat_16);
+    battery_value=label(row,"",TEXT,&lv_font_montserrat_24);
+    lv_obj_set_width(battery_value,120);
+    lv_obj_set_style_text_align(battery_value,LV_TEXT_ALIGN_CENTER,0);
+    action_button(row,"Change",110,toggle_battery,NULL);
     settings_status=label(settings_screen,"",MUTED,&lv_font_montserrat_16);
     lv_obj_set_width(settings_status,lv_pct(100));
     lv_obj_t *actions=container(settings_screen,HEADER,LV_FLEX_FLOW_ROW);
@@ -921,8 +952,9 @@ bool product_ui_create(bool (*monotonic_ms)(uint64_t *),struct hmi_gmr_config *c
     create_zone_screen();
 #endif
     if(!hmi_dashboard_start(&dashboards))return false;
-    settings.effective=(hmi_settings_t){CONFIG_HMI_AUTO_INTERVAL_S,CONFIG_HMI_MANUAL_TIMEOUT_S};
+    settings.effective=(hmi_settings_t){CONFIG_HMI_AUTO_INTERVAL_S,CONFIG_HMI_MANUAL_TIMEOUT_S,false};
     store_status=hmi_settings_load(&settings.effective);
+    energy_overview_configure_battery(settings.effective.battery_node);
     create_settings();
     if(!hmi_nav_init(&nav,(unsigned)hmi_dashboard_count(&dashboards),
                      settings.effective.auto_seconds*1000u,

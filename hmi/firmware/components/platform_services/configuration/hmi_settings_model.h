@@ -5,6 +5,7 @@
 typedef struct {
     uint32_t auto_seconds;
     uint32_t manual_seconds;
+    bool battery_node;          /* Energy: show the stationary battery node */
 } hmi_settings_t;
 
 typedef struct {
@@ -28,17 +29,25 @@ static inline bool hmi_settings_valid(hmi_settings_t s)
            s.manual_seconds>=HMI_MANUAL_MIN && s.manual_seconds<=HMI_MANUAL_MAX;
 }
 
-/* Version in high 16 bits, AUTO in next 16 bits, MANUAL in low 32 bits.
- * A single NVS key avoids independent partial updates of the two fields. */
+/* Version in high 16 bits, AUTO in next 16 bits, then the low 32 bits:
+ * version 1 holds MANUAL only; version 2 adds the battery node in bit 31 and
+ * MANUAL in bits 0-30. A single NVS key avoids partial updates of the fields.
+ * Version 1 records still load, with the battery node off (its default). */
 static inline uint64_t hmi_settings_pack(hmi_settings_t s)
 {
-    return (UINT64_C(1)<<48)|((uint64_t)s.auto_seconds<<32)|s.manual_seconds;
+    return (UINT64_C(2)<<48)|((uint64_t)s.auto_seconds<<32)|
+           ((uint64_t)(s.battery_node?1u:0u)<<31)|s.manual_seconds;
 }
 
 static inline bool hmi_settings_unpack(uint64_t packed,hmi_settings_t *out)
 {
-    if(!out || (packed>>48)!=1)return false;
-    hmi_settings_t s={(uint32_t)((packed>>32)&UINT64_C(0xffff)),(uint32_t)packed};
+    const uint64_t version=packed>>48;
+    if(!out || (version!=1 && version!=2))return false;
+    hmi_settings_t s={(uint32_t)((packed>>32)&UINT64_C(0xffff)),(uint32_t)packed,false};
+    if(version==2){
+        s.battery_node=(packed>>31)&1u;
+        s.manual_seconds&=UINT32_C(0x7fffffff);
+    }
     if(!hmi_settings_valid(s))return false;
     *out=s;
     return true;
@@ -71,6 +80,11 @@ static inline void hmi_settings_adjust(hmi_settings_session_t *s,
     if(next<min)next=min;
     if(next>max)next=max;
     *value=(uint32_t)next;
+}
+
+static inline void hmi_settings_set_battery_node(hmi_settings_session_t *s,bool enabled)
+{
+    if(s->open)s->draft.battery_node=enabled;
 }
 
 static inline hmi_settings_result_t hmi_settings_apply(hmi_settings_session_t *s,
