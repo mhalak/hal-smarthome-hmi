@@ -1,3 +1,4 @@
+#include "hmi_split_keyboard.h"
 #include "gmr_explorer_view.h"
 #include "gmr_explorer_model.h"
 #include "diagnostics_status_model.h"
@@ -10,7 +11,8 @@
 enum { BG=0x10171F,CARD=0x151E28,BORDER=0x344251,TEXT=0xEDF3F7,
        MUTED=0xA9BCCB,GREEN=0x65D2A7,WARN=0xEDAA53 };
 static gmr_explorer_t model;
-static lv_obj_t *root,*query,*keyboard,*status,*mode_label,*details,*prev,*next;
+static lv_obj_t *root,*query,*status,*mode_label,*details,*prev,*next;
+static hmi_split_keyboard_t keyboard;
 static lv_obj_t *mode,*panels,*health_panel,*health_text,*health_button_label;
 static hmi_diag_snapshot_t health_snapshot;
 static bool health_known,show_health;
@@ -63,7 +65,7 @@ static void enable(lv_obj_t *o,bool enabled)
 }
 static void hide_keyboard(void)
 {
-    if(keyboard)lv_obj_add_flag(keyboard,LV_OBJ_FLAG_HIDDEN);
+    hmi_split_keyboard_hide(&keyboard);
 }
 static const char *wire_name(gmr_wire_t t)
 {
@@ -197,11 +199,7 @@ static void select_row(lv_event_t *event)
 }
 static void show_keyboard(lv_event_t *event)
 {
-    (void)event;lv_obj_remove_flag(keyboard,LV_OBJ_FLAG_HIDDEN);product_ui_note_input();
-}
-static void done(lv_event_t *event)
-{
-    (void)event;hide_keyboard();product_ui_note_input();
+    (void)event;hmi_split_keyboard_show(&keyboard,query);product_ui_note_input();
 }
 static void touch_test(lv_event_t *event)
 {
@@ -276,10 +274,7 @@ void gmr_explorer_view_create(lv_obj_t *parent,bool (*clock)(uint64_t *))
     lv_label_set_long_mode(health_text,LV_LABEL_LONG_WRAP);
     lv_obj_add_flag(health_panel,LV_OBJ_FLAG_HIDDEN);
     show_health=false;
-    keyboard=lv_keyboard_create(root);lv_obj_set_size(keyboard,lv_pct(100),150);
-    lv_obj_remove_flag(keyboard,LV_OBJ_FLAG_FLOATING);lv_obj_set_align(keyboard,LV_ALIGN_DEFAULT);
-    lv_keyboard_set_textarea(keyboard,query);
-    lv_obj_add_event_cb(keyboard,done,LV_EVENT_READY,NULL);lv_obj_add_event_cb(keyboard,done,LV_EVENT_CANCEL,NULL);
+    hmi_split_keyboard_create(&keyboard,root,176);
     lv_obj_add_event_cb(query,changed,LV_EVENT_VALUE_CHANGED,NULL);
     lv_obj_add_event_cb(query,show_keyboard,LV_EVENT_CLICKED,NULL);
     hide_keyboard();refresh(0);
