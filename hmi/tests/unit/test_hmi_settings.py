@@ -18,15 +18,15 @@ static bool save(void *context,hmi_settings_t value){
     return *(bool *)context;
 }
 int main(void){
-    hmi_settings_t defaults={30,600,false},decoded;
+    hmi_settings_t defaults={30,600,false,true},decoded;
     assert(hmi_settings_valid(defaults));
-    assert(!hmi_settings_valid((hmi_settings_t){0,600,false}));
-    assert(!hmi_settings_valid((hmi_settings_t){3601,600,false}));
-    assert(!hmi_settings_valid((hmi_settings_t){30,86401,false}));
+    assert(!hmi_settings_valid((hmi_settings_t){0,600,false,true}));
+    assert(!hmi_settings_valid((hmi_settings_t){3601,600,false,true}));
+    assert(!hmi_settings_valid((hmi_settings_t){30,86401,false,true}));
     assert(hmi_settings_unpack(hmi_settings_pack(defaults),&decoded));
     assert(decoded.auto_seconds==30 && decoded.manual_seconds==600);
     assert(!hmi_settings_unpack(0,&decoded));
-    assert(!hmi_settings_unpack(hmi_settings_pack((hmi_settings_t){0,600,false}),&decoded));
+    assert(!hmi_settings_unpack(hmi_settings_pack((hmi_settings_t){0,600,false,true}),&decoded));
     hmi_settings_session_t s={.effective=defaults};
     hmi_settings_begin(&s);
     assert(s.open && s.draft.auto_seconds==30);
@@ -68,24 +68,32 @@ static bool save(void *context,hmi_settings_t value){
 }
 int main(void){
     hmi_settings_t decoded;
-    /* Version 1 records (before the battery setting) still load: battery off. */
+    /* Version 1 records (before the battery setting) still load: battery off,
+       solar shown. */
     const uint64_t v1=(UINT64_C(1)<<48)|(UINT64_C(45)<<32)|900u;
     decoded.battery_node=true;
+    decoded.solar_node=false;
     assert(hmi_settings_unpack(v1,&decoded));
     assert(decoded.auto_seconds==45 && decoded.manual_seconds==900 && !decoded.battery_node);
-    /* Version 2 round trip, both battery states, at the range limits. */
-    const hmi_settings_t on={3600,86400,true},off={1,1,false};
+    assert(decoded.solar_node);
+    /* Version 2 records (battery in bit 31) still load: solar shown. */
+    const uint64_t v2=(UINT64_C(2)<<48)|(UINT64_C(45)<<32)|(UINT64_C(1)<<31)|86400u;
+    decoded.solar_node=false;
+    assert(hmi_settings_unpack(v2,&decoded));
+    assert(decoded.manual_seconds==86400 && decoded.battery_node && decoded.solar_node);
+    /* Current version round trip, both battery states, at the range limits. */
+    const hmi_settings_t on={3600,86400,true,true},off={1,1,false,true};
     assert(hmi_settings_unpack(hmi_settings_pack(on),&decoded));
     assert(decoded.auto_seconds==3600 && decoded.manual_seconds==86400 && decoded.battery_node);
     assert(hmi_settings_unpack(hmi_settings_pack(off),&decoded));
     assert(decoded.auto_seconds==1 && decoded.manual_seconds==1 && !decoded.battery_node);
     /* Unknown versions and reserved bits are rejected, not guessed. */
-    assert(!hmi_settings_unpack((UINT64_C(3)<<48)|(UINT64_C(30)<<32)|600u,&decoded));
-    assert(!hmi_settings_unpack(hmi_settings_pack(on)|(UINT64_C(1)<<30),&decoded));
+    assert(!hmi_settings_unpack((UINT64_C(4)<<48)|(UINT64_C(30)<<32)|600u,&decoded));
+    assert(!hmi_settings_unpack(hmi_settings_pack(on)|(UINT64_C(1)<<29),&decoded));
     assert(!hmi_settings_unpack((UINT64_C(1)<<48)|(UINT64_C(30)<<32)|(UINT64_C(1)<<31)|600u,&decoded));
     /* The battery switch is part of the same Apply/Cancel transaction. */
-    hmi_settings_t stored={0,0,false};
-    hmi_settings_session_t s={.effective={30,600,false}};
+    hmi_settings_t stored={0,0,false,true};
+    hmi_settings_session_t s={.effective={30,600,false,true}};
     hmi_settings_set_battery_node(&s,true);
     assert(!s.effective.battery_node && !s.draft.battery_node);  /* not open */
     hmi_settings_begin(&s);
@@ -101,6 +109,42 @@ int main(void){
 }
 """
         run(src)
+
+    def test_solar_node_setting(self):
+        src=r"""
+#include <assert.h>
+#include "hmi_settings_model.h"
+static bool save(void *context,hmi_settings_t value){
+    *(hmi_settings_t *)context=value;
+    return true;
+}
+int main(void){
+    hmi_settings_t decoded;
+    /* Solar hidden survives a round trip with every other field intact. */
+    const hmi_settings_t hidden={30,600,true,false},shown={30,600,false,true};
+    assert(hmi_settings_unpack(hmi_settings_pack(hidden),&decoded));
+    assert(!decoded.solar_node && decoded.battery_node && decoded.manual_seconds==600);
+    assert(hmi_settings_unpack(hmi_settings_pack(shown),&decoded));
+    assert(decoded.solar_node && !decoded.battery_node && decoded.auto_seconds==30);
+    /* Same transaction as the other settings: closed ignores, Cancel discards. */
+    hmi_settings_t stored={0,0,false,true};
+    hmi_settings_session_t s={.effective=shown,.draft=shown};
+    hmi_settings_set_solar_node(&s,false);
+    assert(s.effective.solar_node && s.draft.solar_node);
+    hmi_settings_begin(&s);
+    hmi_settings_set_solar_node(&s,false);
+    assert(!s.draft.solar_node && s.effective.solar_node);
+    hmi_settings_discard(&s);
+    assert(s.draft.solar_node);
+    hmi_settings_begin(&s);
+    hmi_settings_set_solar_node(&s,false);
+    assert(hmi_settings_apply(&s,save,&stored)==HMI_SETTINGS_APPLIED);
+    assert(!s.effective.solar_node && !stored.solar_node);
+    return 0;
+}
+"""
+        run(src)
+
 
 def run(src):
     with tempfile.TemporaryDirectory() as tmp:

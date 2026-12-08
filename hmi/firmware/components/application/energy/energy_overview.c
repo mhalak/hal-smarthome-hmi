@@ -32,7 +32,7 @@ typedef energy_flow_point_t pt_t;
 typedef struct { int32_t a,b; uint32_t color; } segment_t;
 /* Everything the custom draw needs, copied: input arrays are borrowed. */
 typedef struct {
-    bool battery,valid_pv,valid_grid,valid_battery,valid_house;
+    bool battery,solar,valid_pv,valid_grid,valid_battery,valid_house;
     energy_flows_t flows;
     int soc;
     size_t segments;
@@ -42,7 +42,7 @@ typedef struct {
 } draw_state_t;
 static draw_state_t state;
 static bool bound_pv=true,bound_grid=true,bound_house=true;
-static bool battery_enabled;
+static bool battery_enabled,solar_enabled=true;
 
 typedef struct { lv_obj_t *row,*dot,*name,*value,*track,*fill; } row_t;
 static row_t rows[ROWS];
@@ -174,6 +174,8 @@ static void house_icon(lv_layer_t *l,pt_t c,uint32_t color)
 /* ---- flow diagram ------------------------------------------------------- */
 
 static const pt_t PV_C={82,105},GRID_C={82,220},BAT_C={342,105};
+/* Without the solar plant, the grid node moves to the junction row. */
+static const pt_t GRID_SOLO_C={82,161};
 static const pt_t HOUSE_BAT_C={342,220},HOUSE_C={332,161},JUNCTION={224,161};
 
 static uint32_t flow_color(energy_flow_t f,uint32_t color)
@@ -211,25 +213,35 @@ static void animate_flow(lv_timer_t *timer)
 static void draw_flow(lv_layer_t *l)
 {
     const energy_flows_t f=state.flows;
-    const pt_t pv[]={{125,105},{180,105},{180,161},{224,161}};
-    const pt_t grid[]={{125,220},{180,220},{180,161},{224,161}};
     const uint32_t phase=lv_tick_get()/20u;
-    /* The common bus exists even when Solar is unbound. */
-    const uint32_t bus_color=f.pv!=ENERGY_FLOW_IDLE&&f.grid==ENERGY_FLOW_IDLE?C_PV:
-                             f.grid!=ENERGY_FLOW_IDLE&&f.pv==ENERGY_FLOW_IDLE?C_GRID:C_RIM;
-    line(l,pv[2],pv[3],bus_color,3);
-    /* The mandatory topology is static, even if its bindings are absent. */
-    polyline(l,pv,3,flow_color(f.pv,C_PV),3);
-    if(f.pv==ENERGY_FLOW_TO_BUS)arrow(l,pv[3],1,0,C_PV);
-    pulse(l,pv,4,f.pv,C_PV,phase);
-    circle(l,PV_C,44,C_NODE,state.valid_pv?C_PV:C_RIM,3);
-    solar_icon(l,PV_C,state.valid_pv?C_PV:C_MUTED);
-    polyline(l,grid,3,flow_color(f.grid,C_GRID),3);
-    if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
-    if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[2],0,-1,C_GRID);
-    pulse(l,grid,4,f.grid,C_GRID,phase+28u);
-    circle(l,GRID_C,44,C_NODE,state.valid_grid?C_GRID:C_RIM,3);
-    grid_icon(l,GRID_C,state.valid_grid?C_GRID:C_MUTED);
+    if(state.solar){
+        const pt_t pv[]={{125,105},{180,105},{180,161},{224,161}};
+        const pt_t grid[]={{125,220},{180,220},{180,161},{224,161}};
+        /* The common bus exists even when Solar is unbound. */
+        const uint32_t bus_color=f.pv!=ENERGY_FLOW_IDLE&&f.grid==ENERGY_FLOW_IDLE?C_PV:
+                                 f.grid!=ENERGY_FLOW_IDLE&&f.pv==ENERGY_FLOW_IDLE?C_GRID:C_RIM;
+        line(l,pv[2],pv[3],bus_color,3);
+        /* The configured topology is static, even if its bindings are absent. */
+        polyline(l,pv,3,flow_color(f.pv,C_PV),3);
+        if(f.pv==ENERGY_FLOW_TO_BUS)arrow(l,pv[3],1,0,C_PV);
+        pulse(l,pv,4,f.pv,C_PV,phase);
+        circle(l,PV_C,44,C_NODE,state.valid_pv?C_PV:C_RIM,3);
+        solar_icon(l,PV_C,state.valid_pv?C_PV:C_MUTED);
+        polyline(l,grid,3,flow_color(f.grid,C_GRID),3);
+        if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
+        if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[2],0,-1,C_GRID);
+        pulse(l,grid,4,f.grid,C_GRID,phase+28u);
+    }else{
+        /* Solar plant hidden in Energy settings: a straight grid link. */
+        const pt_t grid[]={{125,161},{224,161}};
+        polyline(l,grid,2,flow_color(f.grid,C_GRID),3);
+        if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
+        if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[1],1,0,C_GRID);
+        pulse(l,grid,2,f.grid,C_GRID,phase+28u);
+    }
+    const pt_t grid_c=state.solar?GRID_C:GRID_SOLO_C;
+    circle(l,grid_c,44,C_NODE,state.valid_grid?C_GRID:C_RIM,3);
+    grid_icon(l,grid_c,state.valid_grid?C_GRID:C_MUTED);
     pt_t house=HOUSE_C;
     int32_t ring=59;
     if(state.battery){
@@ -284,7 +296,7 @@ static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
 
 static void draw_chart(lv_layer_t *l)
 {
-    line(l,(pt_t){345,301},(pt_t){369,301},state.valid_pv?C_PV:C_MUTED,3);
+    if(state.solar)line(l,(pt_t){345,301},(pt_t){369,301},state.valid_pv?C_PV:C_MUTED,3);
     line(l,(pt_t){479,301},(pt_t){503,301},state.valid_house?C_HOUSE:C_MUTED,3);
     line(l,(pt_t){628,301},(pt_t){652,301},state.valid_grid?C_GRID:C_MUTED,3);
     for(int32_t x=PLOT_L;x<=PLOT_R;x+=(PLOT_R-PLOT_L)/4)
@@ -293,7 +305,7 @@ static void draw_chart(lv_layer_t *l)
         const int32_t y=PLOT_T+k*(PLOT_B-PLOT_T)/3;
         line(l,(pt_t){PLOT_L,y},(pt_t){PLOT_R,y},k==2?C_ZERO:C_RIM,1);
     }
-    if(bound_pv)draw_series(l,0,C_PV);
+    if(bound_pv&&state.solar)draw_series(l,0,C_PV);
     if(bound_house)draw_series(l,1,C_HOUSE);
     if(bound_grid)draw_series(l,2,C_GRID);
 }
@@ -453,7 +465,9 @@ void energy_overview_render(const energy_display_data_t *d)
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->simulated)d=&empty;
 #endif
+    energy_display_hour_t pv_free[ENERGY_HISTORY_HOURS];
     energy_display_data_t masked=energy_apply_battery_setting(d,battery_enabled);
+    masked=energy_apply_solar_setting(&masked,solar_enabled,pv_free);
     masked.pv=energy_bound_power(masked.pv,bound_pv);
     masked.grid=energy_bound_power(masked.grid,bound_grid);
     masked.house=energy_bound_power(masked.house,bound_house);
@@ -461,6 +475,7 @@ void energy_overview_render(const energy_display_data_t *d)
     draw_state_t n;
     memset(&n,0,sizeof n);   /* padding too: the state is compared bytewise */
     n.battery=d->battery_installed;
+    n.solar=solar_enabled;
     n.flows=energy_flows(d);
     n.valid_pv=energy_display_valid(d->pv);
     n.valid_grid=energy_display_valid(d->grid);
@@ -478,6 +493,12 @@ void energy_overview_render(const energy_display_data_t *d)
     render_node(house_value,house_state,"HOUSE",d->house,ENERGY_FLOW_IDLE,false,C_WHITE,
                 &lv_font_montserrat_18);
     if(!bound_pv)set_text(pv_state,"NOT SET",C_MUTED);
+    lv_obj_t *const solar_labels[]={pv_value,pv_caption,pv_state,legend_pv,foot_pv};
+    for(size_t i=0;i<sizeof solar_labels/sizeof *solar_labels;i++)show(solar_labels[i],n.solar);
+    const pt_t grid_c=n.solar?GRID_C:GRID_SOLO_C;
+    move_text(grid_value,grid_c.x,grid_c.y+13,76);
+    move_text(grid_caption,grid_c.x,grid_c.y+24,58);
+    move_text(grid_state,grid_c.x,grid_c.y+33,52);
     if(!bound_grid)set_text(grid_state,"NOT SET",C_MUTED);
     if(!bound_house)set_text(house_state,"NOT SET",C_MUTED);
     const pt_t house=n.battery?HOUSE_BAT_C:HOUSE_C;
@@ -525,6 +546,11 @@ static void cycle_bench(lv_event_t *event)
     energy_live_next_case();
 }
 #endif
+
+void energy_overview_configure_solar(bool shown)
+{
+    solar_enabled=shown;
+}
 
 void energy_overview_configure_battery(bool enabled)
 {
