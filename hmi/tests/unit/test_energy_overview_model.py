@@ -173,6 +173,30 @@ int main(void){
     assert(energy_flows(&shown).battery==ENERGY_FLOW_IDLE);
     assert(!energy_any_power_available(&shown));
 
+    /* Solar node setting: shown keeps the data unchanged; hidden drops the PV
+       reading, its day counter and its history (also from the chart scale),
+       without touching the caller's borrowed history. */
+    energy_display_hour_t src_hist[2]={{V(9000),V(1000),V(-500)},{V(8000),V(1200),V(300)}};
+    energy_display_hour_t pv_free[ENERGY_HISTORY_HOURS];
+    energy_display_data_t sol={0};
+    sol.pv=(energy_display_reading_t)V(4000);
+    sol.pv_today=(energy_display_quantity_t)Q(18.6);
+    sol.history=src_hist;
+    sol.history_count=2;
+    shown=energy_apply_solar_setting(&sol,true,pv_free);
+    assert(shown.pv.watts==4000 && shown.history==src_hist && energy_chart_step(&shown)==5000);
+    shown=energy_apply_solar_setting(&sol,false,pv_free);
+    assert(shown.pv.state==ENERGY_DISPLAY_MISSING && !energy_quantity_valid(shown.pv_today));
+    assert(shown.history==pv_free && shown.history_count==2);
+    assert(!energy_display_valid(shown.history[0].pv) && !energy_display_valid(shown.history[1].pv));
+    assert(shown.history[1].house.watts==1200 && shown.history[0].grid.watts==-500);
+    assert(energy_display_valid(src_hist[0].pv));          /* input untouched */
+    assert(energy_chart_step(&shown)==1000);               /* house/grid only */
+    assert(energy_flows(&shown).pv==ENERGY_FLOW_IDLE && !energy_any_power_available(&shown));
+    sol.history=NULL;
+    shown=energy_apply_solar_setting(&sol,false,pv_free);
+    assert(!shown.history && shown.history_count==0);
+
     /* Footer counters: valid zero is shown, negative and NaN are not. */
     d.pv_today=(energy_display_quantity_t)Q(18.6);
     d.house_today=(energy_display_quantity_t)Q(0);

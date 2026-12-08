@@ -166,6 +166,27 @@ static bool battery_frames(const char *prefix,lv_display_t *display,lv_obj_t *vi
     return write_frame(prefix,"battery_missing");
 }
 
+/* Solar plant hidden in Energy settings: no solar colour anywhere below the
+ * header (node, link, chart legend/series, footer counter), and the grid
+ * node sits on the junction row. */
+static bool solar_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d;
+    energy_overview_configure_solar(false);
+    energy_bench_scenario(1,&d);
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    const bool ok=color_count(0,45,W,H,0xEDC35B)==0 &&
+                  color_count(30,110,134,212,0x65D2A7)>100 &&
+                  color_count(30,169,134,273,0x1D2835)<color_count(30,110,134,212,0x1D2835);
+    energy_overview_configure_solar(true);
+    if(!ok){
+        fprintf(stderr,"Solar hidden: solar colour still drawn or grid not centred\n");
+        return false;
+    }
+    return write_frame(prefix,"solar_off");
+}
+
 int main(int argc, char **argv)
 {
     const char *prefix = argc > 1 ? argv[1] : "energy";
@@ -223,6 +244,7 @@ int main(int argc, char **argv)
     if(!animation_frames(display,view))return 1;
     energy_overview_configure_battery(false);
     if(!battery_frames(prefix,display,view))return 1;
+    if(!solar_frame(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
     return 0;

@@ -6,6 +6,7 @@ typedef struct {
     uint32_t auto_seconds;
     uint32_t manual_seconds;
     bool battery_node;          /* Energy: show the stationary battery node */
+    bool solar_node;            /* Energy: show the solar plant (default on) */
 } hmi_settings_t;
 
 typedef struct {
@@ -31,22 +32,29 @@ static inline bool hmi_settings_valid(hmi_settings_t s)
 
 /* Version in high 16 bits, AUTO in next 16 bits, then the low 32 bits:
  * version 1 holds MANUAL only; version 2 adds the battery node in bit 31 and
- * MANUAL in bits 0-30. A single NVS key avoids partial updates of the fields.
- * Version 1 records still load, with the battery node off (its default). */
+ * MANUAL in bits 0-30; version 3 adds the solar node in bit 30 and keeps
+ * MANUAL in bits 0-29. A single NVS key avoids partial updates of the fields.
+ * Older records still load with the defaults of the newer fields: battery
+ * node off, solar node on. */
 static inline uint64_t hmi_settings_pack(hmi_settings_t s)
 {
-    return (UINT64_C(2)<<48)|((uint64_t)s.auto_seconds<<32)|
-           ((uint64_t)(s.battery_node?1u:0u)<<31)|s.manual_seconds;
+    return (UINT64_C(3)<<48)|((uint64_t)s.auto_seconds<<32)|
+           ((uint64_t)(s.battery_node?1u:0u)<<31)|
+           ((uint64_t)(s.solar_node?1u:0u)<<30)|s.manual_seconds;
 }
 
 static inline bool hmi_settings_unpack(uint64_t packed,hmi_settings_t *out)
 {
     const uint64_t version=packed>>48;
-    if(!out || (version!=1 && version!=2))return false;
-    hmi_settings_t s={(uint32_t)((packed>>32)&UINT64_C(0xffff)),(uint32_t)packed,false};
-    if(version==2){
+    if(!out || version<1 || version>3)return false;
+    hmi_settings_t s={(uint32_t)((packed>>32)&UINT64_C(0xffff)),(uint32_t)packed,false,true};
+    if(version>=2){
         s.battery_node=(packed>>31)&1u;
         s.manual_seconds&=UINT32_C(0x7fffffff);
+    }
+    if(version>=3){
+        s.solar_node=(packed>>30)&1u;
+        s.manual_seconds&=UINT32_C(0x3fffffff);
     }
     if(!hmi_settings_valid(s))return false;
     *out=s;
@@ -85,6 +93,11 @@ static inline void hmi_settings_adjust(hmi_settings_session_t *s,
 static inline void hmi_settings_set_battery_node(hmi_settings_session_t *s,bool enabled)
 {
     if(s->open)s->draft.battery_node=enabled;
+}
+
+static inline void hmi_settings_set_solar_node(hmi_settings_session_t *s,bool shown)
+{
+    if(s->open)s->draft.solar_node=shown;
 }
 
 static inline hmi_settings_result_t hmi_settings_apply(hmi_settings_session_t *s,

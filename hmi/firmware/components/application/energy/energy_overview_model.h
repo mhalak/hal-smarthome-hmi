@@ -88,6 +88,28 @@ static inline energy_display_data_t energy_apply_battery_setting(const energy_di
     return out;
 }
 
+/* Solar plant visibility comes from the Energy settings. Hidden: no PV
+ * reading, day counter or history, so neither the flow nor the chart scale
+ * uses it. The borrowed history is copied into `history` without PV. */
+static inline energy_display_data_t energy_apply_solar_setting(const energy_display_data_t *d,
+        bool shown,energy_display_hour_t history[ENERGY_HISTORY_HOURS])
+{
+    energy_display_data_t out=*d;
+    if(shown)return out;
+    out.pv=(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
+    out.pv_today=(energy_display_quantity_t){ENERGY_DISPLAY_MISSING,NAN};
+    if(d->history){
+        const size_t n=d->history_count<ENERGY_HISTORY_HOURS?d->history_count:ENERGY_HISTORY_HOURS;
+        for(size_t i=0;i<n;i++){
+            history[i]=d->history[i];
+            history[i].pv=(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
+        }
+        out.history=history;
+        out.history_count=n;
+    }
+    return out;
+}
+
 /* A valid zero is still information; missing/invalid/stale is not. */
 static inline bool energy_any_power_available(const energy_display_data_t *d)
 {
