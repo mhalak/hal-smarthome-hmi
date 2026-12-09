@@ -111,16 +111,18 @@ static bool trusted_utc_ms(void *context,int64_t *out)
     *out=sample.utc_ms;
     return true;
 }
-/* SNTP needs the network: start it once Wi-Fi is up. Builds without Wi-Fi
- * never start it, and the chart history then stays in RAM only. */
+/* SNTP needs the network: start it once Wi-Fi is up. Builds without the
+ * live Wi-Fi link never start it, and the chart history then stays in RAM only. */
 static void start_time_sync(void)
 {
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
     static bool started;
     if(started||!comm_service_running()||!comm_service_wifi_connected())return;
     started=hmi_time_sync_start(CONFIG_HMI_TIME_NTP_SERVER);
     if(started)ESP_LOGI("hmi","Time sync started");
     else if(CONFIG_HMI_TIME_NTP_SERVER[0])ESP_LOGW("hmi","Time sync could not start");
     else started=true;                  /* disabled: no server configured */
+#endif
 }
 #endif
 static hmi_diag_status_t status;
