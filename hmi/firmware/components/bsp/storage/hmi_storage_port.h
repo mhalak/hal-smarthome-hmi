@@ -34,6 +34,9 @@ hmi_storage_result_t hmi_storage_commit(const hmi_storage_port_t *port,const cha
 const hmi_storage_port_t *hmi_storage_nvs(void);
 /* Dedicated communication partition; never touches default NVS. */
 const hmi_storage_port_t *hmi_storage_comm_nvs(void);
+/* Dedicated energy history partition; never touches settings. It holds only
+ * rebuildable chart data, so it is erased if NVS cannot mount it. */
+const hmi_storage_port_t *hmi_storage_history_nvs(void);
 #ifdef __cplusplus
 }
 #endif

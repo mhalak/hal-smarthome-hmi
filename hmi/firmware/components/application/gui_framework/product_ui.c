@@ -979,6 +979,10 @@ void product_ui_configure_energy(bool pv,bool grid,bool house)
     energy_overview_configure_power(pv,grid,house);
 }
 
+void product_ui_bind_energy_history(const product_energy_history_port_t *port)
+{
+    energy_live_bind_history(port);
+}
 bool product_ui_create(bool (*monotonic_ms)(uint64_t *),struct hmi_gmr_config *config)
 {
     if(creation_attempted)return ready;

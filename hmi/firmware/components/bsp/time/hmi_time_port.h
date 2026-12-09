@@ -21,6 +21,12 @@ typedef struct {
  * A local clock reading is not a remote source's sample timestamp. */
 bool hmi_time_read(const hmi_time_port_t *port,bool utc_trusted,hmi_time_sample_t *out);
 const hmi_time_port_t *hmi_time_esp(void);
+/* Clock-sync owner for UTC: SNTP against server, which must stay valid for
+ * the program lifetime. Start once the network is up; later calls do nothing.
+ * False when server is empty or SNTP could not start. */
+bool hmi_time_sync_start(const char *server);
+/* True once SNTP has set the clock at least once in this run (any thread). */
+bool hmi_time_utc_trusted(void);
 #ifdef __cplusplus
 }
 #endif

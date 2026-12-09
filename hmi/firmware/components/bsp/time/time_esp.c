@@ -1,5 +1,8 @@
 #include "hmi_time_port.h"
 #include "esp_timer.h"
+#include "esp_netif.h"
+#include "esp_netif_sntp.h"
+#include <stdatomic.h>
 #include <stddef.h>
 #include <sys/time.h>
 static bool monotonic_ms(void *context,uint64_t *out)
@@ -25,4 +28,27 @@ const hmi_time_port_t *hmi_time_esp(void)
 {
     static const hmi_time_port_t p={NULL,monotonic_ms,utc_ms};
     return &p;
+}
+
+static atomic_bool synced;
+static bool sync_started;
+static void on_sync(struct timeval *tv)
+{
+    (void)tv;
+    atomic_store(&synced,true);
+}
+bool hmi_time_sync_start(const char *server)
+{
+    if(sync_started)return true;
+    if(!server||!server[0])return false;
+    if(esp_netif_init()!=ESP_OK)return false;
+    esp_sntp_config_t config=ESP_NETIF_SNTP_DEFAULT_CONFIG(server);
+    config.sync_cb=on_sync;
+    if(esp_netif_sntp_init(&config)!=ESP_OK)return false;
+    sync_started=true;
+    return true;
+}
+bool hmi_time_utc_trusted(void)
+{
+    return atomic_load(&synced);
 }

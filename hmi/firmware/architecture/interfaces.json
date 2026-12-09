@@ -37,6 +37,10 @@
     {
       "header": "platform_services/system_manager/private/task_load.h",
       "reason": "private System Manager arithmetic; the component exports INCLUDE_DIRS \".\" so the directory looks public, but nothing else includes it"
+    },
+    {
+      "header": "platform_services/system_manager/private/history_writer.h",
+      "reason": "private System Manager writer for the saved energy chart history (#100); the component exports INCLUDE_DIRS \".\" so the directory looks public, but nothing else includes it"
     }
   ],
   "interfaces": [
@@ -143,11 +147,16 @@
         {
           "name": "product_ui_prepare_bench",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "product_ui_bind_energy_history",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
         "hmi/tests/unit/test_product_page_scope.py",
-        "hmi/tests/unit/test_live_editor.py"
+        "hmi/tests/unit/test_live_editor.py",
+        "hmi/tests/unit/test_energy_history_record.py"
       ]
     },
     {
@@ -1320,6 +1329,10 @@
         {
           "name": "hmi_storage_comm_nvs",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_storage_history_nvs",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
@@ -1346,12 +1359,17 @@
           "state": "IMPLEMENTED"
         },
         {
-          "name": "time_utc_valid",
-          "state": "PLANNED"
+          "name": "hmi_time_sync_start",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_time_utc_trusted",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
-        "hmi/tests/unit/test_platform_ports.py"
+        "hmi/tests/unit/test_platform_ports.py",
+        "hmi/tests/unit/test_time_sync.py"
       ]
     }
   ]

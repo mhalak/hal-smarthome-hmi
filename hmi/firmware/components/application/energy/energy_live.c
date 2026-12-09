@@ -1,6 +1,7 @@
 #include "energy_live.h"
 #include "energy_gmr.h"
 #include "energy_history.h"
+#include "energy_history_record.h"
 #include "energy_overview.h"
 #include "energy_overview_model.h"
 #include "sdkconfig.h"
@@ -20,10 +21,42 @@ static gmr_t *registry;
 typedef struct {
     energy_history_t samples;
     energy_display_hour_t view[ENERGY_CHART_POINTS];
+    uint8_t record[ENERGY_HISTORY_RECORD_BYTES];
 } energy_chart_storage_t;
 
 static energy_chart_storage_t *chart;
 static energy_history_span_t history_span=ENERGY_SPAN_24H;
+static const product_energy_history_port_t *history_port;
+static energy_history_clock_t history_clock;
+
+/* Once trusted UTC is known and the saved record has been read: move the
+ * history onto UTC slots and merge the saved record into its gaps. Until then
+ * the chart records on the boot clock, in RAM only. */
+static void history_use_utc(uint64_t now)
+{
+    const product_energy_history_port_t *port=history_port;
+    if(history_clock.utc||!port||!port->utc_ms)return;
+    int64_t utc;
+    if(!port->utc_ms(port->context,&utc))return;
+    size_t size=0;
+    const product_history_load_t loaded=port->load?
+        port->load(port->context,chart->record,sizeof chart->record,&size):PRODUCT_HISTORY_NONE;
+    if(loaded==PRODUCT_HISTORY_PENDING)return;
+    if(!energy_history_clock_use_utc(&history_clock,now,utc))return;
+    energy_history_rebase(&chart->samples,energy_history_clock_now(&history_clock,now)/ENERGY_HISTORY_SLOT_MS);
+    const bool restored=loaded==PRODUCT_HISTORY_LOADED&&
+        energy_history_restore(&chart->samples,chart->record,size);
+    ESP_LOGI("energy_live","Chart history on UTC; saved record %s",
+             restored?"restored":loaded==PRODUCT_HISTORY_LOADED?"refused":"absent");
+}
+
+static void history_save(uint64_t now)
+{
+    const product_energy_history_port_t *port=history_port;
+    if(!port||!port->save||!energy_history_save_due(&history_clock,now))return;
+    const size_t size=energy_history_encode(&chart->samples,chart->record,sizeof chart->record);
+    if(size)port->save(port->context,chart->record,size);
+}
 #endif
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 static unsigned scenario;
@@ -44,7 +77,11 @@ static void refresh(lv_timer_t *t)
 #else
     energy_gmr_read(time_ok?registry:NULL,now,&d);
     if(chart){
-        if(time_ok)energy_history_add(&chart->samples,now,&d);
+        if(time_ok){
+            history_use_utc(now);
+            energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d);
+            history_save(now);
+        }
         d.history_count=energy_history_view(&chart->samples,history_span,chart->view);
         d.history=d.history_count?chart->view:NULL;
     }
@@ -77,6 +114,14 @@ void energy_live_start(energy_clock_fn clock)
     if(!chart)ESP_LOGW("energy_live","Chart history unavailable: PSRAM allocation failed");
 #endif
     refresh(timer);
+}
+void energy_live_bind_history(const product_energy_history_port_t *port)
+{
+#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    (void)port;
+#else
+    history_port=port;
+#endif
 }
 void energy_live_next_case(void)
 {

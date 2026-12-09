@@ -34,8 +34,8 @@ Paths are relative to hmi/firmware/components. Target operations below are conce
 | I-TOUCH | combined Waveshare init and GT911 | coordinates/pressed state lifecycle; avoid duplicate LVGL input path | PARTIAL |
 | I-RS485 | communication_uart.h: comm_uart_open, pin policy/injected driver operations | separate BSP open/close/read/write/line events | PARTIAL |
 | I-NETWORK | ESP MQTT driver Wi-Fi/network glue | init/connect/disconnect/link status | PARTIAL |
-| I-STORAGE | direct NVS in settings and communication | open/read/write/commit/close with typed errors | PARTIAL |
-| I-TIME | existing clock callers | monotonic, UTC, UTC validity; compatible clock domains | PARTIAL |
+| I-STORAGE | direct NVS in settings and communication; hmi_storage_port.h providers for settings, communication and the energy history partition | open/read/write/commit/close with typed errors | PARTIAL |
+| I-TIME | hmi_time_port.h: monotonic and UTC reads; SNTP clock-sync owner with UTC trust (hmi_time_sync_start, hmi_time_utc_trusted) | compatible clock domains for other consumers | PARTIAL |
 
 ## Machine-readable catalog and traceability (#75)
 
