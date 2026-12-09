@@ -1,6 +1,7 @@
 #include "hmi_storage_port.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#include <stdbool.h>
 
 static hmi_storage_result_t map_read_error(esp_err_t err)
 {
@@ -8,13 +9,20 @@ static hmi_storage_result_t map_read_error(esp_err_t err)
     if(err==ESP_ERR_NVS_TYPE_MISMATCH)return HMI_STORAGE_BAD_RECORD;
     return HMI_STORAGE_UNAVAILABLE;
 }
+/* A dedicated partition. Only a partition that holds nothing but rebuildable
+ * data may be erased when NVS cannot mount it (new layout, other old data). */
+typedef struct { const char *label; bool erasable; } dedicated_partition_t;
 static esp_err_t open_record(void *context,const char *ns,nvs_open_mode_t mode,nvs_handle_t *handle)
 {
-    /* Only the dedicated static provider has a non-null context. */
+    /* Only the dedicated static providers have a non-null context. */
     if(context){
-        esp_err_t err=nvs_flash_init_partition("comm_cfg");
+        const dedicated_partition_t *part=context;
+        esp_err_t err=nvs_flash_init_partition(part->label);
+        if(part->erasable&&(err==ESP_ERR_NVS_NO_FREE_PAGES||err==ESP_ERR_NVS_NEW_VERSION_FOUND)){
+            if(nvs_flash_erase_partition(part->label)==ESP_OK)err=nvs_flash_init_partition(part->label);
+        }
         if(err!=ESP_OK)return ESP_FAIL;
-        return nvs_open_from_partition("comm_cfg",ns,mode,handle);
+        return nvs_open_from_partition(part->label,ns,mode,handle);
     }
     esp_err_t err=nvs_flash_init();
     if(err!=ESP_OK)return ESP_FAIL;
@@ -59,7 +67,13 @@ const hmi_storage_port_t *hmi_storage_nvs(void)
 }
 const hmi_storage_port_t *hmi_storage_comm_nvs(void)
 {
-    static char dedicated;
-    static const hmi_storage_port_t p={&dedicated,read_record,commit_record};
+    static const dedicated_partition_t part={"comm_cfg",false};
+    static const hmi_storage_port_t p={(void *)&part,read_record,commit_record};
+    return &p;
+}
+const hmi_storage_port_t *hmi_storage_history_nvs(void)
+{
+    static const dedicated_partition_t part={"history",true};
+    static const hmi_storage_port_t p={(void *)&part,read_record,commit_record};
     return &p;
 }

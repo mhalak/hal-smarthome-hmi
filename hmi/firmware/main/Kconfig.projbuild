@@ -61,4 +61,12 @@ config HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT
         synced between them, and each refresh waits for the panel's
         vertical sync (about 26 ms per panel frame at 16 MHz).
 endchoice
+
+config HMI_TIME_NTP_SERVER
+    string "Time server (SNTP) for the wall clock, empty disables"
+    default "pool.ntp.org"
+    help
+        Once Wi-Fi is up the device sets its clock from this server. The
+        Energy chart history needs the wall clock to be saved and restored
+        across restarts; without it the chart stays in RAM only.
 endmenu

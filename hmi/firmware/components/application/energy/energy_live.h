@@ -1,6 +1,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
+#include "product_ui.h"
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -10,6 +11,8 @@ typedef bool (*energy_clock_fn)(uint64_t *now_ms);
 /* Before GUI/producers, on the serialized boot owner only. */
 bool energy_live_prepare_bench(void);
 void energy_live_start(energy_clock_fn clock);
+/* Before start; see product_ui_bind_energy_history. No-op on the bench. */
+void energy_live_bind_history(const product_energy_history_port_t *port);
 void energy_live_next_case(void); /* no-op in production */
 /* Live chart: switch the time base 1 h -> 6 h -> 24 h -> 1 h; no-op on the bench. */
 void energy_live_next_span(void);

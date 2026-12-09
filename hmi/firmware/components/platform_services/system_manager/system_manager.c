@@ -84,6 +84,7 @@ static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t
 #include "diagnostics_log.h"
 #include "graphics_perf.h"
 #include "task_load.h"
+#include "history_writer.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
 #include "esp_attr.h"
@@ -100,6 +101,30 @@ static bool monotonic_ms(uint64_t *out)
     return true;
 }
 
+#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+/* UTC for the energy chart history only after SNTP has set the clock. */
+static bool trusted_utc_ms(void *context,int64_t *out)
+{
+    (void)context;
+    hmi_time_sample_t sample;
+    if(!out||!hmi_time_read(hmi_time_esp(),hmi_time_utc_trusted(),&sample)||!sample.utc_known)return false;
+    *out=sample.utc_ms;
+    return true;
+}
+/* SNTP needs the network: start it once Wi-Fi is up. Builds without the
+ * live Wi-Fi link never start it, and the chart history then stays in RAM only. */
+static void start_time_sync(void)
+{
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+    static bool started;
+    if(started||!comm_service_running()||!comm_service_wifi_connected())return;
+    started=hmi_time_sync_start(CONFIG_HMI_TIME_NTP_SERVER);
+    if(started)ESP_LOGI("hmi","Time sync started");
+    else if(CONFIG_HMI_TIME_NTP_SERVER[0])ESP_LOGW("hmi","Time sync could not start");
+    else started=true;                  /* disabled: no server configured */
+#endif
+}
+#endif
 static hmi_diag_status_t status;
 static hmi_diagnostics_t *diag;
 static hmi_dcore_t *core;
@@ -336,6 +361,9 @@ static void diagnostics_task(void *context)
     for(;;){
         vTaskDelay(pdMS_TO_TICKS(1000));
         publish_status(true);
+#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+        start_time_sync();
+#endif
         if(CONFIG_HMI_DIAG_LOG_INTERVAL_S>0&&++seconds>=(unsigned)CONFIG_HMI_DIAG_LOG_INTERVAL_S){
             seconds=0;
             log_performance();
@@ -440,6 +468,10 @@ void system_manager_start(void)
         product_ui_configure_energy(live_config.t0[0]!=0,live_config.t1[0]!=0,live_config.t2[0]!=0);
     configure_sensor_registers();
     hmi_live_editor_bind(hmi_storage_comm_nvs());
+#endif
+#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    /* Energy chart history survives restarts once UTC is known (#100). */
+    product_ui_bind_energy_history(history_writer_start(trusted_utc_ms));
 #endif
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;

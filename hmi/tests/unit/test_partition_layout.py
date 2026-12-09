@@ -49,6 +49,12 @@ class PartitionLayoutTests(unittest.TestCase):
         self.assertLessEqual(max(o + n for _, _, o, n in rows.values()), 8 * MIB)
         self.assertFalse([r for r in rows.values() if r[1].startswith("ota")])
         self.assertEqual(rows["comm_cfg"], ("data", "nvs", 0x410000, 0x6000))
+        # Energy chart history: its own NVS partition after the existing ones, so
+        # nothing already on the board moves and settings never share its wear.
+        kind, subtype, offset, length = rows["history"]
+        self.assertEqual((kind, subtype, offset), ("data", "nvs", 0x416000))
+        self.assertGreaterEqual(length, 0x40000)
+        self.assertEqual(length % 0x1000, 0)
         spans = sorted((o, o + n) for _, _, o, n in rows.values())
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])))
 

@@ -82,10 +82,24 @@ buffer, so zooming in keeps the detail:
 | 6 h | 48 | average of 6 slots (7.5 min) |
 | 24 h | 48 | average of 24 slots (30 min) |
 
-The firmware starts on 24 hours. Slots run on the device clock since boot,
-so the axis is relative (for example "-60m" to "Now"). The current slot is
-shown as its running average; right after boot it is a single dot. The
-history lives in RAM and starts empty after every restart.
+The firmware starts on 24 hours. The axis is relative (for example "-60m"
+to "Now"). The current slot is shown as its running average; right after a
+first boot it is a single dot.
+
+The history survives restarts and app reflashes (#100). Once Wi-Fi is up
+the device sets its clock over SNTP (Kconfig `HMI_TIME_NTP_SERVER`, default
+`pool.ntp.org`; the network must reach it). From the first sync the slots
+run on wall-clock time and the chart is saved every 15 minutes to its own
+flash partition `history`. After a restart the saved points come back in
+their place; the time the device was off is a gap. Up to 15 minutes before a
+power loss can be missing. Without a clock sync the chart works as before,
+in RAM only, and starts empty after a restart. Erasing the whole flash, or
+the `history` partition, clears the saved chart.
+
+Hardware check (Codex): let the chart fill for at least 20 minutes after
+the log line `Chart history on UTC`, then reset the board and confirm the
+points return (`saved record restored`); power it off for a few minutes and
+confirm a gap of that length; watch for a visible stall every 15 minutes.
 
 ## Offline provisioning
 

@@ -7,12 +7,13 @@
  * ENERGY_CHART_POINTS points: 1 h shows the slots themselves, 6 h averages
  * groups of 6 slots and 24 h groups of 24, so zooming in keeps the detail.
  *
- * Slots are counted on the caller's monotonic clock (now_ms / slot), so the
- * chart is relative ("-60m" ... "Now"), not wall-clock aligned. The current
+ * Slots are counted on the caller's clock (now_ms / slot): the monotonic
+ * boot clock, or UTC once known. The chart is relative ("-60m" ... "Now"). The current
  * slot is the running average of the valid samples so far. Slots without a
  * valid sample stay gaps, never zero. Powers are kept as float W, phase
  * currents as 0.1 A steps in int16 (ENERGY_HISTORY_GAP marks a gap). The
- * history lives in RAM (about 21 KB) and starts empty after a restart. */
+ * history lives in PSRAM (about 21 KB); energy_history_record.h saves and
+ * restores it across restarts once the clock is wall-clock UTC. */
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
