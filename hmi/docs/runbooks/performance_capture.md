@@ -50,7 +50,7 @@ Diagnostics captures:
 | C | B plus `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y` |
 | D | C plus the LVGL draw buffer in internal RAM: in `graphics_port.c`, `display_config.profile.use_psram=false` (check `int_b` stays healthy, and that Wi-Fi still connects) |
 | E | C with the Energy flow animation timer disabled (skip `lv_timer_create(animate_flow,...)`), to separate animation cost from rendering cost |
-| F | Current `main` with `CONFIG_HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT=y` (two framebuffers, only redrawn areas synced). Also watch for tearing, flicker and stale areas, and note whether the periodic blink changes |
+| F | `main` at `7aac830` with `CONFIG_HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT=y`, now the default (two framebuffers, only redrawn areas synced). Also watch for tearing, flicker and stale areas, and note whether the periodic blink changes |
 
 Report for each: `fps`, `frame_ms`, `cpu`, `int_b` minimum, and whether the
 board booted and Wi-Fi and MQTT connected. A build that does not boot is a

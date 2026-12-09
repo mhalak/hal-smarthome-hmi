@@ -43,19 +43,21 @@ config HMI_DIAG_LOG_INTERVAL_S
 
 choice HMI_DISPLAY_BUFFERING
     prompt "Display buffering"
-    default HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL
+    default HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT
     help
-        How rendered frames reach the RGB panel. Keep the default until the
-        alternative has been measured and checked on the board.
+        How rendered frames reach the RGB panel. Double direct is the
+        default: on the board it halved the refresh time and removed the
+        visible flicker of triple partial (#96).
 
 config HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL
-    bool "Triple partial (hardware-verified default)"
+    bool "Triple partial (previous default)"
     help
         Three framebuffers. After every refresh the unchanged part of the
         screen is copied into the next framebuffer, almost a full frame.
+        Shows visible flicker on the board; kept for comparison.
 
 config HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT
-    bool "Double direct (candidate, measure first)"
+    bool "Double direct (default)"
     help
         Two framebuffers rendered directly; only the redrawn areas are
         synced between them, and each refresh waits for the panel's

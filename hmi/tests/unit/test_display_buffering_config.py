@@ -1,9 +1,10 @@
-"""Display buffering is selectable; the hardware-verified mode stays the default.
+"""Display buffering is selectable; double direct is the default.
 
 Triple partial buffering copies almost the whole 800 x 480 frame between
 PSRAM framebuffers after every refresh. Double direct buffering syncs only the
-redrawn areas (#96). It becomes the default only after it is measured and
-checked on the board.
+redrawn areas (#96). On the board it halved the refresh time and removed the
+visible flicker that triple partial shows, so every variant uses it unless a
+build selects triple partial explicitly.
 """
 from pathlib import Path
 import re
@@ -14,19 +15,20 @@ FW = ROOT / "hmi/firmware"
 
 
 class DisplayBufferingConfigTests(unittest.TestCase):
-    def test_kconfig_offers_both_modes_and_keeps_triple_partial_default(self):
+    def test_kconfig_offers_both_modes_and_defaults_to_double_direct(self):
         text = (FW / "main/Kconfig.projbuild").read_text()
         choice = re.search(r"choice HMI_DISPLAY_BUFFERING\n(.*?)endchoice", text, re.S)
         self.assertIsNotNone(choice)
         body = choice.group(1)
-        self.assertIn("default HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL", body)
+        self.assertIn("default HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT", body)
+        self.assertNotIn("default HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL", body)
         self.assertIn("config HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL", body)
         self.assertIn("config HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT", body)
 
-    def test_no_variant_selects_the_unverified_mode(self):
+    def test_no_variant_pins_triple_partial(self):
         for path in FW.glob("sdkconfig*.defaults"):
             with self.subTest(path=path.name):
-                self.assertNotIn("CONFIG_HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT=y", path.read_text())
+                self.assertNotIn("CONFIG_HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL=y", path.read_text())
 
     def test_graphics_port_maps_the_choice(self):
         text = (FW / "components/graphics/graphics_port.c").read_text()
