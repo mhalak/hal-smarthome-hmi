@@ -323,14 +323,57 @@ static inline int32_t energy_chart_x(size_t index,size_t count,int32_t left,int3
     return left+(int32_t)lround((double)index*width/(double)(count-1));
 }
 
+/* The residual consumer is named exactly "Other". */
+static inline bool energy_consumer_is_other(const char *name)
+{
+    return name && name[0]=='O' && name[1]=='t' && name[2]=='h' && name[3]=='e' &&
+           name[4]=='r' && name[5]=='\0';
+}
+
 /* Consumer color by list position; the residual "Other" row stays grey. */
 #define ENERGY_OTHER_COLOR 0x73808Du
 static inline uint32_t energy_consumer_slot_color(size_t index,const char *name)
 {
     static const uint32_t palette[]={0x49BDE9,0xC295ED,0xE8A15C,0x59AAA5,0xE07A8F};
-    if(name && name[0]=='O' && name[1]=='t' && name[2]=='h' && name[3]=='e' &&
-       name[4]=='r' && name[5]=='\0')return ENERGY_OTHER_COLOR;
+    if(energy_consumer_is_other(name))return ENERGY_OTHER_COLOR;
     return palette[index%(sizeof palette/sizeof palette[0])];
+}
+
+/* Consumer list order: highest valid power first, then unavailable readings
+ * in their original order, the residual "Other" last. Copies up to `max`
+ * consumers into `out`; when they do not all fit, Other keeps the last place.
+ * Considers at most ENERGY_CONSUMER_SORT_MAX inputs. Returns the count. */
+enum { ENERGY_CONSUMER_SORT_MAX=32 };
+static inline int energy_consumer_rank(const energy_display_consumer_t *c)
+{
+    return energy_consumer_is_other(c->name)?2:energy_display_valid(c->power)?0:1;
+}
+static inline size_t energy_consumers_by_power(const energy_display_data_t *d,
+                                               energy_display_consumer_t *out,size_t max)
+{
+    if(!d || !d->consumers || !out || !max)return 0;
+    const size_t n=d->consumer_count<ENERGY_CONSUMER_SORT_MAX?d->consumer_count:ENERGY_CONSUMER_SORT_MAX;
+    size_t order[ENERGY_CONSUMER_SORT_MAX];
+    for(size_t i=0;i<n;i++){
+        /* Stable insertion: step past every entry that sorts after this one. */
+        const energy_display_consumer_t *c=&d->consumers[i];
+        const int rank=energy_consumer_rank(c);
+        size_t at=i;
+        while(at>0){
+            const energy_display_consumer_t *p=&d->consumers[order[at-1]];
+            const int prank=energy_consumer_rank(p);
+            const bool after=prank>rank || (prank==0 && rank==0 && p->power.watts<c->power.watts);
+            if(!after)break;
+            order[at]=order[at-1];
+            at--;
+        }
+        order[at]=i;
+    }
+    const size_t count=n<max?n:max;
+    for(size_t i=0;i<count;i++)out[i]=d->consumers[order[i]];
+    if(count<n && energy_consumer_is_other(d->consumers[order[n-1]].name))
+        out[count-1]=d->consumers[order[n-1]];
+    return count;
 }
 
 /* House ring segment for consumer i, in degrees clockwise from 12 o'clock.

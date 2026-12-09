@@ -35,9 +35,10 @@ enum { HOUSE_LABEL_W=100 };
 enum { HEADER_H=43, BODY_W=800, BODY_H=448-HEADER_H, ROWS=12, ROW_H=35 };
 /* Plot area of the 24-hour chart. */
 enum { PLOT_L=52, PLOT_R=772, PLOT_T=330, PLOT_B=406 };
-/* PHASES card rows: first row top, row pitch and bar width. */
+/* Top-right card: CONSUMERS in kW, PHASES in A. Phase rows: first row
+ * top, row pitch and bar width. */
 enum { PHASE_ROW_Y=86, PHASE_ROW_H=35, PHASE_BAR_W=303 };
-/* kW | A toggle at the top right of the PHASES card. */
+/* kW | A toggle at the top right of the card. */
 enum { TOGGLE_X=682, TOGGLE_Y=58, TOGGLE_W=96, TOGGLE_H=26 };
 /* Ring gap between consumer segments, about 3 px on the circumference. */
 #define RING_GAP_DEG 3.6
@@ -68,10 +69,12 @@ static double grid_limit_w=ENERGY_GRID_LIMIT_DEFAULT_W;
 static energy_unit_mode_t unit_mode=ENERGY_UNIT_KW;
 static unsigned phase_fuse_a=ENERGY_FUSE_DEFAULT_A;
 
+typedef struct { lv_obj_t *row,*dot,*name,*value,*track,*fill; } row_t;
+static row_t rows[ROWS];
 typedef struct { lv_obj_t *dot,*name,*value,*share,*track,*fill; } phase_row_t;
 static phase_row_t phase_rows[ENERGY_PHASES];
-static lv_obj_t *phase_imbalance,*phase_fuse,*unit_knob,*unit_kw,*unit_a;
-static lv_obj_t *body,*sim_label,*no_flow_data;
+static lv_obj_t *phase_panel,*phase_imbalance,*phase_fuse,*unit_knob,*unit_kw,*unit_a;
+static lv_obj_t *body,*card_title,*list,*no_consumers,*sim_label,*no_flow_data;
 static lv_obj_t *pv_value,*pv_caption,*pv_state,*grid_value,*grid_caption,*grid_state;
 static lv_obj_t *legend_pv,*legend_grid,*legend_house;
 static lv_obj_t *bat_value,*bat_caption,*bat_state,*bat_soc;
@@ -441,7 +444,7 @@ static void draw_body(lv_event_t *e)
     rect(l,441,51,349,224,6,C_CARD,LV_OPA_COVER,C_RIM,1);
     rect(l,10,282,780,135,6,C_CARD,LV_OPA_COVER,C_RIM,1);
     rect(l,0,423,800,25,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
-    rect(l,455,208,322,1,0,C_RIM,LV_OPA_COVER,C_RIM,0);
+    if(state.unit==ENERGY_UNIT_A)rect(l,455,208,322,1,0,C_RIM,LV_OPA_COVER,C_RIM,0);
     draw_flow(l);
     draw_chart(l);
 }
@@ -462,7 +465,7 @@ static lv_obj_t *text(lv_obj_t *parent,const char *s,uint32_t color,const lv_fon
     const int32_t left=align==LV_TEXT_ALIGN_CENTER?x-width/2:
                        align==LV_TEXT_ALIGN_RIGHT?x-width:x;
     const int32_t ascent=lv_font_get_line_height(font)-font->base_line;
-    lv_obj_set_pos(t,left,baseline-ascent-(parent==body?HEADER_H:0));
+    lv_obj_set_pos(t,left,baseline-ascent-(parent==body||parent==phase_panel?HEADER_H:0));
     return t;
 }
 
@@ -556,6 +559,34 @@ static void render_ring(const energy_display_data_t *d,draw_state_t *n)
     }
 }
 
+/* CONSUMERS card (kW): rows in the given order, largest first. */
+static void render_consumers(const energy_display_data_t *d)
+{
+    const bool available=energy_breakdown_available(d);
+    const size_t count=d->consumers?(d->consumer_count<ROWS?d->consumer_count:ROWS):0;
+    show(no_consumers,count==0);
+    for(size_t i=0;i<ROWS;i++){
+        row_t *r=&rows[i];
+        show(r->row,i<count);
+        if(i>=count)continue;
+        const energy_display_consumer_t *c=&d->consumers[i];
+        const uint32_t color=energy_consumer_slot_color(i,c->name);
+        lv_obj_set_style_bg_color(r->dot,lv_color_hex(color),0);
+        set_text(r->name,c->name?c->name:"Unnamed",C_TEXT);
+        char s[32];
+        energy_format_power(s,sizeof s,c->power);
+        set_text(r->value,s,energy_display_valid(c->power)?C_TEXT:C_MUTED);
+        const double share=available?energy_consumer_share(d,i):-1;
+        show(r->track,share>=0);
+        show(r->fill,share>0);
+        if(share>0){
+            const int32_t width=(int32_t)lround(share*PHASE_BAR_W);
+            lv_obj_set_width(r->fill,width<1?1:width);
+            lv_obj_set_style_bg_color(r->fill,lv_color_hex(color),0);
+        }
+    }
+}
+
 static uint32_t load_color(energy_load_level_t level,uint32_t accent)
 {
     return level==ENERGY_LOAD_OVER?C_INVALID:level==ENERGY_LOAD_HIGH?C_WARN:accent;
@@ -644,6 +675,11 @@ void energy_overview_render(const energy_display_data_t *d)
     masked.pv=energy_bound_power(masked.pv,bound_pv);
     masked.grid=energy_bound_power(masked.grid,bound_grid);
     masked.house=energy_bound_power(masked.house,bound_house);
+    /* Consumers largest first; the house ring follows the same order. */
+    static energy_display_consumer_t by_power[ROWS];
+    const size_t consumers=energy_consumers_by_power(&masked,by_power,ROWS);
+    masked.consumers=consumers?by_power:NULL;
+    masked.consumer_count=consumers;
     d=&masked;
     static EXT_RAM_BSS_ATTR draw_state_t n;
     memset(&n,0,sizeof n);   /* padding too: the state is compared bytewise */
@@ -706,6 +742,11 @@ void energy_overview_render(const energy_display_data_t *d)
     }
 
     render_ring(d,&n);
+    const bool amps=unit_mode==ENERGY_UNIT_A;
+    set_text(card_title,amps?"PHASES":"CONSUMERS",C_TEXT);
+    show(list,!amps);
+    show(phase_panel,amps);
+    render_consumers(d);
     render_phases(d);
 
     energy_footer_text_t footer;
@@ -804,26 +845,47 @@ void energy_overview_create(lv_obj_t *parent)
 
     no_flow_data=text(body,"NO LIVE DATA",C_MUTED,f10,218,69,mid,112);
 
-    /* Phases: L1..L3 against the fuse, in kW or A. */
-    text(body,"PHASES",C_TEXT,f16,455,75,left,200);
+    /* Top-right card: consumers largest first in kW, phases against the fuse in A. */
+    card_title=text(body,"CONSUMERS",C_TEXT,f16,455,75,left,200);
+    list=plain(body,441,84-HEADER_H,349,186);
+    lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(list,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_scroll_dir(list,LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(list,LV_SCROLLBAR_MODE_AUTO);
+    no_consumers=text(list,"No consumer data",C_MUTED,f14,32,17,left,280);
+    for(size_t i=0;i<ROWS;i++){
+        row_t *r=&rows[i];
+        r->row=plain(list,0,(int32_t)i*ROW_H,349,ROW_H);
+        r->dot=plain(r->row,15,8,9,9);
+        lv_obj_set_style_radius(r->dot,LV_RADIUS_CIRCLE,0);
+        lv_obj_set_style_bg_opa(r->dot,LV_OPA_COVER,0);
+        r->name=text(r->row,"",C_TEXT,f14,32,17,left,200);
+        r->value=text(r->row,"",C_TEXT,f14,335,17,right,100);
+        r->track=bar(r->row,32,25,PHASE_BAR_W,C_BAR);
+        r->fill=bar(r->row,32,25,0,C_HOUSE);
+        show(r->row,false);
+    }
+    /* The phase panel spans the body, without input, so it keeps body coordinates. */
+    phase_panel=plain(body,0,0,BODY_W,BODY_H);
     for(size_t i=0;i<ENERGY_PHASES;i++){
         phase_row_t *r=&phase_rows[i];
         const int32_t y=PHASE_ROW_Y+(int32_t)i*PHASE_ROW_H;
-        r->dot=plain(body,456,y+8-HEADER_H,9,9);
+        r->dot=plain(phase_panel,456,y+8-HEADER_H,9,9);
         lv_obj_set_style_radius(r->dot,LV_RADIUS_CIRCLE,0);
         lv_obj_set_style_bg_color(r->dot,lv_color_hex(phase_colors[i]),0);
         lv_obj_set_style_bg_opa(r->dot,LV_OPA_COVER,0);
-        r->name=text(body,"",C_TEXT,f14,473,y+17,left,40);
-        r->value=text(body,"",C_MUTED,f14,640,y+17,right,120);
-        r->share=text(body,"",C_MUTED,f12,776,y+17,right,130);
-        r->track=bar(body,473,y+25-HEADER_H,PHASE_BAR_W,C_BAR);
-        r->fill=bar(body,473,y+25-HEADER_H,0,phase_colors[i]);
+        r->name=text(phase_panel,"",C_TEXT,f14,473,y+17,left,40);
+        r->value=text(phase_panel,"",C_MUTED,f14,640,y+17,right,120);
+        r->share=text(phase_panel,"",C_MUTED,f12,776,y+17,right,130);
+        r->track=bar(phase_panel,473,y+25-HEADER_H,PHASE_BAR_W,C_BAR);
+        r->fill=bar(phase_panel,473,y+25-HEADER_H,0,phase_colors[i]);
         show(r->fill,false);
     }
-    phase_imbalance=text(body,"",C_MUTED,f14,473,232,left,180);
-    phase_fuse=text(body,"",C_UNIT,f12,776,232,right,140);
+    phase_imbalance=text(phase_panel,"",C_MUTED,f14,473,232,left,180);
+    phase_fuse=text(phase_panel,"",C_UNIT,f12,776,232,right,140);
+    show(phase_panel,false);
 
-    /* kW | A: switches the PHASES card and the chart between power and current. */
+    /* kW | A: consumers and power, or phases and current, in the card and the chart. */
     lv_obj_t *toggle=plain(body,TOGGLE_X,TOGGLE_Y-HEADER_H,TOGGLE_W,TOGGLE_H);
     lv_obj_set_style_radius(toggle,TOGGLE_H/2,0);
     lv_obj_set_style_bg_color(toggle,lv_color_hex(C_NODE),0);
