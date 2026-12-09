@@ -10,6 +10,14 @@
 #include "sdkconfig.h"
 
 static const char *TAG="graphics";
+/* Display buffering (#96). Triple partial copies almost the whole frame between
+ * PSRAM framebuffers after every refresh; double direct syncs only the redrawn
+ * areas and waits for the panel's vertical sync. */
+#if CONFIG_HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT
+#define HMI_TEAR_MODE ESP_LV_ADAPTER_TEAR_AVOID_MODE_DOUBLE_DIRECT
+#else
+#define HMI_TEAR_MODE ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL
+#endif
 static graphics_status_t state=GRAPHICS_NOT_STARTED;
 /* Display statistics. Written only from the LVGL refresh callbacks (render thread);
  * the spinlock covers the short copies, never any rendering. */
@@ -51,7 +59,7 @@ static bool init(void *context)
 {
     (void)context;
     const esp_lv_adapter_rotation_t rotation=ESP_LV_ADAPTER_ROTATE_0;
-    const esp_lv_adapter_tear_avoid_mode_t tear_mode=ESP_LV_ADAPTER_TEAR_AVOID_MODE_DEFAULT_RGB;
+    const esp_lv_adapter_tear_avoid_mode_t tear_mode=HMI_TEAR_MODE;
     esp_lcd_panel_handle_t panel=NULL;
     esp_lcd_touch_handle_t touch=NULL;
     hmi_startup_trace(HMI_TRACE_GFX_LCD_INIT);
@@ -83,6 +91,8 @@ static bool init(void *context)
     ESP_LOGI(TAG,"LVGL adapter initialized");
     esp_lv_adapter_display_config_t display_config=ESP_LV_ADAPTER_DISPLAY_RGB_DEFAULT_CONFIG(
         panel,NULL,EXAMPLE_LCD_H_RES,EXAMPLE_LCD_V_RES,rotation);
+    /* The panel was created with the framebuffer count of this mode. */
+    display_config.tear_avoid_mode=tear_mode;
     display_config.profile.use_psram=true;
     hmi_startup_trace(HMI_TRACE_GFX_DISPLAY_REGISTER);
     ESP_LOGI(TAG,"Register LVGL display");

@@ -40,4 +40,25 @@ config HMI_DIAG_LOG_INTERVAL_S
         Every interval the System Manager prints one HMI_PERF line on the
         serial console (fps, refresh time, CPU, heap, stack, reset reason,
         communication counters) for debugging without the display.
+
+choice HMI_DISPLAY_BUFFERING
+    prompt "Display buffering"
+    default HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL
+    help
+        How rendered frames reach the RGB panel. Keep the default until the
+        alternative has been measured and checked on the board.
+
+config HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL
+    bool "Triple partial (hardware-verified default)"
+    help
+        Three framebuffers. After every refresh the unchanged part of the
+        screen is copied into the next framebuffer, almost a full frame.
+
+config HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT
+    bool "Double direct (candidate, measure first)"
+    help
+        Two framebuffers rendered directly; only the redrawn areas are
+        synced between them, and each refresh waits for the panel's
+        vertical sync (about 26 ms per panel frame at 16 MHz).
+endchoice
 endmenu
