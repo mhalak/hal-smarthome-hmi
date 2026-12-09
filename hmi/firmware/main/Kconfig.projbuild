@@ -32,6 +32,27 @@ config HMI_ENABLE_VRF
     help
         Keep disabled on production installations until the VRF equipment
         has been commissioned and its telemetry verified.
+choice HMI_DISPLAY_BUFFERING
+    prompt "Display buffering"
+    default HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL
+    help
+        How rendered frames reach the RGB panel. Keep the default until the
+        alternative has been measured and checked on the board.
+
+config HMI_DISPLAY_BUFFERING_TRIPLE_PARTIAL
+    bool "Triple partial (hardware-verified default)"
+    help
+        Three framebuffers. After every refresh the unchanged part of the
+        screen is copied into the next framebuffer, almost a full frame.
+
+config HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT
+    bool "Double direct (candidate, measure first)"
+    help
+        Two framebuffers rendered directly; only the redrawn areas are
+        synced between them, and each refresh waits for the panel's
+        vertical sync (about 26 ms per panel frame at 16 MHz).
+endchoice
+
 config HMI_DIAG_LOG_INTERVAL_S
     int "Serial performance log interval (seconds, 0 disables)"
     range 0 3600
