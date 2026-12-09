@@ -9,6 +9,6 @@ python hmi/preview/render.py --lvgl /tmp/lvgl --out build/preview
 
 Use the LVGL version locked in `hmi/firmware/main/idf_component.yml`. It needs a C compiler (`CC`, default `cc`).
 
-Currently rendered: the Energy Overview with the shared header, one image per bench scenario (`energy_0.png` to `energy_3.png`), and checked cases such as the top-right card in kW (consumers largest first, `energy_consumers_kw.png`) and in A (PHASES, `energy_phases_amps.png`) and phase load colours against a 16 A fuse (`energy_phases_over.png`).
+Currently rendered: the Energy Overview with the shared header, one image per bench scenario (`energy_0.png` to `energy_3.png`), and checked cases such as the top-right card in kW (consumers largest first, `energy_consumers_kw.png`) and in A (PHASES, `energy_phases_amps.png`) and phase load colours against a 16 A fuse (`energy_phases_over.png`). It also counts the pixels each update redraws (a pulse step, new readings, a new history point, unchanged data) against fixed budgets and checks that every partial redraw matches a full redraw of the same frame.
 
 Limits: host rendering uses a 32-bit framebuffer instead of the RGB565 panel, and has no touch, timing or memory constraints of the device. A preview is not a firmware build or a physical check, and must not be reported as either.
