@@ -11,6 +11,43 @@ namespace {
 bool source_ok(hmi_diag_source_t source){return source>=HMI_DIAG_SYSTEM&&source<=HMI_DIAG_REGISTRY;}
 bool state_ok(hmi_component_state_t state){return state>=HMI_COMPONENT_OFF&&state<=HMI_COMPONENT_DISABLED;}
 void bump(uint32_t &n){if(n<UINT32_MAX)n++;}
+/* Only measurements that are internally impossible are refused; values are not
+ * range-limited otherwise, because a debug metric must never be clipped. */
+bool perf_ok(const hmi_diag_perf_t &p)
+{
+    if(p.reset_reason<HMI_DIAG_RESET_UNKNOWN||p.reset_reason>HMI_DIAG_RESET_OTHER)return false;
+    if(!std::memchr(p.busiest_task,0,sizeof p.busiest_task)||
+       !std::memchr(p.stack_min_task,0,sizeof p.stack_min_task))return false;
+    if(p.graphics_known&&(p.render_avg_us>p.render_max_us||p.render_max_us>p.render_worst_us))return false;
+    if(p.memory_known&&p.internal_min>p.internal_free)return false;
+    if(p.psram_known&&p.psram_min>p.psram_free)return false;
+    if(p.cpu_known){
+        for(unsigned c=0;c<HMI_DIAG_CORES;c++)if(p.cpu_load_pct[c]>100)return false;
+        if(p.busiest_pct>100)return false;
+    }
+    return true;
+}
+/* Clears every group that is not marked known, so stale or garbage values never surface. */
+void scrub_perf(hmi_diag_perf_t &p,bool comm_known)
+{
+    hmi_diag_perf_t clean{};
+    if(p.graphics_known){clean.graphics_known=true;clean.fps_x10=p.fps_x10;clean.render_avg_us=p.render_avg_us;
+        clean.render_max_us=p.render_max_us;clean.render_worst_us=p.render_worst_us;
+        clean.slow_frames=p.slow_frames;clean.frames_total=p.frames_total;}
+    if(p.memory_known){clean.memory_known=true;clean.internal_free=p.internal_free;
+        clean.internal_min=p.internal_min;clean.internal_largest=p.internal_largest;}
+    if(p.psram_known){clean.psram_known=true;clean.psram_free=p.psram_free;
+        clean.psram_min=p.psram_min;clean.psram_largest=p.psram_largest;}
+    if(p.cpu_known){clean.cpu_known=true;for(unsigned c=0;c<HMI_DIAG_CORES;c++)clean.cpu_load_pct[c]=p.cpu_load_pct[c];
+        clean.busiest_pct=p.busiest_pct;std::memcpy(clean.busiest_task,p.busiest_task,sizeof clean.busiest_task);}
+    if(p.stack_known){clean.stack_known=true;clean.stack_min_free_bytes=p.stack_min_free_bytes;
+        std::memcpy(clean.stack_min_task,p.stack_min_task,sizeof clean.stack_min_task);clean.task_count=p.task_count;}
+    if(p.reset_known){clean.reset_known=true;clean.reset_reason=p.reset_reason;}
+    clean.status_period_max_ms=p.status_period_max_ms;
+    if(comm_known&&p.rate_known){clean.rate_known=true;clean.updates_per_s_x10=p.updates_per_s_x10;}
+    if(comm_known&&p.update_age_known){clean.update_age_known=true;clean.update_age_ms=p.update_age_ms;}
+    p=clean;
+}
 }
 extern "C" {
 hmi_diagnostics_t *diagnostics_global(void){static hmi_diagnostics_t instance;return &instance;}
@@ -64,7 +101,7 @@ hmi_diag_result_t diagnostics_publish_status(hmi_diagnostics_t *d,const hmi_diag
        status->transport<HMI_DIAG_NO_TRANSPORT||status->transport>HMI_DIAG_MQTT||
        status->source<HMI_DIAG_SOURCE_UNKNOWN||status->source>HMI_DIAG_SOURCE_LOST||
        (status->heap_known&&status->heap_min_bytes>status->heap_free_bytes)||
-       !std::memchr(status->version,0,sizeof status->version))return HMI_DIAG_BAD_ARGUMENT;
+       !std::memchr(status->version,0,sizeof status->version)||!perf_ok(status->perf))return HMI_DIAG_BAD_ARGUMENT;
     std::lock_guard<std::mutex> lock(d->mutex);
     auto &old=d->value.status;
     if(old.uptime_known&&status->uptime_known&&status->uptime_ms<old.uptime_ms)return HMI_DIAG_OUT_OF_ORDER;
@@ -75,7 +112,10 @@ hmi_diag_result_t diagnostics_publish_status(hmi_diagnostics_t *d,const hmi_diag
         old.updates_accepted=old.updates_rejected=old.heartbeats=0;
         old.rtu_crc_errors=old.mqtt_bad_payload=old.gmr_write_failures=0;
         old.wifi_ready=old.mqtt_connected=false;
+        old.rtu_frames_ok=old.rtu_bad_frames=old.mqtt_messages=0;
+        old.mqtt_sessions=old.mqtt_dropped_disconnected=0;
     }
+    scrub_perf(old.perf,old.comm_known);
     return HMI_DIAG_OK;
 }
 hmi_diag_result_t diagnostics_snapshot(hmi_diagnostics_t *d,hmi_diag_snapshot_t *out)

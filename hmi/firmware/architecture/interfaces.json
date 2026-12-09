@@ -33,6 +33,10 @@
     {
       "header": "bsp/display_touch/hmi_startup_trace.h",
       "reason": "neutral startup progress hook; contract in early-diagnostics.md, installed by System Manager"
+    },
+    {
+      "header": "platform_services/system_manager/private/task_load.h",
+      "reason": "private System Manager arithmetic; the component exports INCLUDE_DIRS \".\" so the directory looks public, but nothing else includes it"
     }
   ],
   "interfaces": [
@@ -773,8 +777,10 @@
           "state": "PLANNED"
         }
       ],
-      "tests": [],
-      "note": "Startup orchestration and periodic status publication through I-DIAG; runtime stop deferred."
+      "tests": [
+        "hmi/tests/unit/test_task_load.py"
+      ],
+      "note": "Startup orchestration and periodic status publication through I-DIAG; runtime stop deferred. Task-load arithmetic is private and host-tested."
     },
     {
       "id": "I-CONFIG",
@@ -997,7 +1003,8 @@
         "platform_services/diagnostics/include/diagnostic_core.h",
         "platform_services/diagnostics/include/diagnostic_ids.h",
         "platform_services/diagnostics/include/diagnostic_legacy.h",
-        "platform_services/diagnostics/include/diagnostic_core_esp.h"
+        "platform_services/diagnostics/include/diagnostic_core_esp.h",
+        "platform_services/diagnostics/include/diagnostics_log.h"
       ],
       "operations": [
         {
@@ -1091,6 +1098,10 @@
         {
           "name": "diagnostic_core_global",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_format_log_line",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
@@ -1098,9 +1109,10 @@
         "hmi/tests/unit/test_diagnostics_status_model.py",
         "hmi/tests/unit/test_diagnostic_core.py",
         "hmi/tests/unit/test_diagnostic_ids.py",
-        "hmi/tests/unit/test_diagnostic_migration.py"
+        "hmi/tests/unit/test_diagnostic_migration.py",
+        "hmi/tests/unit/test_diagnostics_log.py"
       ],
-      "note": "Bounded active errors and copied component/heap/communication status; read-only GUI health view consumes the snapshot. Physical timing and resource validation pending. Portable checkpoint/DTC core (diagnostic_core.h) with retained startup breadcrumb implemented and host-tested; wired in app_main and System Manager (checkpoints and mirrored DTCs, #56 increment 3a); ESP adapter and reset mapping are target-only and hardware-unverified."
+      "note": "Bounded active errors and copied component/heap/communication status; read-only GUI health view consumes the snapshot. Physical timing and resource validation pending. Portable checkpoint/DTC core (diagnostic_core.h) with retained startup breadcrumb implemented and host-tested; wired in app_main and System Manager (checkpoints and mirrored DTCs, #56 increment 3a); ESP adapter and reset mapping are target-only and hardware-unverified. Performance and resource metrics are part of the copied status; the System Manager prints the same snapshot as one HMI_PERF serial line."
     },
     {
       "id": "I-HISTORY",
@@ -1144,16 +1156,34 @@
       "owner": "maintainers",
       "issue": "#74",
       "headers": [
-        "graphics/include/graphics_port.h"
+        "graphics/include/graphics_port.h",
+        "graphics/include/graphics_perf.h"
       ],
       "operations": [
         {
           "name": "graphics_start",
           "state": "IMPLEMENTED"
+        },
+        {
+          "name": "graphics_perf_reset",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "graphics_perf_frame",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "graphics_perf_snapshot",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "graphics_perf_read",
+          "state": "IMPLEMENTED"
         }
       ],
       "tests": [
-        "hmi/tests/unit/test_graphics_lifecycle.py"
+        "hmi/tests/unit/test_graphics_lifecycle.py",
+        "hmi/tests/unit/test_graphics_perf.py"
       ],
       "note": "Startup and creation lock owned by graphics. Runtime stop/restart and direct lock API deferred; LVGL owns render/input."
     },

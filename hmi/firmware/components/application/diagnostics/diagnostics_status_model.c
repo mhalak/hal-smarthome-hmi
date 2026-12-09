@@ -64,6 +64,24 @@ static const char *description(uint32_t code)
     default:return "unrecognized error";
     }
 }
+static const char *reset_reason(hmi_diag_reset_t reason)
+{
+    switch(reason){
+    case HMI_DIAG_RESET_POWER_ON:return "Power-on";
+    case HMI_DIAG_RESET_SOFTWARE:return "Software restart";
+    case HMI_DIAG_RESET_PANIC:return "Crash (panic)";
+    case HMI_DIAG_RESET_INT_WDT:return "Interrupt watchdog";
+    case HMI_DIAG_RESET_TASK_WDT:return "Task watchdog";
+    case HMI_DIAG_RESET_OTHER_WDT:return "Other watchdog";
+    case HMI_DIAG_RESET_BROWNOUT:return "Brownout";
+    case HMI_DIAG_RESET_EXTERNAL:return "External reset";
+    case HMI_DIAG_RESET_DEEP_SLEEP:return "Deep-sleep wake";
+    case HMI_DIAG_RESET_OTHER:return "Other";
+    default:return "Unknown";
+    }
+}
+/* Microseconds as milliseconds with one decimal, rounded. */
+static uint64_t ms_x10(uint32_t us){return ((uint64_t)us+50u)/100u;}
 static bool append(char **out,size_t *remaining,const char *format,...)
 {
     va_list args;
@@ -97,6 +115,43 @@ bool hmi_diag_format_status(const hmi_diag_snapshot_t *snapshot,char *text,size_
         if(!append(&out,&remaining,"Heap: %zu B free / %zu B minimum\n",
             s->heap_free_bytes,s->heap_min_bytes))goto fail;
     }else if(!append(&out,&remaining,"Heap: unavailable\n"))goto fail;
+    const hmi_diag_perf_t *p=&s->perf;
+    if(!append(&out,&remaining,"\nPerformance\n"))goto fail;
+    if(p->graphics_known){
+        const uint64_t avg=ms_x10(p->render_avg_us),max=ms_x10(p->render_max_us),worst=ms_x10(p->render_worst_us);
+        if(!append(&out,&remaining,
+            "Display: %" PRIu32 ".%" PRIu32 " fps   |   refresh avg %" PRIu64 ".%" PRIu64
+            " ms / max %" PRIu64 ".%" PRIu64 " ms\nWorst refresh: %" PRIu64 ".%" PRIu64
+            " ms   |   Slow (>33 ms): %" PRIu32 "   |   Frames: %" PRIu64 "\n",
+            p->fps_x10/10,p->fps_x10%10,avg/10,avg%10,max/10,max%10,worst/10,worst%10,
+            p->slow_frames,p->frames_total))goto fail;
+    }else if(!append(&out,&remaining,"Display: unavailable\n"))goto fail;
+    if(p->cpu_known){
+        if(!append(&out,&remaining,"CPU: core 0 %u%% / core 1 %u%%   |   Busiest task: %.*s %u%%\n",
+            (unsigned)p->cpu_load_pct[0],(unsigned)p->cpu_load_pct[1],HMI_DIAG_TASK_NAME_CAP-1,
+            p->busiest_task[0]?p->busiest_task:"none",(unsigned)p->busiest_pct))goto fail;
+    }else if(!append(&out,&remaining,"CPU: unavailable\n"))goto fail;
+    if(p->memory_known){
+        if(!append(&out,&remaining,"Internal RAM: %zu B free / %zu B minimum / %zu B largest block\n",
+            p->internal_free,p->internal_min,p->internal_largest))goto fail;
+    }else if(!append(&out,&remaining,"Internal RAM: unavailable\n"))goto fail;
+    if(p->psram_known){
+        if(!append(&out,&remaining,"PSRAM: %zu B free / %zu B minimum / %zu B largest block\n",
+            p->psram_free,p->psram_min,p->psram_largest))goto fail;
+    }else if(!append(&out,&remaining,"PSRAM: unavailable\n"))goto fail;
+    if(p->stack_known){
+        if(!append(&out,&remaining,"Lowest stack: %zu B free (%.*s)   |   Tasks: %" PRIu32 "\n",
+            p->stack_min_free_bytes,HMI_DIAG_TASK_NAME_CAP-1,p->stack_min_task,p->task_count))goto fail;
+    }else if(!append(&out,&remaining,"Lowest stack: unavailable\n"))goto fail;
+    if(!append(&out,&remaining,"Last reset: %s   |   Status period max: %" PRIu32 " ms\n",
+        p->reset_known?reset_reason(p->reset_reason):"unavailable",p->status_period_max_ms))goto fail;
+    if(p->rate_known){
+        if(!append(&out,&remaining,"Updates: %" PRIu32 ".%" PRIu32 " / s",
+            p->updates_per_s_x10/10,p->updates_per_s_x10%10))goto fail;
+    }else if(!append(&out,&remaining,"Updates: unavailable"))goto fail;
+    if(p->update_age_known){
+        if(!append(&out,&remaining,"   |   Last update %" PRIu64 " ms ago\n",p->update_age_ms))goto fail;
+    }else if(!append(&out,&remaining,"   |   Last update: never\n"))goto fail;
     if(!append(&out,&remaining,"\nTransport: %s   |   Source: %s\n",
         transport(s->transport),hmi_diag_source_health(s->source)))goto fail;
     if(s->comm_known){
@@ -105,6 +160,11 @@ bool hmi_diag_format_status(const hmi_diag_snapshot_t *snapshot,char *text,size_
             "RTU CRC: %" PRIu32 "   MQTT payload: %" PRIu32 "   GMR writes failed: %" PRIu32 "\n",
             s->updates_accepted,s->updates_rejected,s->heartbeats,s->rtu_crc_errors,
             s->mqtt_bad_payload,s->gmr_write_failures))goto fail;
+        if(!append(&out,&remaining,
+            "RTU frames OK: %" PRIu32 "   bad: %" PRIu32 "   MQTT messages: %" PRIu32 "   sessions: %" PRIu32
+            "   dropped offline: %" PRIu32 "\n",
+            s->rtu_frames_ok,s->rtu_bad_frames,s->mqtt_messages,s->mqtt_sessions,
+            s->mqtt_dropped_disconnected))goto fail;
     }else if(!append(&out,&remaining,"Counters: unavailable\n"))goto fail;
     if(!append(&out,&remaining,"\nActive errors: %zu   |   Dropped reports: %" PRIu32 "\n",
         snapshot->active_count,snapshot->dropped_reports))goto fail;

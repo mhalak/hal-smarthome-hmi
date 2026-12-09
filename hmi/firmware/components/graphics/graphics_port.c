@@ -4,10 +4,49 @@
 #include "hmi_startup_trace.h"
 #include "esp_lv_adapter.h"
 #include "esp_log.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "graphics_perf.h"
 #include "sdkconfig.h"
 
 static const char *TAG="graphics";
 static graphics_status_t state=GRAPHICS_NOT_STARTED;
+/* Display statistics. Written only from the LVGL refresh callbacks (render thread);
+ * the spinlock covers the short copies, never any rendering. */
+static graphics_perf_t perf;
+static portMUX_TYPE perf_lock=portMUX_INITIALIZER_UNLOCKED;
+static volatile bool perf_active;
+static uint64_t refresh_start_us;
+static bool refresh_rendered;
+static void refresh_event(lv_event_t *e)
+{
+    const uint64_t now=(uint64_t)esp_timer_get_time();
+    switch(lv_event_get_code(e)){
+    case LV_EVENT_REFR_START:refresh_start_us=now;refresh_rendered=false;break;
+    /* A refresh cycle with nothing dirty renders nothing and is not a frame. */
+    case LV_EVENT_RENDER_START:refresh_rendered=true;break;
+    case LV_EVENT_REFR_READY:{
+        if(!refresh_rendered)break;
+        refresh_rendered=false;
+        const uint64_t span=now>=refresh_start_us?now-refresh_start_us:0;
+        const uint32_t render_us=span>UINT32_MAX?UINT32_MAX:(uint32_t)span;
+        portENTER_CRITICAL(&perf_lock);
+        graphics_perf_frame(&perf,now,render_us);
+        portEXIT_CRITICAL(&perf_lock);
+        break;
+    }
+    default:break;
+    }
+}
+bool graphics_perf_read(graphics_perf_snapshot_t *out)
+{
+    if(!out||!perf_active)return false;
+    const uint64_t now=(uint64_t)esp_timer_get_time();
+    portENTER_CRITICAL(&perf_lock);
+    graphics_perf_snapshot(&perf,now,out);
+    portEXIT_CRITICAL(&perf_lock);
+    return true;
+}
 static bool init(void *context)
 {
     (void)context;
@@ -49,6 +88,12 @@ static bool init(void *context)
     ESP_LOGI(TAG,"Register LVGL display");
     lv_display_t *display=esp_lv_adapter_register_display(&display_config);
     if(!display){ESP_LOGE(TAG,"LVGL display registration failed");return false;}
+    /* Registered before the adapter task starts, so no event can race the setup. */
+    graphics_perf_reset(&perf);
+    lv_display_add_event_cb(display,refresh_event,LV_EVENT_REFR_START,NULL);
+    lv_display_add_event_cb(display,refresh_event,LV_EVENT_RENDER_START,NULL);
+    lv_display_add_event_cb(display,refresh_event,LV_EVENT_REFR_READY,NULL);
+    perf_active=true;
     hmi_startup_trace(HMI_TRACE_GFX_DISPLAY_READY);
     ESP_LOGI(TAG,"LVGL display registered");
     esp_lv_adapter_touch_config_t touch_config=ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display,touch);

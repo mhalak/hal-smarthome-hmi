@@ -21,6 +21,41 @@ typedef struct {
     uint32_t count;
     uint64_t first_ms,last_ms;
 } hmi_diag_error_t;
+typedef enum { HMI_DIAG_RESET_UNKNOWN=0,HMI_DIAG_RESET_POWER_ON,HMI_DIAG_RESET_SOFTWARE,
+    HMI_DIAG_RESET_PANIC,HMI_DIAG_RESET_INT_WDT,HMI_DIAG_RESET_TASK_WDT,HMI_DIAG_RESET_OTHER_WDT,
+    HMI_DIAG_RESET_BROWNOUT,HMI_DIAG_RESET_EXTERNAL,HMI_DIAG_RESET_DEEP_SLEEP,
+    HMI_DIAG_RESET_OTHER } hmi_diag_reset_t;
+enum { HMI_DIAG_TASK_NAME_CAP=16,HMI_DIAG_CORES=2 };
+/* Performance and resource metrics. Every group has its own "known" flag: an
+ * unmeasured group is zeroed on publication, so zero is never mistaken for a
+ * measurement. Times are monotonic; "x10" values carry one decimal digit. */
+typedef struct {
+    bool graphics_known;            /* LVGL refresh statistics */
+    uint32_t fps_x10;               /* completed refresh cycles per second over the last full window, x10 */
+    uint32_t render_avg_us,render_max_us;   /* refresh duration over the same window */
+    uint32_t render_worst_us;       /* longest refresh since boot */
+    uint32_t slow_frames;           /* refreshes slower than 33 ms since boot (saturating) */
+    uint64_t frames_total;          /* refresh cycles since boot */
+    bool memory_known;              /* internal RAM */
+    size_t internal_free,internal_min,internal_largest;
+    bool psram_known;               /* false when no external RAM is mapped */
+    size_t psram_free,psram_min,psram_largest;
+    bool cpu_known;                 /* needs FreeRTOS run-time statistics and two samples */
+    uint8_t cpu_load_pct[HMI_DIAG_CORES];  /* 100 - idle share per core */
+    uint8_t busiest_pct;            /* busiest non-idle task, share of one core */
+    char busiest_task[HMI_DIAG_TASK_NAME_CAP];
+    bool stack_known;
+    size_t stack_min_free_bytes;    /* smallest remaining stack of any task ever */
+    char stack_min_task[HMI_DIAG_TASK_NAME_CAP];
+    uint32_t task_count;
+    bool reset_known;
+    hmi_diag_reset_t reset_reason;
+    uint32_t status_period_max_ms;  /* longest gap between two status publications (0 until two samples) */
+    bool rate_known;                /* accepted-update rate needs two communication samples */
+    uint32_t updates_per_s_x10;
+    bool update_age_known;          /* at least one signal has ever been received */
+    uint64_t update_age_ms;         /* time since the newest accepted signal */
+} hmi_diag_perf_t;
 typedef struct {
     hmi_component_state_t system,graphics,configuration,communication,registry;
     hmi_diag_transport_t transport;
@@ -30,6 +65,8 @@ typedef struct {
     uint64_t uptime_ms;
     size_t heap_free_bytes,heap_min_bytes;
     uint32_t updates_accepted,updates_rejected,heartbeats,rtu_crc_errors,mqtt_bad_payload,gmr_write_failures;
+    uint32_t rtu_frames_ok,rtu_bad_frames,mqtt_messages,mqtt_sessions,mqtt_dropped_disconnected;
+    hmi_diag_perf_t perf;
     char version[HMI_DIAG_VERSION_CAP];
 } hmi_diag_status_t;
 typedef struct {
