@@ -21,12 +21,18 @@ void product_ui_note_input(void) {}
 void energy_live_next_case(void) {}
 void energy_live_refresh(void) {}
 
+/* What each refresh actually redraws: pixels flushed, and whether any flushed
+ * area touched the chart plot. */
+static uint32_t flushed_px;
+static bool flushed_plot;
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
-    (void)area;
     (void)pixels;
+    flushed_px+=lv_area_get_size(area);
+    if(area->x1<=700&&area->x2>=60&&area->y1<=400&&area->y2>=335)flushed_plot=true;
     lv_display_flush_ready(display);
 }
+static void reset_flushed(void){flushed_px=0;flushed_plot=false;}
 
 /* The offline view must actually draw all three mandatory nodes, not just
  * a blank card. Sample rendered pixels rather than the input view model. */
@@ -118,6 +124,91 @@ static bool animation_frames(lv_display_t *display,lv_obj_t *view)
         return false;
     }
     return true;
+}
+
+/* Redraw the whole view at the same tick: the frame must not change, so a
+ * partial update never leaves stale pixels. */
+static bool matches_full_redraw(lv_display_t *display,lv_obj_t *view,const char *what)
+{
+    memcpy(previous,frame,sizeof frame);
+    lv_obj_invalidate(view);
+    lv_refr_now(display);
+    if(memcmp(frame,previous,sizeof frame)){
+        fprintf(stderr,"Partial redraw differs from a full redraw (%s)\n",what);
+        return false;
+    }
+    return true;
+}
+
+static bool within(const char *what,uint32_t px,uint32_t budget)
+{
+    printf("%s redraws %lu px (budget %lu)\n",what,(unsigned long)px,(unsigned long)budget);
+    if(px&&px<=budget)return true;
+    fprintf(stderr,"%s redraws %lu px (budget %lu)\n",what,(unsigned long)px,(unsigned long)budget);
+    return false;
+}
+
+/* The device redraws only what changed (#96). Budgets in pixels; the flow card
+ * alone is about 94 000, the screen 358 400. */
+enum { PULSE_STEP_BUDGET=25000, VALUE_UPDATE_BUDGET=60000, HISTORY_STEP_BUDGET=12000 };
+static bool incremental_frames(lv_display_t *display,lv_obj_t *view,bool battery,bool solar)
+{
+    energy_overview_configure_battery(battery);
+    energy_overview_configure_solar(solar);
+    energy_display_data_t d;
+    energy_bench_scenario(0,&d);
+    static energy_display_hour_t hours[ENERGY_CHART_POINTS];
+    static energy_display_consumer_t consumers[16];
+    if(d.history_count>ENERGY_CHART_POINTS||d.consumer_count>16)return false;
+    memcpy(hours,d.history,d.history_count*sizeof *hours);
+    memcpy(consumers,d.consumers,d.consumer_count*sizeof *consumers);
+    d.history=hours;
+    d.consumers=consumers;
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    bool ok=true;
+
+    /* One animation step: only the pulse tracks. */
+    reset_flushed();
+    lv_tick_inc(100);
+    lv_timer_handler();
+    lv_refr_now(display);
+    ok=within("Pulse step",flushed_px,PULSE_STEP_BUDGET)&&ok;
+    ok=matches_full_redraw(display,view,"pulse step")&&ok;
+
+    /* New readings with the same history: the chart plot stays untouched. */
+    d.pv.watts*=1.1;
+    d.house.watts*=1.05;
+    d.grid.watts*=0.9;
+    for(size_t i=0;i<d.consumer_count;i++)consumers[i].power.watts*=1.1;
+    reset_flushed();
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    ok=within("Value update",flushed_px,VALUE_UPDATE_BUDGET)&&ok;
+    if(flushed_plot){
+        fprintf(stderr,"Value update redraws the chart plot\n");
+        ok=false;
+    }
+    ok=matches_full_redraw(display,view,"value update")&&ok;
+
+    /* The newest history point moves: only the right end of the chart. */
+    hours[d.history_count-1].house.watts+=400;
+    reset_flushed();
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    ok=within("History step",flushed_px,HISTORY_STEP_BUDGET)&&ok;
+    ok=matches_full_redraw(display,view,"history step")&&ok;
+
+    /* Nothing new: nothing to draw. */
+    reset_flushed();
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    if(flushed_px){
+        fprintf(stderr,"Unchanged data redraws %lu px\n",(unsigned long)flushed_px);
+        ok=false;
+    }
+    energy_overview_configure_solar(true);
+    return ok;
 }
 
 /* Solar not configured, Grid and House live: Solar stays muted with NOT SET
@@ -424,6 +515,9 @@ int main(int argc, char **argv)
     }
     energy_overview_configure_battery(true);
     if(!animation_frames(display,view))return 1;
+    if(!incremental_frames(display,view,true,true)||!incremental_frames(display,view,false,true)||
+       !incremental_frames(display,view,false,false))return 1;
+    energy_overview_configure_battery(true);
     energy_overview_configure_battery(false);
     if(!battery_frames(prefix,display,view))return 1;
     if(!solar_frame(prefix,display,view))return 1;
