@@ -4,6 +4,7 @@
 #include "diagnostics_status_model.h"
 #include "gmr_data.h"
 #include "product_ui.h"
+#include "esp_attr.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
@@ -14,9 +15,9 @@ static gmr_explorer_t model;
 static lv_obj_t *root,*query,*status,*mode_label,*details,*prev,*next;
 static hmi_split_keyboard_t keyboard;
 static lv_obj_t *mode,*panels,*health_panel,*health_text,*health_button_label;
-static hmi_diag_snapshot_t health_snapshot;
+static EXT_RAM_BSS_ATTR hmi_diag_snapshot_t health_snapshot;
 static bool health_known,show_health;
-static char health_buffer[HMI_DIAG_TEXT_CAP];
+static EXT_RAM_BSS_ATTR char health_buffer[HMI_DIAG_TEXT_CAP];
 static lv_obj_t *buttons[GMR_EXPLORER_ROWS],*names[GMR_EXPLORER_ROWS],*values[GMR_EXPLORER_ROWS];
 static bool (*clock_ms)(uint64_t *);
 static bool query_ok=true,contains,dirty=true;
