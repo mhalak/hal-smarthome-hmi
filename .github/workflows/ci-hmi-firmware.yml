@@ -89,6 +89,7 @@ jobs:
               # Verify the resolved Kconfig, not just the defaults (#54).
               grep -qx "CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288" hmi/firmware/sdkconfig
               grep -qx "CONFIG_FREERTOS_CHECK_STACKOVERFLOW_CANARY=y" hmi/firmware/sdkconfig
+              grep -qx "CONFIG_COMPILER_OPTIMIZATION_PERF=y" hmi/firmware/sdkconfig
               grep -qx "CONFIG_LV_USE_CLIB_MALLOC=y" hmi/firmware/sdkconfig
               grep -qx "CONFIG_SPIRAM_USE_MALLOC=y" hmi/firmware/sdkconfig
               grep -qx "CONFIG_LV_USE_ASSERT_MALLOC=y" hmi/firmware/sdkconfig
