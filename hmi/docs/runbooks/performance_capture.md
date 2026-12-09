@@ -1,0 +1,56 @@
+# Performance capture
+
+This runbook gives a repeatable way to measure display performance on the
+Waveshare board. Use it to report numbers for the performance review
+and to compare builds. Post the results as a comment on the PR or
+issue that asked for them.
+
+## What the numbers mean
+
+The `HMI_PERF` serial line is printed every `CONFIG_HMI_DIAG_LOG_INTERVAL_S`
+seconds (10 s by default, 5 s on the bench build):
+
+- `fps` counts only refresh cycles that drew something. A static page that
+  changes once per second shows about 1 fps, so on its own that is not a fault.
+  The Energy page animates its flow at 10 Hz, so it should show close to 10 fps.
+- `frame_ms=avg/max/worst` is the time one refresh takes, from refresh start to
+  flush ready. This is the main number: 33 ms or less is smooth.
+- `slow` counts refreshes over 33 ms since boot. `frames` counts all refreshes.
+- `cpu=core0/core1` is the load per core in percent.
+- `int_b` and `psram_b` are free/minimum-free/largest-block heap bytes.
+
+## Capture
+
+For every build, record:
+
+1. Commit SHA, variant (`live`, `bench`) and these `sdkconfig` lines:
+   `CONFIG_COMPILER_OPTIMIZATION_*`, `CONFIG_LV_DEF_REFR_PERIOD`,
+   `CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT`, `CONFIG_LV_DRAW_SW_ASM_*`,
+   `CONFIG_SPIRAM_SPEED_*`, `CONFIG_ESP32S3_DATA_CACHE_*`.
+2. Let it run 60 s after boot without touching it, then 60 s on each page:
+   - Energy in kW, then Energy in A;
+   - Diagnostics;
+   - every other enabled page;
+   - 30 s of swiping between pages.
+3. Paste all `HMI_PERF` lines with a note of which page was shown, and a photo
+   of the Diagnostics page (it also shows the busiest task and the lowest
+   stack).
+4. Note anything visible: stutter, tearing, slow touch response, flicker.
+
+## Comparison builds
+
+These are local builds for measurement only. Do not commit their settings.
+Change one thing at a time from the same commit and repeat the Energy (kW) and
+Diagnostics captures:
+
+| Build | Change |
+|---|---|
+| A | Baseline, as merged |
+| B | `CONFIG_COMPILER_OPTIMIZATION_PERF=y` |
+| C | B plus `CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_SILENT=y` |
+| D | C plus the LVGL draw buffer in internal RAM: in `graphics_port.c`, `display_config.profile.use_psram=false` (check `int_b` stays healthy, and that Wi-Fi still connects) |
+| E | C with the Energy flow animation timer disabled (skip `lv_timer_create(animate_flow,...)`), to separate animation cost from rendering cost |
+
+Report for each: `fps`, `frame_ms`, `cpu`, `int_b` minimum, and whether the
+board booted and Wi-Fi and MQTT connected. A build that does not boot is a
+result too: record the serial output and restore the last working image.
