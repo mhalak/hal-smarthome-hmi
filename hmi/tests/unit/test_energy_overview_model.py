@@ -294,6 +294,31 @@ int main(void){
     assert(energy_consumer_slot_color(5,NULL)==0x49BDE9);
     assert(energy_consumer_slot_color(4,"Others")!=ENERGY_OTHER_COLOR);
 
+    /* Consumer list: highest valid power first, unavailable readings after
+       the valid ones in their original order, the residual Other last. */
+    {
+        const energy_display_consumer_t in[]={
+            {"Other",V(900)},{"Fridge",V(250)},{"Oven",{ENERGY_DISPLAY_STALE,5000}},
+            {"Heat pump",V(1000)},{"Dryer",V(250)},{"Pump",{ENERGY_DISPLAY_MISSING,0}},
+            {"Idle",V(0)},{"Washer",V(620)}};
+        energy_display_data_t c={0};
+        c.consumers=in;c.consumer_count=8;
+        energy_display_consumer_t out[8];
+        assert(energy_consumers_by_power(&c,out,8)==8);
+        const char *const want[]={"Heat pump","Washer","Fridge","Dryer","Idle","Oven","Pump","Other"};
+        for(size_t i=0;i<8;i++)assert(same(out[i].name,want[i]));
+        assert(out[0].power.watts==1000 && out[5].power.state==ENERGY_DISPLAY_STALE);
+        /* Bounded by the output: the largest ones are kept, Other still last. */
+        assert(energy_consumers_by_power(&c,out,3)==3);
+        assert(same(out[0].name,"Heat pump") && same(out[1].name,"Washer") && same(out[2].name,"Other"));
+        assert(energy_consumers_by_power(&c,out,0)==0 && energy_consumers_by_power(NULL,out,8)==0);
+        c.consumers=NULL;
+        assert(energy_consumers_by_power(&c,out,8)==0);
+        energy_bench_scenario(0,&c);
+        assert(energy_consumers_by_power(&c,out,8)==c.consumer_count);
+        for(size_t i=1;i+1<c.consumer_count;i++)assert(out[i-1].power.watts>=out[i].power.watts);
+    }
+
     /* Ring segments only for a verified breakdown; gaps and tiny shares. */
     energy_display_consumer_t k[]={{"A",V(1000)},{"B",{ENERGY_DISPLAY_STALE,0}},
                                    {"C",V(500)},{"D",V(1)}};

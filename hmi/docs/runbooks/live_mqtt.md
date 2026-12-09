@@ -45,18 +45,20 @@ rounded.
 
 ### PHASES card
 
-The top-right card shows L1, L2 and L3. The **kW | A** toggle at its top
-right switches the card and the history chart between power and current:
+The **kW | A** toggle at the top right of the top-right card chooses what it
+and the history chart show. kW (the default after a restart) shows the
+consumers, largest first, and the power chart. A shows PHASES, L1, L2 and
+L3, and the three phase currents in the chart:
 
-- Each row shows the phase value and its share of the limit, for example
-  `12.4 A` and `50 % of 25 A`, or `2.85 kW` and `50 % of 5.75 kW`. The limit
-  is the phase fuse in A, or fuse x 230 V in kW.
+- Each row shows the phase current and its share of the fuse, for example
+  `12.4 A` and `50 % of 25 A`.
 - The bar is in the phase colour, amber above 80 % and red above 100 % of
   the limit.
-- A phase with only the other quantity is estimated at 230 V and marked
-  with `~`, for example `~2.30 kW` from 10 A. A missing phase shows `--`.
+- A phase without a current reading is estimated from its power at
+  230 V and marked with `~`, for example `~2.0 A` from 460 W. A missing
+  phase shows `--`.
 - Under the rows: `Imbalance`, the spread between the most and the least
-  loaded phase (needs all three), and `Fuse 3 x 25 A` or `Limit 3 x 5.75 kW`.
+  loaded phase (needs all three), and `Fuse 3 x 25 A`.
 
 Set the fuse in **Settings → Energy → Phase fuse** (default 25 A, 6 to
 63 A in 1 A steps) and Apply; it survives a reboot.

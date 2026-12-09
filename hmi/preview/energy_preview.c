@@ -294,22 +294,31 @@ static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *v
     return write_frame(prefix,"history_1h");
 }
 
-/* PHASES card in kW: each phase bar in its own colour. */
-static bool phases_kw_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+/* kW: the card lists consumers largest first, whatever the input order,
+ * and shows no phase rows. */
+static bool consumers_kw_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
 {
+    static const energy_display_consumer_t smallest_first[]={
+        {"Refrigerators",{ENERGY_DISPLAY_VALID,250}},{"Dishwasher",{ENERGY_DISPLAY_VALID,620}},
+        {"Other",{ENERGY_DISPLAY_VALID,120}},{"Heat pump",{ENERGY_DISPLAY_VALID,1000}},
+        {"Washing machine",{ENERGY_DISPLAY_VALID,500}}};
     energy_display_data_t d;
     energy_bench_scenario(1,&d);
+    d.consumers=smallest_first;
+    d.consumer_count=5;
     energy_overview_select_unit(false);
     energy_overview_render(&d);
     redraw(display,view,100);
-    const uint32_t colors[]={0xF08A5D,0xE77FB3,0xB8D86B};
-    bool ok=true;
-    for(size_t i=0;i<3;i++)ok=ok&&color_count(470,108,780,186,colors[i])>20;
+    /* Row 1: Heat pump, first palette colour, the longest bar; row 2: Dishwasher. */
+    const unsigned first=color_count(470,108,780,116,0x49BDE9),second=color_count(470,143,780,151,0xC295ED);
+    const uint32_t phases[]={0xF08A5D,0xE77FB3,0xB8D86B};
+    bool ok=first>300 && second>200 && first>second;
+    for(size_t i=0;i<3;i++)ok=ok&&color_count(445,84,788,272,phases[i])==0;
     if(!ok){
-        fprintf(stderr,"PHASES card in kW: a phase bar is missing\n");
+        fprintf(stderr,"kW card: consumers not largest first (%u, %u) or phase rows shown\n",first,second);
         return false;
     }
-    return write_frame(prefix,"phases_kw");
+    return write_frame(prefix,"consumers_kw");
 }
 
 /* A: the card and the chart switch to phase currents. The chart shows the
@@ -421,7 +430,7 @@ int main(int argc, char **argv)
     if(!density_frames(prefix,display,view))return 1;
     if(!first_hour_frame(prefix,display,view))return 1;
     if(!hour_base_frame(prefix,display,view))return 1;
-    if(!phases_kw_frame(prefix,display,view))return 1;
+    if(!consumers_kw_frame(prefix,display,view))return 1;
     if(!phases_amps_frame(prefix,display,view))return 1;
     if(!phases_over_frame(prefix,display,view))return 1;
     if(!status_frame(prefix,display,view))return 1;
