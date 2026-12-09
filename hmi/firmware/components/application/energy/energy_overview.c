@@ -9,6 +9,12 @@
 #include "sdkconfig.h"
 #include <string.h>
 
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#else
+#define EXT_RAM_BSS_ATTR
+#endif
+
 #include "energy_live.h"
 #include "product_ui.h"
 
@@ -630,14 +636,16 @@ void energy_overview_render(const energy_display_data_t *d)
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->simulated)d=&empty;
 #endif
-    energy_display_hour_t pv_free[ENERGY_CHART_POINTS];
+    /* Rendering holds the LVGL lock. Keep the two chart-sized scratch
+     * objects off the startup and LVGL task stacks. */
+    static EXT_RAM_BSS_ATTR energy_display_hour_t pv_free[ENERGY_CHART_POINTS];
     energy_display_data_t masked=energy_apply_battery_setting(d,battery_enabled);
     masked=energy_apply_solar_setting(&masked,solar_enabled,pv_free);
     masked.pv=energy_bound_power(masked.pv,bound_pv);
     masked.grid=energy_bound_power(masked.grid,bound_grid);
     masked.house=energy_bound_power(masked.house,bound_house);
     d=&masked;
-    draw_state_t n;
+    static EXT_RAM_BSS_ATTR draw_state_t n;
     memset(&n,0,sizeof n);   /* padding too: the state is compared bytewise */
     n.battery=d->battery_installed;
     n.solar=solar_enabled;

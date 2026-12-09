@@ -86,6 +86,7 @@ static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t
 #include "task_load.h"
 #include "esp_system.h"
 #include "esp_app_desc.h"
+#include "esp_attr.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include <stdio.h>
@@ -154,7 +155,7 @@ static hmi_diag_reset_t reset_reason(void)
 #if (configGENERATE_RUN_TIME_STATS==1)&&(configUSE_TRACE_FACILITY==1)
 enum { MAX_TASKS=40 };
 static TaskStatus_t raw_tasks[MAX_TASKS];
-static hmi_task_sample_t task_samples[2][MAX_TASKS];
+static EXT_RAM_BSS_ATTR hmi_task_sample_t task_samples[2][MAX_TASKS];
 static size_t task_sample_count[2];
 static unsigned task_sample_index;
 static bool task_have_previous;
@@ -322,8 +323,8 @@ static void publish_status(bool periodic)
 /* Serial console line with every metric, for debugging without the display. */
 static void log_performance(void)
 {
-    static hmi_diag_snapshot_t snapshot;
-    static char line[HMI_DIAG_LOG_LINE_CAP];
+    static EXT_RAM_BSS_ATTR hmi_diag_snapshot_t snapshot;
+    static EXT_RAM_BSS_ATTR char line[HMI_DIAG_LOG_LINE_CAP];
     if(diagnostics_snapshot(diag,&snapshot)==HMI_DIAG_OK&&diagnostics_format_log_line(&snapshot,line,sizeof line))
         ESP_LOGI("hmi_perf","%s",line);
     else ESP_LOGW("hmi_perf","performance line unavailable");

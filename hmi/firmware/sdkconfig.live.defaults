@@ -1,3 +1,5 @@
 # Opt-in live MQTT telemetry only; installation configuration lives in NVS.
 CONFIG_HMI_COMM_ENABLE=y
 CONFIG_HMI_LIVE_TELEMETRY_ONLY=y
+# Keep the diagnostics buffers and supported network BSS in PSRAM.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y

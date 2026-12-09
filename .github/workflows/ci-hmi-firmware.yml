@@ -6,6 +6,7 @@ on:
   pull_request:
     paths:
       - 'hmi/firmware/**'
+      - 'hmi/scripts/check_firmware_memory.py'
       - '.github/workflows/ci-hmi-firmware.yml'
   push:
     branches: [main]
@@ -13,6 +14,7 @@ on:
       - 'hmi/firmware/**'
       # Integration-test-only milestones need artifacts for the exact merged SHA.
       - 'hmi/tests/unit/**'
+      - 'hmi/scripts/check_firmware_memory.py'
       - '.github/workflows/ci-hmi-firmware.yml'
   workflow_dispatch:
 permissions:
@@ -125,6 +127,9 @@ jobs:
         run: |
           git diff --exit-code -- "$FW_DIR/dependencies.lock" \
             || { echo "::error::dependencies.lock changed during the build; commit the intended lock."; exit 1; }
+      - name: Check live internal DRAM headroom
+        if: steps.baseline.outputs.present == 'true' && matrix.variant == 'live'
+        run: python3 hmi/scripts/check_firmware_memory.py "$FW_DIR/build/smarthome_hmi_demo.map"
       - name: Report firmware digest
         if: steps.baseline.outputs.present == 'true'
         shell: bash
