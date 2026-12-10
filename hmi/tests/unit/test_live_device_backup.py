@@ -10,26 +10,28 @@ from live_mqtt_provision import config_rows, export_yaml
 
 GOOD = dict(wifi_ssid='Example WiFi', wifi_pass='example-password',
             mqtt_uri='mqtts://broker.example:8883', mqtt_user='reader',
-            mqtt_pass='example-secret', t_hb='example/hb', t0='example/pv',
-            t1='example/grid', t2='example/house', hb_ms=30000)
+            mqtt_pass='example-secret', t_energy='example/energy', hb_ms=30000)
+CONNECTION = {k: v for k, v in GOOD.items() if k != 't_energy'}
+COMMON = [('hb_ms',7), ('wifi_ssid',33), ('wifi_pass',64), ('mqtt_uri',128),
+          ('mqtt_user',64), ('mqtt_pass',64), ('mqtt_cid',33)]
 
 
 def record(config=GOOD):
-    fields = [('hb_ms',7), ('wifi_ssid',33), ('wifi_pass',64), ('mqtt_uri',128),
-              ('mqtt_user',64), ('mqtt_pass',64), ('mqtt_cid',33),
-              ('t_hb',96), ('t0',96), ('t1',96), ('t2',96)]
-    return b'HLC1' + b''.join(str(config.get(k,'')).encode().ljust(n,b'\0') for k,n in fields)
+    """The current V3 (HLC3) record: one energy update topic."""
+    return b'HLC3' + b''.join(str(config.get(k,'')).encode().ljust(n,b'\0') for k,n in COMMON + [('t_energy',96)])
 
 
-PHASES = dict(t3='example/l1_current', t4='example/l2_current', t5='example/l3_current',
+# Older records with one topic per signal (V1: heartbeat and power; V2: plus the phases).
+LEGACY = dict(t_hb='example/hb', t0='example/pv', t1='example/grid', t2='example/house',
+              t3='example/l1_current', t4='example/l2_current', t5='example/l3_current',
               t6='example/l1_power', t7='example/l2_power', t8='example/l3_power')
 
 
-def record_v2(config=GOOD):
-    fields = [('hb_ms',7), ('wifi_ssid',33), ('wifi_pass',64), ('mqtt_uri',128),
-              ('mqtt_user',64), ('mqtt_pass',64), ('mqtt_cid',33), ('t_hb',96),
-              *((k,96) for k in ('t0','t1','t2','t3','t4','t5','t6','t7','t8'))]
-    return b'HLC2' + b''.join(str(config.get(k,'')).encode().ljust(n,b'\0') for k,n in fields)
+def record_legacy(version, config=CONNECTION):
+    keys = ('t_hb','t0','t1','t2') + (('t3','t4','t5','t6','t7','t8') if version == 2 else ())
+    config = {**LEGACY, **config}
+    return (b'HLC1' if version == 1 else b'HLC2') + b''.join(
+        str(config.get(k,'')).encode().ljust(n,b'\0') for k,n in COMMON + [(k,96) for k in keys])
 
 
 def entry(ns, typ, key, data, span=1, chunk=255):
@@ -75,27 +77,36 @@ class DeviceBackupTest(unittest.TestCase):
         self.assertNotIn(GOOD['mqtt_pass'], export_yaml(cfg))
         self.assertIn(GOOD['mqtt_pass'], export_yaml(cfg, True))
 
-    def test_v2_record_with_phase_topics(self):
-        config = {**GOOD, **PHASES}
-        blob = record_v2(config)
-        self.assertEqual(len(blob), 1357)
-        self.assertEqual(config_rows(decode_record(blob)), config_rows(config))
-        self.assertEqual(config_rows(decode_record(record_v2())), config_rows(GOOD))
-        image = partition([namespace(),payload(1,0x42,'live_config',blob[:700],0)],
-                          [payload(1,0x42,'live_config',blob[700:],1),index(blob,2)])
-        self.assertEqual(config_rows(decode_partition(image)), config_rows(config))
-        for bad in (blob[:781], record()[:4] + blob[4:], blob + b'\0', b'HLC3' + blob[4:]):
+    def test_record_sizes(self):
+        self.assertEqual((len(record()), len(record_legacy(1)), len(record_legacy(2))), (493, 781, 1357))
+
+    def test_legacy_records_keep_connection_settings_only(self):
+        # Their per-signal topics no longer exist: the energy topic must be entered once.
+        for version in (1, 2):
+            blob = record_legacy(version)
+            decoded = decode_record(blob)
+            self.assertEqual(config_rows(decoded), config_rows(CONNECTION))
+            self.assertFalse(set(decoded) & set(LEGACY) or 't_energy' in decoded)
+            image = partition([namespace(),payload(1,0x42,'live_config',blob[:700],0)],
+                              [payload(1,0x42,'live_config',blob[700:],1),index(blob,2)])
+            self.assertEqual(config_rows(decode_partition(image)), config_rows(CONNECTION))
+            for bad in (blob[:-1], blob + b'\0', b'HLC3' + blob[4:], record()[:4] + blob[4:]):
+                with self.assertRaises(ValueError):
+                    decode_record(bad)
+            bad = bytearray(blob); bad[-1] = 1                       # topic padding still checked
             with self.assertRaises(ValueError):
-                decode_record(bad)
-        with self.assertRaises(ValueError):
-            decode_record(record_v2({**config, 't5': config['t3']}))
+                decode_record(bytes(bad))
+        # Legacy NVS strings with per-signal topics load as connection settings too.
+        legacy = [payload(1,0x21,k,str(v).encode()+b'\0')
+                  for k,v in {**config_rows(CONNECTION), **LEGACY}.items()]
+        self.assertEqual(config_rows(decode_partition(partition([namespace(),*legacy]))), config_rows(CONNECTION))
 
     def test_legacy_and_record_precedence(self):
         legacy = [payload(1,0x21,k,str(v).encode()+b'\0') for k,v in config_rows(GOOD).items()]
         self.assertEqual(config_rows(decode_partition(partition([namespace(),*legacy]))), config_rows(GOOD))
         blob=record({**GOOD,'wifi_ssid':'New WiFi'})
         self.assertEqual(decode_partition(partition([namespace(),*legacy,payload(1,0x42,'live_config',blob,128),index(blob,start=128)]))['wifi_ssid'],'New WiFi')
-        corrupt=record()[:4]+b'X'*777
+        corrupt=record()[:4]+b'X'*(len(record())-4)
         with self.assertRaises(ValueError):
             decode_partition(partition([namespace(),*legacy,payload(1,0x42,'live_config',corrupt,0),index(corrupt)]))
 

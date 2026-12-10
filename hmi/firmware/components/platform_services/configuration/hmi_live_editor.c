@@ -6,9 +6,7 @@ typedef struct { size_t offset,capacity; bool secret; } field_t;
 #define F(name,secret) {offsetof(hmi_live_config_t,name),sizeof(((hmi_live_config_t *)0)->name),secret}
 static const field_t fields[HMI_LIVE_FIELD_COUNT]={
     F(wifi_ssid,false),F(wifi_pass,true),F(mqtt_uri,false),F(mqtt_user,false),
-    F(mqtt_pass,true),F(mqtt_cid,false),F(hb_ms,false),F(t_hb,false),
-    F(t0,false),F(t1,false),F(t2,false),
-    F(t3,false),F(t4,false),F(t5,false),F(t6,false),F(t7,false),F(t8,false)
+    F(mqtt_pass,true),F(mqtt_cid,false),F(hb_ms,false),F(t_energy,false)
 };
 #undef F
 static const hmi_storage_port_t *storage;
@@ -63,7 +61,7 @@ hmi_live_config_status_t hmi_live_editor_begin(void)
     }
     if(had_record||had_pending)draft=original;
     else {
-        memcpy(draft.version,"HLC2",4);
+        memcpy(draft.version,"HLC3",4);
         memcpy(draft.hb_ms,"30000",6);
     }
     set_wifi_baseline();
@@ -117,7 +115,7 @@ static uint32_t frame_crc(const uint8_t *data,size_t size)
 }
 bool hmi_live_editor_stage_import(const uint8_t *frame,size_t size)
 {
-    if(!open||!frame||(size!=HMI_LIVE_IMPORT_SIZE&&size!=HMI_LIVE_IMPORT_V1_SIZE)||
+    if(!open||!frame||(size!=HMI_LIVE_IMPORT_SIZE&&size!=HMI_LIVE_IMPORT_V1_SIZE&&size!=HMI_LIVE_IMPORT_V2_SIZE)||
        memcmp(frame,"HIM1",4))return false;
     const uint8_t *tail=frame+size-4;
     const uint32_t expected=(uint32_t)tail[0]|((uint32_t)tail[1]<<8)|
@@ -163,7 +161,7 @@ static hmi_live_edit_result_t apply_group(hmi_live_edit_group_t group,bool combi
     const bool sensors=group==HMI_LIVE_EDIT_SENSORS;
     hmi_live_config_t candidate=original;
     if(!had_record&&!had_pending){
-        memcpy(candidate.version,"HLC2",4);
+        memcpy(candidate.version,"HLC3",4);
         memcpy(candidate.hb_ms,"30000",6);
     }
     const unsigned start=wifi?HMI_LIVE_WIFI_SSID:sensors?HMI_LIVE_HEARTBEAT_MS:HMI_LIVE_MQTT_URI;

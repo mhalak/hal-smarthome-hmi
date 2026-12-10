@@ -76,6 +76,33 @@ int main(void)
     energy_gmr_read(r,t+1,&d);
     assert(d.phase_current[0].state==ENERGY_DISPLAY_INVALID&&d.phase_power[0].watts==-1500);
     gmr_destroy(r);
+    // Day counters, tariff registers and the battery from the energy update message (#104).
+    energy_gmr_read(NULL,0,&d);
+    assert(d.pv_today.state==ENERGY_DISPLAY_MISSING&&d.tariff_low.state==ENERGY_DISPLAY_MISSING);
+    assert(d.battery.state==ENERGY_DISPLAY_MISSING&&d.battery_soc.state==ENERGY_DISPLAY_MISSING&&!d.battery_installed);
+    r=gmr_create(16);assert(r);
+    energy_gmr_read(r,t,&d);
+    assert(!d.battery_installed);                   /* no battery entity: nothing to show */
+    reg(r,"energy.pv_today_energy",10,"kWh");reg(r,"energy.house_today_energy",11,"kWh");
+    reg(r,"energy.tariff_high_energy",12,"kWh");reg(r,"energy.tariff_low_energy",13,"W");
+    reg(r,"energy.battery_power",14,"W");reg(r,"energy.battery_soc",15,"%");
+    energy_gmr_read(r,t,&d);
+    assert(d.battery_installed&&d.battery.state==ENERGY_DISPLAY_MISSING&&d.battery_soc.state==ENERGY_DISPLAY_MISSING);
+    write(r,10,GMR_VALID,12.345,t);write(r,11,GMR_VALID,0,t);write(r,12,GMR_VALID,1234.567,t);
+    write(r,13,GMR_VALID,5,t);write(r,14,GMR_VALID,-1200,t);write(r,15,GMR_VALID,55.5,t);
+    energy_gmr_read(r,t,&d);
+    assert(d.pv_today.state==ENERGY_DISPLAY_VALID&&d.pv_today.value==12.345);
+    assert(d.house_today.state==ENERGY_DISPLAY_VALID&&d.house_today.value==0);
+    assert(d.tariff_high.state==ENERGY_DISPLAY_VALID&&d.tariff_high.value==1234.567);
+    assert(d.tariff_low.state==ENERGY_DISPLAY_INVALID&&isnan(d.tariff_low.value));   /* wrong unit */
+    assert(d.battery.state==ENERGY_DISPLAY_VALID&&d.battery.watts==-1200);
+    assert(d.battery_soc.state==ENERGY_DISPLAY_VALID&&d.battery_soc.value==55.5);
+    write(r,10,GMR_STALE,0,t+1);write(r,15,GMR_INVALID,0,t+1);
+    energy_gmr_read(r,t+1,&d);
+    assert(d.pv_today.state==ENERGY_DISPLAY_STALE&&d.battery_soc.state==ENERGY_DISPLAY_INVALID);
+    energy_gmr_read(r,t+30001,&d);
+    assert(d.tariff_high.state==ENERGY_DISPLAY_STALE&&d.battery.state==ENERGY_DISPLAY_STALE);
+    gmr_destroy(r);
     // Bench registry is explicitly simulator-owned; no transport writer.
     r=gmr_create(8);assert(energy_gmr_bench_register(r)==GMR_OK);
     for(unsigned i=0;i<4;i++){

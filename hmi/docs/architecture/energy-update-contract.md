@@ -142,3 +142,18 @@ Each fixture holds the payload (`payload` as text, `payload_hex` for bytes that 
 python -m unittest discover -s hmi/tests/unit -p test_energy_update_contract.py -v
 python tools/energy_update.py
 ```
+
+## Firmware wiring
+
+The firmware parser (`communication_energy_update.h`) runs the same fixtures (`test_energy_update_c.py`). In the live firmware the operator enters the topic in **Settings → Sensors → Energy topic** (live configuration record `HLC3`, key `t_energy`). The MQTT transport subscribes to that one topic only and reports every mapped field of a message as one registry batch with one receive time. Every non-retained message on the topic counts as the source heartbeat, so the values turn stale when no message arrives within the source timeout. A rejected message marks every field invalid. The fields map to production signals (and GMR entities) in this order:
+
+| Field | Signal | Unit |
+|---|---|---|
+| `pv_w`, `grid_w`, `house_w` | `pv_power`, `grid_power`, `house_power` | W |
+| `l1_a`..`l3_a` | `l1_current`..`l3_current` | A |
+| `l1_w`..`l3_w` | `l1_power`..`l3_power` | W |
+| `pv_today_kwh`, `house_today_kwh` | `pv_today_energy`, `house_today_energy` | kWh |
+| `vt_kwh`, `nt_kwh` | `tariff_high_energy`, `tariff_low_energy` | kWh |
+| `battery_w`, `battery_pct` | `battery_power`, `battery_soc` | W, % |
+
+`consumers` is parsed and checked but not yet shown: the Energy view's consumer list follows in a later increment of #104.

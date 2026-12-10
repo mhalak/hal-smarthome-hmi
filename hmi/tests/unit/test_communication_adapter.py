@@ -44,7 +44,7 @@ def mapping_source(mapping):
             cs(s["mqtt_topic"]), s["reg_offset"], ORDER[s["word_order"]], s["validity_bit"], s["max_age_ms"]))
     rtu = mapping["modbus_rtu"]
     return ("static const comm_signal_def_t fx_signals[] = {\n  %s\n};\n"
-            "static const comm_mapping_t fx_map = {COMM_MAPPING_VERSION,%s,%s,%d,%d,%d,%d,fx_signals};\n"
+            "static const comm_mapping_t fx_map = {COMM_MAPPING_VERSION,%s,%s,%d,%d,%d,%d,fx_signals,nullptr};\n"
             "const comm_mapping_t *fx_mapping() { return &fx_map; }\n" % (
                 ",\n  ".join(rows), cs(mapping["name"]), cs(mapping["mqtt"]["heartbeat_topic"]),
                 rtu["bank_base"], rtu["slave_address"], rtu["commit_offset"], len(mapping["signals"])))
@@ -88,7 +88,7 @@ def production_check_source(data):
              "#define EXPECT(c) do { if (!(c)) { std::fprintf(stderr, \"production mapping differs: %s\\n\", #c); bad++; } } while (0)",
              "  EXPECT(m->version == %d);" % data["version"],
              "  EXPECT(std::strcmp(m->name, %s) == 0);" % cs(data["name"]),
-             "  EXPECT(m->mqtt_heartbeat_topic == nullptr && m->rtu_bank_base < 0 && m->rtu_slave_address == 0);",
+             "  EXPECT(m->mqtt_heartbeat_topic == nullptr && m->mqtt_energy_topic == nullptr && m->rtu_bank_base < 0 && m->rtu_slave_address == 0);",
              "  EXPECT(m->rtu_commit_offset == %d && m->signal_count == %d);" % (data["modbus_rtu"]["commit_offset"], len(data["signals"]))]
     for i, s in enumerate(data["signals"]):
         lines.append("  { const comm_signal_def_t &d = m->signals[%d];" % i)
@@ -233,6 +233,7 @@ class CommunicationAdapterTests(unittest.TestCase):
                                                                TESTS / "rtu_spans_cases.cpp",
                                                                TESTS / "manifest_ingress_cases.cpp",
                                                                TESTS / "rtu_mailbox_cases.cpp",
+                                                               TESTS / "energy_live_cases.cpp",
                                                                tmp / "parity_data.cpp",
                                                                tmp / "manifest_data.cpp",
                                                                tmp / "fixture_data.cpp")]

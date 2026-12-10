@@ -43,6 +43,7 @@ void comm_mqtt_session_init_manifest(comm_mqtt_session_t *s, const comm_mapping_
     memset(s, 0, sizeof *s);
     reset_subscriptions(s);
     if (!mapping) return;
+    if (mapping->mqtt_energy_topic) s->topics[s->topic_count++] = s->energy_topic = mapping->mqtt_energy_topic;
     if (mapping->mqtt_heartbeat_topic) s->topics[s->topic_count++] = mapping->mqtt_heartbeat_topic;
     for (int i = 0; i < mapping->signal_count && s->topic_count < COMM_MQTT_MAX_TOPICS; i++)
         if (mapping->signals[i].mqtt_topic) s->topics[s->topic_count++] = mapping->signals[i].mqtt_topic;
@@ -151,6 +152,7 @@ comm_mqtt_frag_result_t comm_mqtt_session_fragment(comm_mqtt_session_t *s, const
         s->total = total;
         s->received = 0;
         size_t limit = COMM_MQTT_MAX_PAYLOAD;
+        if (s->energy_topic && s->topic_ok && !strcmp(s->topic, s->energy_topic)) limit = COMM_MQTT_ENERGY_PAYLOAD;
         if (s->manifest_enabled && s->topic_ok) {
             for (int k = 4; k < 8; ++k)
                 if (!strcmp(s->topic, s->named_topics[k])) limit = COMM_MQTT_MANIFEST_PAYLOAD;

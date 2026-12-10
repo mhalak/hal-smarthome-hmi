@@ -47,12 +47,19 @@ comm_error_t validate_signals(const comm_mapping_t &m)
 
 comm_error_t validate_mqtt(const comm_mapping_t &m, bool live)
 {
-    const bool heartbeat = m.mqtt_heartbeat_topic && m.mqtt_heartbeat_topic[0];
-    if (!heartbeat && !live) return COMM_ERR_UNASSIGNED_MQTT;
+    const bool heartbeat = m.mqtt_heartbeat_topic != nullptr;
+    bool any_signal_topic = false;
+    for (int i = 0; i < m.signal_count; i++) any_signal_topic = any_signal_topic || m.signals[i].mqtt_topic;
+    /* Live telemetry has the energy update topic only (#104), and it may be unassigned (no data). */
+    if (live && (heartbeat || any_signal_topic)) return COMM_ERR_SETTING;
+    if (m.mqtt_energy_topic) {
+        if (!m.mqtt_energy_topic[0]) return COMM_ERR_UNASSIGNED_MQTT;
+        return heartbeat || any_signal_topic ? COMM_ERR_DUPLICATE_ID : COMM_OK;   /* one way in per value */
+    }
+    if (live) return COMM_OK;
+    if (!heartbeat || !m.mqtt_heartbeat_topic[0]) return COMM_ERR_UNASSIGNED_MQTT;
     for (int i = 0; i < m.signal_count; i++) {
         const char *t = m.signals[i].mqtt_topic;
-        if (live && !t) continue;
-        /* Live telemetry may omit the heartbeat topic: then every telemetry message proves liveness. */
         if (!t || !t[0]) return COMM_ERR_UNASSIGNED_MQTT;
         if (heartbeat && !strcmp(t, m.mqtt_heartbeat_topic)) return COMM_ERR_DUPLICATE_ID;
         for (int j = 0; j < i; j++)
@@ -472,8 +479,17 @@ const comm_mapping_t *comm_production_mapping(void)
         {"l1_power", "energy", COMM_SIGNAL_S32, 0, -1000000.0, 1000000.0, nullptr, 12, COMM_WORD_HIGH_FIRST, 6, 0},
         {"l2_power", "energy", COMM_SIGNAL_S32, 0, -1000000.0, 1000000.0, nullptr, 14, COMM_WORD_HIGH_FIRST, 7, 0},
         {"l3_power", "energy", COMM_SIGNAL_S32, 0, -1000000.0, 1000000.0, nullptr, 16, COMM_WORD_HIGH_FIRST, 8, 0},
+        /* Day counters (kWh), tariff import registers (kWh) and the battery, appended for the energy update
+         * message (#104): existing offsets, bits and handles are unchanged. */
+        {"pv_today_energy", "energy", COMM_SIGNAL_U32, 3, 0.0, 1000000.0, nullptr, 18, COMM_WORD_HIGH_FIRST, 9, 0},
+        {"house_today_energy", "energy", COMM_SIGNAL_U32, 3, 0.0, 1000000.0, nullptr, 20, COMM_WORD_HIGH_FIRST, 10, 0},
+        {"tariff_high_energy", "energy", COMM_SIGNAL_U32, 3, 0.0, 1000000.0, nullptr, 22, COMM_WORD_HIGH_FIRST, 11, 0},
+        {"tariff_low_energy", "energy", COMM_SIGNAL_U32, 3, 0.0, 1000000.0, nullptr, 24, COMM_WORD_HIGH_FIRST, 12, 0},
+        {"battery_power", "energy", COMM_SIGNAL_S32, 0, -1000000.0, 1000000.0, nullptr, 26, COMM_WORD_HIGH_FIRST, 13, 0},
+        {"battery_soc", "energy", COMM_SIGNAL_U16, 1, 0.0, 100.0, nullptr, 28, COMM_WORD_HIGH_FIRST, 14, 0},
     };
-    static const comm_mapping_t mapping = {COMM_MAPPING_VERSION, "production-unassigned", nullptr, -1, 0, 18, 9, signals};
+    static const comm_mapping_t mapping = {COMM_MAPPING_VERSION, "production-unassigned", nullptr, -1, 0, 29, 15, signals,
+                                           nullptr};
     return &mapping;
 }
 

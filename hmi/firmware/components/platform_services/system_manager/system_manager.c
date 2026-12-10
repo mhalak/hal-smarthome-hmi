@@ -9,21 +9,8 @@
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
 #include "hmi_live_config.h"
 #include "hmi_live_editor.h"
-/* Keep the roughly 1.4 KB boot record off the main task's stack. */
+/* Keep the boot record (secrets included) off the main task's stack. */
 static hmi_live_config_t live_config;
-
-static void configure_sensor_registers(void)
-{
-    const comm_mapping_t *map=comm_production_mapping();
-    int offsets[PRODUCT_UI_SENSOR_TOPICS]={1,-1,-1,-1,-1,-1,-1,-1,-1,-1}; /* 1 is the heartbeat in the telemetry-bank header. */
-    int widths[PRODUCT_UI_SENSOR_TOPICS]={1};
-    for(unsigned i=0;i+1<PRODUCT_UI_SENSOR_TOPICS&&i<map->signal_count;i++){
-        const comm_signal_def_t *signal=&map->signals[i];
-        offsets[i+1]=signal->reg_offset;
-        widths[i+1]=(signal->type==COMM_SIGNAL_S32||signal->type==COMM_SIGNAL_U32)?2:1;
-    }
-    product_ui_configure_sensor_registers(map->rtu_slave_address,map->rtu_bank_base,offsets,widths);
-}
 
 static hmi_live_test_result_t test_live_connection(hmi_live_test_t connection)
 {
@@ -464,9 +451,11 @@ void system_manager_start(void)
     heap_caps_malloc_extmem_enable(0);
     /* Capture boot configuration before the editor becomes interactive. */
     const hmi_live_config_status_t loaded=hmi_live_config_load(hmi_storage_comm_nvs(),&live_config);
-    if(loaded==HMI_LIVE_CONFIG_LOADED)
-        product_ui_configure_energy(live_config.t0[0]!=0,live_config.t1[0]!=0,live_config.t2[0]!=0);
-    configure_sensor_registers();
+    if(loaded==HMI_LIVE_CONFIG_LOADED){
+        /* One topic feeds every value (#104); a field it leaves out is shown as missing. */
+        const bool energy=live_config.t_energy[0]!=0;
+        product_ui_configure_energy(energy,energy,energy);
+    }
     hmi_live_editor_bind(hmi_storage_comm_nvs());
 #endif
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR

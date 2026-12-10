@@ -9,8 +9,13 @@
  * The heartbeat topic carries an unsigned counter that must change to count as a heartbeat.
  * Retained messages are ignored: a broker replaying old values on (re)connect must never
  * make them look fresh.
+ *
+ * The energy update topic (#104) carries every energy value as one JSON message
+ * (smarthome.energy.update/1). Each message is written as one registry batch and proves the
+ * source alive; a rejected message makes every value it feeds invalid, never the old ones.
  */
 #include "communication_core.h"
+#include "communication_energy_update.h"
 #include "communication_mqtt_named.h"
 
 namespace smarthome {
@@ -27,7 +32,12 @@ public:
 private:
     bool dispatch(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const char *topic,
                   const uint8_t *payload, size_t length, bool retained);
+    bool energy_update(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint8_t *payload, size_t length);
     const comm_mapping_t *map_ = nullptr;
+    /* Mapping index fed by each message field, -1 when the mapping has no such signal. */
+    int8_t energy_index_[ENERGY_UPDATE_FIELD_COUNT] = {};
+    energy_update_scratch_t energy_scratch_;
+    energy_update_t energy_;
     uint64_t last_heartbeat_ = 0;
     bool heartbeat_known_ = false;
     NamedMqtt named_;

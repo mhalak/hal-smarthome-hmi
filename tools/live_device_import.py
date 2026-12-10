@@ -9,7 +9,7 @@ from live_mqtt_provision import config_rows, load_config, private_path, write_pr
 
 def encode_import(config):
     rows = config_rows(config)
-    record = b'HLC2' + b''.join(rows.get(key, '').encode('ascii').ljust(width, b'\0')
+    record = b'HLC3' + b''.join(rows.get(key, '').encode('ascii').ljust(width, b'\0')
                                for key, width in FIELDS)
     decode_record(record)
     frame = b'HIM1' + record

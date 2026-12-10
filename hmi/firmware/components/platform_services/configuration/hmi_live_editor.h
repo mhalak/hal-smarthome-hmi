@@ -8,10 +8,7 @@ extern "C" {
 typedef enum {
     HMI_LIVE_WIFI_SSID, HMI_LIVE_WIFI_PASS, HMI_LIVE_MQTT_URI,
     HMI_LIVE_MQTT_USER, HMI_LIVE_MQTT_PASS, HMI_LIVE_MQTT_CID,
-    HMI_LIVE_HEARTBEAT_MS, HMI_LIVE_TOPIC_HB, HMI_LIVE_TOPIC_PV,
-    HMI_LIVE_TOPIC_GRID, HMI_LIVE_TOPIC_HOUSE,
-    HMI_LIVE_TOPIC_L1_CURRENT, HMI_LIVE_TOPIC_L2_CURRENT, HMI_LIVE_TOPIC_L3_CURRENT,
-    HMI_LIVE_TOPIC_L1_POWER, HMI_LIVE_TOPIC_L2_POWER, HMI_LIVE_TOPIC_L3_POWER,
+    HMI_LIVE_HEARTBEAT_MS, HMI_LIVE_TOPIC_ENERGY,   /* source timeout, energy update topic (#104) */
     HMI_LIVE_FIELD_COUNT
 } hmi_live_field_t;
 typedef enum {
@@ -30,14 +27,16 @@ const char *hmi_live_editor_text(hmi_live_field_t field);
 /* Empty password retains the session baseline (saved or staged import), if available.
  * No existing plaintext password is copied to the GUI. */
 bool hmi_live_editor_set(hmi_live_field_t field,const char *text);
-/* HIM1 + canonical HLC2 record + IEEE CRC32 (little endian), fixed size. A frame
- * holding a V1 (HLC1) record, HMI_LIVE_IMPORT_V1_SIZE bytes, is also accepted.
+/* HIM1 + canonical HLC3 record + IEEE CRC32 (little endian), fixed size. A frame
+ * holding an older V1 (HLC1) or V2 (HLC2) record is also accepted: its connection
+ * settings are staged and its per-signal topics are dropped.
  * Only stages into an open GUI-owned session, no storage or network writes.
  * Rejects invalid frames without modifying any draft. The caller must gate
  * receipt on physical user authorization; CRC is not authentication.
  * Caller wipes the input buffer after use and refreshes non-secret fields. */
 #define HMI_LIVE_IMPORT_SIZE (4u+sizeof(hmi_live_config_t)+4u)
 #define HMI_LIVE_IMPORT_V1_SIZE (4u+HMI_LIVE_CONFIG_V1_SIZE+4u)
+#define HMI_LIVE_IMPORT_V2_SIZE (4u+HMI_LIVE_CONFIG_V2_SIZE+4u)
 bool hmi_live_editor_stage_import(const uint8_t *frame,size_t size);
 hmi_live_edit_result_t hmi_live_editor_apply(void);
 bool hmi_live_editor_saved(bool wifi);

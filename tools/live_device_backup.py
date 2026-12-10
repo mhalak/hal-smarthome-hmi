@@ -7,15 +7,17 @@ import argparse
 from pathlib import Path
 from zlib import crc32
 
-from live_mqtt_provision import (OPTIONAL, PARTITION_SIZE, config_rows, export_yaml,
-                                 private_path, write_private)
+from live_mqtt_provision import (LEGACY_TOPICS, OPTIONAL, PARTITION_SIZE, config_rows,
+                                 export_yaml, private_path, write_private)
 
-FIELDS = (('hb_ms', 7), ('wifi_ssid', 33), ('wifi_pass', 64),
-          ('mqtt_uri', 128), ('mqtt_user', 64), ('mqtt_pass', 64),
-          ('mqtt_cid', 33), ('t_hb', 96), ('t0', 96), ('t1', 96), ('t2', 96),
-          ('t3', 96), ('t4', 96), ('t5', 96), ('t6', 96), ('t7', 96), ('t8', 96))
-V1_FIELDS = FIELDS[:11]   # HLC1 records end after t2; V2 (HLC2) adds the phase topics
-RECORD_SIZE = {b'HLC1': 781, b'HLC2': 1357}
+COMMON = (('hb_ms', 7), ('wifi_ssid', 33), ('wifi_pass', 64),
+          ('mqtt_uri', 128), ('mqtt_user', 64), ('mqtt_pass', 64), ('mqtt_cid', 33))
+FIELDS = COMMON + (('t_energy', 96),)          # V3 (HLC3): one energy update topic (#104)
+# Older records held one topic per signal; they are read for their connection settings only.
+LEGACY_FIELDS = {b'HLC1': COMMON + tuple((k, 96) for k in LEGACY_TOPICS[:4]),
+                 b'HLC2': COMMON + tuple((k, 96) for k in LEGACY_TOPICS)}
+RECORD_FIELDS = {b'HLC3': FIELDS, **LEGACY_FIELDS}
+RECORD_SIZE = {tag: 4 + sum(width for _, width in fields) for tag, fields in RECORD_FIELDS.items()}
 PAGE_SIZE = 4096
 ENTRY_SIZE = 32
 
@@ -37,11 +39,13 @@ def unpack_record(data):
     require(RECORD_SIZE.get(bytes(data[:4])) == len(data))
     position = 4
     config = {}
-    for key, width in (V1_FIELDS if data[:4] == b'HLC1' else FIELDS):
+    for key, width in RECORD_FIELDS[bytes(data[:4])]:
         raw = data[position:position+width]
         position += width
         value, terminator, rest = raw.partition(b'\0')
         require(terminator and not any(rest))
+        if key in LEGACY_TOPICS:
+            continue
         if key == 'hb_ms' or key not in OPTIONAL or value:
             config[key] = value.decode('ascii')
     return config
@@ -139,7 +143,7 @@ def decode_partition(image):
                 require(False)
         else:
             require(typ == 0x21 and chunk == 255 and key not in legacy and
-                    key in {k for k, _ in FIELDS} | {'transport'})
+                    key in {k for k, _ in FIELDS} | set(LEGACY_TOPICS) | {'transport'})
             require(data.endswith(b'\0') and b'\0' not in data[:-1])
             legacy[key] = data[:-1].decode('ascii')
     if 'live_pending' in records:

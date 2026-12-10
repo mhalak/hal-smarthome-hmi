@@ -11,8 +11,7 @@ from live_mqtt_provision import config_rows, write_csv, load_config, export_yaml
 class LiveProvisionTests(unittest.TestCase):
     GOOD = dict(wifi_ssid="Example WiFi", wifi_pass="example-password",
                 mqtt_uri="mqtts://broker.example:8883", mqtt_user="read-only",
-                mqtt_pass="example,secret", t_hb="example/hb", t0="example/pv",
-                t1="example/grid", t2="example/house")
+                mqtt_pass="example,secret", t_energy="example/energy")
 
     def test_dedicated_telemetry_namespace(self):
         rows = config_rows(self.GOOD)
@@ -25,7 +24,8 @@ class LiveProvisionTests(unittest.TestCase):
 
     def test_bad_inputs(self):
         for patch in (dict(mqtt_prefix="example/control"), dict(transport="modbus_rtu"),
-                      dict(t1="example/+"), dict(t1="example/pv"), dict(t0=""),
+                      dict(t_energy="example/+"), dict(t_energy="example/#"), dict(t_energy=""),
+                      dict(t_energy="has space"), dict(t1="example/+"), dict(t0=""), dict(t9="example/x"),
                       dict(mqtt_uri="mqtt://user:password@host"), dict(mqtt_uri="mqtts://host:0"),
                       dict(mqtt_pass=""), dict(wifi_pass="short"), dict(hb_ms=999),
                       dict(mqtt_cid="invalid/id"), dict(mqtt_pass="line\nbreak"),
@@ -35,15 +35,16 @@ class LiveProvisionTests(unittest.TestCase):
         for key in ("wifi_ssid", "wifi_pass", "mqtt_uri", "mqtt_user"):
             with self.subTest(missing=key), self.assertRaises(ValueError):
                 config_rows({k:v for k,v in self.GOOD.items() if k != key})
-        # The heartbeat topic is optional: without it every telemetry message proves liveness.
-        self.assertNotIn("t_hb", config_rows({k:v for k,v in self.GOOD.items() if k != "t_hb"}))
+        # Older per-signal and heartbeat topics are accepted in an input and dropped (#104).
+        old = {**self.GOOD, "t_hb": "example/hb", "t0": "example/pv", "t8": "example/l3_power"}
+        self.assertEqual(config_rows(old), config_rows(self.GOOD))
 
     def test_broker_only_configuration(self):
         basic = {key: self.GOOD[key] for key in ("wifi_ssid", "wifi_pass", "mqtt_uri")}
         self.assertEqual(config_rows(basic), {**basic, "transport": "mqtt", "hb_ms": "30000"})
         self.assertNotIn("mqtt_pass", export_yaml(basic))
-        self.assertNotIn("t_hb", config_rows({**basic, "t1": "example/grid"}))
-        self.assertIn("t1", config_rows({**basic, "t1": "example/grid", "t_hb": "example/hb"}))
+        self.assertNotIn("t_energy", config_rows(basic))
+        self.assertIn("t_energy", config_rows({**basic, "t_energy": "example/energy"}))
 
     def test_yaml_roundtrip_and_redaction(self):
         import tempfile

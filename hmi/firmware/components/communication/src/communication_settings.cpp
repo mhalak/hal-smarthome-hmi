@@ -189,13 +189,18 @@ static comm_error_t load_settings(comm_settings_t *out, comm_kv_get_fn get, void
         /* The serial line is part of the assignment even though the adapter does not use it. */
         if (out->rtu_baud == 0 || out->rtu_parity == COMM_PARITY_UNSET) return COMM_ERR_UNASSIGNED_RTU;
     } else {
-        comm_error_t e = load_topic(get, ctx, "t_hb", out->heartbeat_topic, &out->mapping.mqtt_heartbeat_topic);
+        comm_error_t e = load_topic(get, ctx, "t_energy", out->energy_topic, &out->mapping.mqtt_energy_topic);
         if (e != COMM_OK) return e;
-        for (int i = 0; i < out->mapping.signal_count; i++) {
-            char key[16];                                  /* "t" + any int + NUL: no truncation whatever the count */
-            snprintf(key, sizeof key, "t%d", i);
-            e = load_topic(get, ctx, key, out->topics[i], &out->signals[i].mqtt_topic);
+        /* Live telemetry has one topic (#104): the per-signal and heartbeat keys are not read there. */
+        if (!live_mqtt) {
+            e = load_topic(get, ctx, "t_hb", out->heartbeat_topic, &out->mapping.mqtt_heartbeat_topic);
             if (e != COMM_OK) return e;
+            for (int i = 0; i < out->mapping.signal_count; i++) {
+                char key[16];                              /* "t" + any int + NUL: no truncation whatever the count */
+                snprintf(key, sizeof key, "t%d", i);
+                e = load_topic(get, ctx, key, out->topics[i], &out->signals[i].mqtt_topic);
+                if (e != COMM_OK) return e;
+            }
         }
         e = load_network(&out->net, get, ctx);
         if (e != COMM_OK) return e;

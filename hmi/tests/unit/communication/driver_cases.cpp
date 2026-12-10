@@ -42,7 +42,7 @@ static void settings() {
     const Kv rtu_ok[] = {{"rtu_slave", "17"}, {"rtu_base", "100"}, {"rtu_baud", "19200"}, {"rtu_par", "even"}, {"hb_ms", "20000"}};
     CHECK(load(&st, rtu_ok) == COMM_OK);
     CHECK(st.config.heartbeat_timeout_ms == 20000 && st.rtu_baud == 19200 && st.rtu_parity == COMM_PARITY_EVEN);
-    CHECK(st.mapping.rtu_slave_address == 17 && st.mapping.rtu_bank_base == 100 && st.mapping.signal_count == 9);
+    CHECK(st.mapping.rtu_slave_address == 17 && st.mapping.rtu_bank_base == 100 && st.mapping.signal_count == 15);
     smarthome::CommunicationAdapter a;
     CHECK(a.start(withreg(st.config), 0) == COMM_OK);          // the loaded config is directly usable
     a.stop(0);
@@ -84,15 +84,15 @@ static void settings() {
     // MQTT: topics by signal index in mapping order; exact topics only. Outside live mode every mapped signal,
     // including the per-phase readings, needs a topic.
     const Kv mq_ok[] = {{"transport", "mqtt"}, {"t_hb", "site/a/hb"}, {"t0", "site/a/pv"}, {"t1", "site/a/grid"}, {"t2", "site/a/house"},
-        {"t3", "site/a/l1a"}, {"t4", "site/a/l2a"}, {"t5", "site/a/l3a"}, {"t6", "site/a/l1w"}, {"t7", "site/a/l2w"}, {"t8", "site/a/l3w"}};
+        {"t3", "site/a/l1a"}, {"t4", "site/a/l2a"}, {"t5", "site/a/l3a"}, {"t6", "site/a/l1w"}, {"t7", "site/a/l2w"}, {"t8", "site/a/l3w"},
+        {"t9", "site/a/pvd"}, {"t10", "site/a/housed"}, {"t11", "site/a/vt"}, {"t12", "site/a/nt"}, {"t13", "site/a/batw"}, {"t14", "site/a/soc"}};
     CHECK(load(&st, mq_ok) == COMM_OK && st.config.transport == COMM_TRANSPORT_MQTT);
     CHECK(!std::strcmp(st.mapping.signals[1].mqtt_topic, "site/a/grid") && !std::strcmp(st.mapping.mqtt_heartbeat_topic, "site/a/hb"));
     CHECK(a.start(withreg(st.config), 0) == COMM_OK); a.stop(0);
     // Live telemetry commissioning allows a broker-only connection and rejects RTU and named operations.
     CHECK(comm_live_mqtt_validate(nullptr) == COMM_ERR_SETTING);
     CHECK(comm_live_mqtt_validate(&st) == COMM_ERR_NETWORK);
-    const Kv live[] = {{"transport", "mqtt"}, {"t_hb", "test/hb"}, {"t0", "test/pv"},
-        {"t1", "test/grid"}, {"t2", "test/house"}, {"t3", "test/l1a"}, {"t4", "test/l2a"}, {"t5", "test/l3a"}, {"t6", "test/l1w"}, {"t7", "test/l2w"}, {"t8", "test/l3w"}, {"wifi_ssid", "test-network"},
+    const Kv live[] = {{"transport", "mqtt"}, {"t_energy", "test/energy"}, {"wifi_ssid", "test-network"},
         {"mqtt_uri", "mqtts://broker.example"}, {"mqtt_user", "reader"}, {"mqtt_pass", "test-secret"}};
     CHECK(load(&st, live) == COMM_OK);
     CHECK(comm_live_mqtt_validate(&st) == COMM_OK);
@@ -105,7 +105,7 @@ static void settings() {
         {"mqtt_uri", "mqtt://192.168.1.25:1883"}};
     Store broker_store = {broker_only, sizeof broker_only / sizeof broker_only[0]};
     CHECK(comm_settings_load_live_mqtt(&st, get, &broker_store) == COMM_OK);
-    CHECK(st.mapping.mqtt_heartbeat_topic == nullptr && st.signals[0].mqtt_topic == nullptr);
+    CHECK(st.mapping.mqtt_heartbeat_topic == nullptr && st.mapping.mqtt_energy_topic == nullptr && st.signals[0].mqtt_topic == nullptr);
     CHECK(a.start(withreg(st.config), 0, true) == COMM_OK);
     a.stop(0);
     CHECK(load(&st, broker_only) == COMM_ERR_UNASSIGNED_MQTT);
@@ -115,14 +115,6 @@ static void settings() {
     CHECK(load(&st, mq_missing) == COMM_ERR_UNASSIGNED_MQTT);
     const Kv mq_nohb[] = {{"transport", "mqtt"}, {"t0", "a"}, {"t1", "b"}, {"t2", "c"}};
     CHECK(load(&st, mq_nohb) == COMM_ERR_UNASSIGNED_MQTT);
-    // Live telemetry does not need a heartbeat topic: any telemetry message proves liveness.
-    const Kv live_nohb[] = {{"transport", "mqtt"}, {"t1", "site/a/grid"}, {"t2", "site/a/house"},
-        {"wifi_ssid", "test-network"}, {"mqtt_uri", "mqtt://192.168.1.25:1883"}};
-    Store live_nohb_store = {live_nohb, sizeof live_nohb / sizeof live_nohb[0]};
-    CHECK(comm_settings_load_live_mqtt(&st, get, &live_nohb_store) == COMM_OK);
-    CHECK(st.mapping.mqtt_heartbeat_topic == nullptr && !std::strcmp(st.signals[1].mqtt_topic, "site/a/grid"));
-    CHECK(a.start(withreg(st.config), 0, true) == COMM_OK);
-    a.stop(0);
     const Kv mq_dup[] = {{"transport", "mqtt"}, {"t_hb", "a"}, {"t0", "a"}, {"t1", "b"}, {"t2", "c"}};
     CHECK(load(&st, mq_dup) == COMM_ERR_DUPLICATE_ID);
     const char *bad_topics[] = {"site/#", "site/+/pv", "", "site/pv\n", "site/pv\x01"};
