@@ -19,6 +19,7 @@ VERSION = 1
 MAX_PAYLOAD = 2048
 MAX_CONSUMERS = 8
 MAX_NAME = 20
+MAX_DEPTH = 8   # the message object is level 1
 TIMEOUT_MS = (1000, 600000)
 # Field: (minimum, maximum, decimals). Integer fields allow no decimals.
 FIELDS = {
@@ -67,6 +68,14 @@ def _constant(name):
     raise _Reject("non-finite number")
 
 
+def _depth(value):
+    if isinstance(value, dict):
+        return 1 + max((_depth(v) for v in value.values()), default=0)
+    if isinstance(value, list):
+        return 1 + max((_depth(v) for v in value), default=0)
+    return 0
+
+
 def _decode(payload):
     """Parse the payload or raise _Reject. Numbers stay as _Num."""
     if len(payload) > MAX_PAYLOAD:
@@ -75,13 +84,17 @@ def _decode(payload):
         text = payload.decode("utf-8")
     except UnicodeDecodeError:
         raise _Reject("payload is not UTF-8") from None
-    if text.startswith("﻿"):
+    if text.startswith("\ufeff"):
         raise _Reject("byte order mark")
     try:
         message = json.loads(text, object_pairs_hook=_pairs, parse_int=_Num, parse_float=_Num,
                              parse_constant=_constant)
     except json.JSONDecodeError:
         raise _Reject("payload is not one JSON value") from None
+    except RecursionError:
+        raise _Reject("nesting deeper than %d levels" % MAX_DEPTH) from None
+    if _depth(message) > MAX_DEPTH:
+        raise _Reject("nesting deeper than %d levels" % MAX_DEPTH)
     if not isinstance(message, dict):
         raise _Reject("message is not an object")
     version = message.get("v")

@@ -1,0 +1,446 @@
+// Consumer of smarthome.energy.update/1 (#104): one strict JSON message with every
+// live energy value. A small recursive-descent parser instead of a general JSON
+// library, because the contract needs what libraries discard: the source text of
+// each number (decimals are counted, never rounded), duplicate keys at every level,
+// a nesting limit and exact UTF-8 rules. Behaviour is fixed by the shared fixtures
+// and the Python reference consumer tools/energy_update.py.
+#include "communication_energy_update.h"
+
+#include <cmath>
+#include <cstring>
+
+namespace {
+
+struct Limits { int64_t low, high; uint8_t decimals; };
+
+const char *const kKeys[ENERGY_UPDATE_FIELD_COUNT] = {
+    "pv_w", "grid_w", "house_w", "l1_a", "l2_a", "l3_a", "l1_w", "l2_w", "l3_w",
+    "pv_today_kwh", "house_today_kwh", "vt_kwh", "nt_kwh", "battery_w", "battery_pct"};
+const Limits kLimits[ENERGY_UPDATE_FIELD_COUNT] = {
+    {0, 1000000, 0}, {-1000000, 1000000, 0}, {0, 1000000, 0},
+    {0, 1000, 1}, {0, 1000, 1}, {0, 1000, 1},
+    {-1000000, 1000000, 0}, {-1000000, 1000000, 0}, {-1000000, 1000000, 0},
+    {0, 1000000, 3}, {0, 1000000, 3}, {0, 1000000, 3}, {0, 1000000, 3},
+    {-1000000, 1000000, 0}, {0, 100, 1}};
+const Limits kConsumerPower = {0, 1000000, 0};
+const int64_t kPow10[] = {1, 10, 100, 1000};
+
+enum Kind { kAbsent, kNull, kBool, kNumber, kString, kContainer, kList };
+
+// One captured value: only numbers keep their source text.
+struct Scalar {
+    Kind kind = kAbsent;
+    const uint8_t *text = nullptr;
+    size_t length = 0;
+};
+
+struct Entry {
+    bool shaped = false;              // an object with exactly "name" and "w"
+    bool name_ok = false;             // 1..20 printable ASCII characters
+    char name[ENERGY_UPDATE_NAME_MAX + 1] = {};
+    Scalar power;
+};
+
+bool utf8_valid(const uint8_t *p, size_t n)
+{
+    size_t i = 0;
+    while (i < n) {
+        const uint8_t c = p[i];
+        if (c < 0x80) { i++; continue; }
+        size_t extra;
+        uint8_t lo = 0x80, hi = 0xBF;
+        if (c >= 0xC2 && c <= 0xDF) extra = 1;
+        else if (c == 0xE0) { extra = 2; lo = 0xA0; }
+        else if ((c >= 0xE1 && c <= 0xEC) || c == 0xEE || c == 0xEF) extra = 2;
+        else if (c == 0xED) { extra = 2; hi = 0x9F; }
+        else if (c == 0xF0) { extra = 3; lo = 0x90; }
+        else if (c >= 0xF1 && c <= 0xF3) extra = 3;
+        else if (c == 0xF4) { extra = 3; hi = 0x8F; }
+        else return false;
+        if (n - i <= extra) return false;
+        if (p[i + 1] < lo || p[i + 1] > hi) return false;
+        for (size_t k = 2; k <= extra; k++)
+            if (p[i + k] < 0x80 || p[i + k] > 0xBF) return false;
+        i += extra + 1;
+    }
+    return true;
+}
+
+int hex(uint8_t c)
+{
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+class Parser {
+public:
+    Parser(const uint8_t *p, size_t n, energy_update_scratch_t *s) : p_(p), end_(p + n), s_(s) {}
+
+    // Parses the whole message; false means it is rejected.
+    bool message(Scalar *version, Scalar fields[ENERGY_UPDATE_FIELD_COUNT], Kind *consumers,
+                 Entry entries[ENERGY_UPDATE_MAX_CONSUMERS], size_t *entry_count)
+    {
+        consumers_ = consumers;
+        entries_ = entries;
+        entry_count_ = entry_count;
+        ws();
+        if (!peek('{')) return false;
+        const bool ok = object(1, [&](const char *key, size_t len) -> bool {
+            if (len == 1 && key[0] == 'v') return capture(2, version);
+            for (int i = 0; i < ENERGY_UPDATE_FIELD_COUNT; i++)
+                if (equal(key, len, kKeys[i])) return capture(2, &fields[i]);
+            if (equal(key, len, "consumers")) return consumer_list(2);
+            return false;                                       // unknown key: out of contract
+        });
+        if (!ok) return false;
+        ws();
+        return p_ == end_;
+    }
+
+private:
+    static bool equal(const char *key, size_t len, const char *name)
+    {
+        return std::strlen(name) == len && !std::memcmp(key, name, len);
+    }
+    bool peek(char c) const { return p_ < end_ && *p_ == (uint8_t)c; }
+    void ws()
+    {
+        while (p_ < end_ && (*p_ == ' ' || *p_ == '\t' || *p_ == '\n' || *p_ == '\r')) p_++;
+    }
+    bool expect(char c)
+    {
+        ws();
+        if (!peek(c)) return false;
+        p_++;
+        return true;
+    }
+    bool literal(const char *word)
+    {
+        const size_t n = std::strlen(word);
+        if ((size_t)(end_ - p_) < n || std::memcmp(p_, word, n)) return false;
+        p_ += n;
+        return true;
+    }
+
+    bool put(uint32_t cp)
+    {
+        uint8_t b[4];
+        size_t n;
+        if (cp < 0x80) { b[0] = (uint8_t)cp; n = 1; }
+        else if (cp < 0x800) { b[0] = (uint8_t)(0xC0 | cp >> 6); b[1] = (uint8_t)(0x80 | (cp & 0x3F)); n = 2; }
+        else if (cp < 0x10000) {
+            b[0] = (uint8_t)(0xE0 | cp >> 12); b[1] = (uint8_t)(0x80 | ((cp >> 6) & 0x3F));
+            b[2] = (uint8_t)(0x80 | (cp & 0x3F)); n = 3;
+        } else {
+            b[0] = (uint8_t)(0xF0 | cp >> 18); b[1] = (uint8_t)(0x80 | ((cp >> 12) & 0x3F));
+            b[2] = (uint8_t)(0x80 | ((cp >> 6) & 0x3F)); b[3] = (uint8_t)(0x80 | (cp & 0x3F)); n = 4;
+        }
+        if (used_ + n > sizeof s_->arena) return false;
+        std::memcpy(s_->arena + used_, b, n);
+        used_ += n;
+        return true;
+    }
+    bool hex4(uint32_t *out)
+    {
+        if (end_ - p_ < 4) return false;
+        uint32_t v = 0;
+        for (int i = 0; i < 4; i++) {
+            const int h = hex(p_[i]);
+            if (h < 0) return false;
+            v = v << 4 | (uint32_t)h;
+        }
+        p_ += 4;
+        *out = v;
+        return true;
+    }
+    // A string at the cursor. With keep, its decoded UTF-8 is appended to the arena
+    // (surrogate pairs combined; a lone surrogate is kept as its own code point).
+    bool string(bool keep)
+    {
+        if (!peek('"')) return false;
+        p_++;
+        while (p_ < end_) {
+            const uint8_t c = *p_++;
+            if (c == '"') return true;
+            if (c < 0x20) return false;
+            if (c != '\\') {
+                if (keep && !put_byte(c)) return false;
+                continue;
+            }
+            if (p_ >= end_) return false;
+            const uint8_t e = *p_++;
+            uint32_t cp;
+            switch (e) {
+            case '"': cp = '"'; break;
+            case '\\': cp = '\\'; break;
+            case '/': cp = '/'; break;
+            case 'b': cp = '\b'; break;
+            case 'f': cp = '\f'; break;
+            case 'n': cp = '\n'; break;
+            case 'r': cp = '\r'; break;
+            case 't': cp = '\t'; break;
+            case 'u': {
+                if (!hex4(&cp)) return false;
+                uint32_t low;
+                if (cp >= 0xD800 && cp <= 0xDBFF && end_ - p_ >= 6 && p_[0] == '\\' && p_[1] == 'u') {
+                    const uint8_t *mark = p_;
+                    p_ += 2;
+                    if (hex4(&low) && low >= 0xDC00 && low <= 0xDFFF) cp = 0x10000 + ((cp - 0xD800) << 10) + (low - 0xDC00);
+                    else p_ = mark;                              // not a pair: the next escape stands alone
+                }
+                break;
+            }
+            default: return false;
+            }
+            if (keep && !put(cp)) return false;
+        }
+        return false;
+    }
+    bool put_byte(uint8_t c)
+    {
+        if (used_ >= sizeof s_->arena) return false;
+        s_->arena[used_++] = (char)c;
+        return true;
+    }
+    bool number(Scalar *out)
+    {
+        const uint8_t *start = p_;
+        if (peek('-')) p_++;
+        if (peek('0')) p_++;
+        else if (p_ < end_ && *p_ >= '1' && *p_ <= '9') { while (p_ < end_ && *p_ >= '0' && *p_ <= '9') p_++; }
+        else return false;
+        if (peek('.')) {
+            p_++;
+            if (!(p_ < end_ && *p_ >= '0' && *p_ <= '9')) return false;
+            while (p_ < end_ && *p_ >= '0' && *p_ <= '9') p_++;
+        }
+        if (peek('e') || peek('E')) {
+            p_++;
+            if (peek('+') || peek('-')) p_++;
+            if (!(p_ < end_ && *p_ >= '0' && *p_ <= '9')) return false;
+            while (p_ < end_ && *p_ >= '0' && *p_ <= '9') p_++;
+        }
+        if (out) { out->kind = kNumber; out->text = start; out->length = (size_t)(p_ - start); }
+        return true;
+    }
+    // Any value; `level` is the nesting level it has if it is an array or object.
+    bool capture(int level, Scalar *out)
+    {
+        ws();
+        if (p_ >= end_) return false;
+        Scalar ignored;
+        Scalar *s = out ? out : &ignored;
+        *s = Scalar();
+        switch (*p_) {
+        case '"': s->kind = kString; return string(false);
+        case '{': s->kind = kContainer; return object(level, [&](const char *, size_t) { return capture(level + 1, nullptr); });
+        case '[': s->kind = kContainer; return array(level, [&](size_t) { return capture(level + 1, nullptr); });
+        case 't': s->kind = kBool; return literal("true");
+        case 'f': s->kind = kBool; return literal("false");
+        case 'n': s->kind = kNull; return literal("null");
+        default: return number(s);
+        }
+    }
+    template <class Member>
+    bool object(int level, Member &&member)
+    {
+        if (level > ENERGY_UPDATE_MAX_DEPTH || !expect('{')) return false;
+        const size_t keys_mark = keys_, arena_mark = used_;
+        bool ok = true;
+        ws();
+        if (peek('}')) p_++;
+        else {
+            for (;;) {
+                ws();
+                const size_t start = used_;
+                if (keys_ >= ENERGY_UPDATE_MAX_KEYS || !string(true)) { ok = false; break; }
+                const size_t len = used_ - start;
+                for (size_t k = keys_mark; k < keys_; k++)
+                    if (s_->key_length[k] == len && !std::memcmp(s_->arena + s_->key_offset[k], s_->arena + start, len)) {
+                        ok = false;                             // duplicate key
+                        break;
+                    }
+                if (!ok) break;
+                s_->key_offset[keys_] = (uint16_t)start;
+                s_->key_length[keys_] = (uint16_t)len;
+                keys_++;
+                if (!expect(':') || !member(s_->arena + start, len)) { ok = false; break; }
+                ws();
+                if (peek(',')) { p_++; continue; }
+                if (peek('}')) { p_++; break; }
+                ok = false;
+                break;
+            }
+        }
+        keys_ = keys_mark;
+        used_ = arena_mark;
+        return ok;
+    }
+    template <class Element>
+    bool array(int level, Element &&element)
+    {
+        if (level > ENERGY_UPDATE_MAX_DEPTH || !expect('[')) return false;
+        ws();
+        if (peek(']')) { p_++; return true; }
+        for (size_t i = 0;; i++) {
+            if (!element(i)) return false;
+            ws();
+            if (peek(',')) { p_++; continue; }
+            if (peek(']')) { p_++; return true; }
+            return false;
+        }
+    }
+    // The consumers value: null is missing, a list is checked entry by entry,
+    // anything else makes the list invalid (but must still be well formed).
+    bool consumer_list(int level)
+    {
+        ws();
+        if (!peek('[')) {
+            Scalar s;
+            if (!capture(level, &s)) return false;
+            *consumers_ = s.kind == kNull ? kNull : kContainer;
+            return true;
+        }
+        *consumers_ = kList;
+        return array(level, [&](size_t i) { return consumer(level + 1, i); });
+    }
+    bool consumer(int level, size_t index)
+    {
+        Entry scratch_entry;
+        Entry *e = index < ENERGY_UPDATE_MAX_CONSUMERS ? &entries_[index] : &scratch_entry;
+        *e = Entry();
+        *entry_count_ = index + 1;
+        ws();
+        if (!peek('{')) return capture(level, nullptr);
+        bool has_name = false, has_power = false, other = false;
+        const bool ok = object(level, [&](const char *key, size_t len) -> bool {
+            if (equal(key, len, "name")) {
+                has_name = true;
+                ws();
+                if (!peek('"')) return capture(level + 1, nullptr);
+                const size_t start = used_;
+                if (!string(true)) return false;
+                const size_t n = used_ - start;
+                bool printable = n >= 1 && n <= ENERGY_UPDATE_NAME_MAX;
+                for (size_t k = 0; printable && k < n; k++)
+                    printable = s_->arena[start + k] >= 0x20 && s_->arena[start + k] <= 0x7E;
+                if (printable) { std::memcpy(e->name, s_->arena + start, n); e->name[n] = 0; }
+                e->name_ok = printable;
+                used_ = start;
+                return true;
+            }
+            if (equal(key, len, "w")) { has_power = true; return capture(level + 1, &e->power); }
+            other = true;
+            return capture(level + 1, nullptr);
+        });
+        e->shaped = has_name && has_power && !other;
+        return ok;
+    }
+
+    const uint8_t *p_, *end_;
+    energy_update_scratch_t *s_;
+    size_t used_ = 0, keys_ = 0;
+    Kind *consumers_ = nullptr;
+    Entry *entries_ = nullptr;
+    size_t *entry_count_ = nullptr;
+};
+
+energy_update_value_t evaluate(const Scalar &s, const Limits &l)
+{
+    const energy_update_value_t invalid = {ENERGY_UPDATE_INVALID, NAN};
+    if (s.kind == kAbsent || s.kind == kNull) return {ENERGY_UPDATE_MISSING, NAN};
+    if (s.kind != kNumber) return invalid;
+    const uint8_t *c = s.text, *end = s.text + s.length;
+    const bool negative = *c == '-';
+    if (negative) c++;
+    int64_t whole = 0;
+    int digits = 0;
+    for (; c < end && *c >= '0' && *c <= '9'; c++) {
+        if (++digits > 12) return invalid;                      // far beyond every range
+        whole = whole * 10 + (*c - '0');
+    }
+    int64_t fraction = 0;
+    int decimals = 0;
+    if (c < end && *c == '.')
+        for (c++; c < end && *c >= '0' && *c <= '9'; c++) {
+            if (++decimals > l.decimals) return invalid;        // never rounded
+            fraction = fraction * 10 + (*c - '0');
+        }
+    if (c != end) return invalid;                               // exponent notation
+    int64_t scaled = whole * kPow10[l.decimals] + fraction * kPow10[l.decimals - decimals];
+    if (negative) scaled = -scaled;
+    if (scaled < l.low * kPow10[l.decimals] || scaled > l.high * kPow10[l.decimals]) return invalid;
+    return {ENERGY_UPDATE_VALID, l.decimals ? (double)scaled / (double)kPow10[l.decimals] : (double)scaled};
+}
+
+void fill(energy_update_t *out, energy_update_state_t state)
+{
+    std::memset(out, 0, sizeof *out);
+    for (int i = 0; i < ENERGY_UPDATE_FIELD_COUNT; i++) out->fields[i] = {state, NAN};
+    out->consumers_state = state;
+}
+
+}  // namespace
+
+extern "C" {
+
+const char *energy_update_field_key(energy_update_field_t field)
+{
+    return (unsigned)field < ENERGY_UPDATE_FIELD_COUNT ? kKeys[field] : nullptr;
+}
+
+void energy_update_clear(energy_update_t *out)
+{
+    if (out) fill(out, ENERGY_UPDATE_MISSING);
+}
+
+void energy_update_expire(energy_update_t *u)
+{
+    if (!u) return;
+    for (int i = 0; i < ENERGY_UPDATE_FIELD_COUNT; i++)
+        if (u->fields[i].state != ENERGY_UPDATE_MISSING) u->fields[i] = {ENERGY_UPDATE_STALE, NAN};
+    if (u->consumers_state != ENERGY_UPDATE_MISSING) {
+        u->consumers_state = ENERGY_UPDATE_STALE;
+        u->consumer_count = 0;
+    }
+}
+
+bool energy_update_parse(const uint8_t *payload, size_t size, energy_update_scratch_t *scratch, energy_update_t *out)
+{
+    if (!out) return false;
+    fill(out, ENERGY_UPDATE_INVALID);
+    if (!payload || !scratch || size == 0 || size > ENERGY_UPDATE_MAX_PAYLOAD || !utf8_valid(payload, size)) return false;
+    if (size >= 3 && payload[0] == 0xEF && payload[1] == 0xBB && payload[2] == 0xBF) return false;   // byte order mark
+    Scalar version, fields[ENERGY_UPDATE_FIELD_COUNT];
+    Kind consumers = kAbsent;
+    Entry entries[ENERGY_UPDATE_MAX_CONSUMERS];
+    size_t entry_count = 0;
+    Parser parser(payload, size, scratch);
+    if (!parser.message(&version, fields, &consumers, entries, &entry_count)) return false;
+    if (version.kind != kNumber || version.length != 1 || version.text[0] != '0' + ENERGY_UPDATE_VERSION) return false;
+
+    out->accepted = true;
+    for (int i = 0; i < ENERGY_UPDATE_FIELD_COUNT; i++) out->fields[i] = evaluate(fields[i], kLimits[i]);
+    if (consumers == kAbsent || consumers == kNull) {
+        out->consumers_state = ENERGY_UPDATE_MISSING;
+        return true;
+    }
+    out->consumers_state = ENERGY_UPDATE_INVALID;
+    if (consumers != kList || entry_count > ENERGY_UPDATE_MAX_CONSUMERS) return true;
+    for (size_t i = 0; i < entry_count; i++) {
+        if (!entries[i].shaped || !entries[i].name_ok) return true;
+        for (size_t k = 0; k < i; k++)
+            if (!std::strcmp(entries[i].name, entries[k].name)) return true;
+    }
+    for (size_t i = 0; i < entry_count; i++) {
+        std::memcpy(out->consumers[i].name, entries[i].name, sizeof entries[i].name);
+        out->consumers[i].power = evaluate(entries[i].power, kConsumerPower);
+    }
+    out->consumer_count = (uint8_t)entry_count;
+    out->consumers_state = ENERGY_UPDATE_VALID;
+    return true;
+}
+
+}  // extern "C"

@@ -62,6 +62,7 @@ Values are never rounded or clamped: `3200.0` for an integer field is invalid. `
 
 - is larger than 2048 bytes, or is not UTF-8 (a byte order mark is not allowed);
 - is not exactly one JSON object (trailing data, an array, a syntax error, `NaN` or `Infinity`);
+- nests arrays and objects deeper than eight levels, counting the message object as the first;
 - has a duplicate key anywhere, including inside a consumer;
 - has no `v`, or `v` is not the integer `1` (`1.0` and `"1"` are rejected);
 - has a key that is not in the table above. An unknown key means the producer is out of contract; adding a field needs a new contract version.
