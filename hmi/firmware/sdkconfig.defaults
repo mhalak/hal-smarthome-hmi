@@ -11,6 +11,12 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
+# Keep the RGB panel fed while the flash is written (#96): code and rodata run
+# from PSRAM so flash writes leave the cache usable, the LCD ISR stays
+# IRAM-safe, and the DMA restarts every vertical blank to end a desync.
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_LCD_RGB_ISR_IRAM_SAFE=y
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
 CONFIG_FREERTOS_HZ=1000
 # UI construction runs synchronously on app_main before the LVGL task owns rendering.
 # Reserve startup headroom and retain overflow detection in every variant (#12).
