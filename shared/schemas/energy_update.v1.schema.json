@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "smarthome.energy.update/1",
+  "title": "SmartHome live energy update v1 (one MQTT message)",
+  "description": "One non-retained MQTT message carries every live energy value. The payload is at most 2048 bytes of UTF-8 JSON without duplicate keys; numbers are plain decimals (no exponent) with at most x-decimals digits after the point. Missing key or null = unavailable, never zero. Freshness is the message's arrival time (see hmi/docs/architecture/energy-update-contract.md).",
+  "type": "object",
+  "required": [
+    "v"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1,
+      "type": "integer",
+      "description": "Contract version; anything else rejects the message."
+    },
+    "pv_w": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000000,
+      "x-decimals": 0,
+      "description": "PV power, W; null = unavailable."
+    },
+    "grid_w": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": -1000000,
+      "maximum": 1000000,
+      "x-decimals": 0,
+      "description": "Grid power, W; positive import, negative export; null = unavailable."
+    },
+    "house_w": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000000,
+      "x-decimals": 0,
+      "description": "House consumption, W; null = unavailable."
+    },
+    "l1_a": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000,
+      "x-decimals": 1,
+      "description": "L1 current, A; null = unavailable."
+    },
+    "l2_a": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000,
+      "x-decimals": 1,
+      "description": "L2 current, A; null = unavailable."
+    },
+    "l3_a": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000,
+      "x-decimals": 1,
+      "description": "L3 current, A; null = unavailable."
+    },
+    "l1_w": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": -1000000,
+      "maximum": 1000000,
+      "x-decimals": 0,
+      "description": "L1 active power, W; positive import; null = unavailable."
+    },
+    "l2_w": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": -1000000,
+      "maximum": 1000000,
+      "x-decimals": 0,
+      "description": "L2 active power, W; positive import; null = unavailable."
+    },
+    "l3_w": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": -1000000,
+      "maximum": 1000000,
+      "x-decimals": 0,
+      "description": "L3 active power, W; positive import; null = unavailable."
+    },
+    "pv_today_kwh": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000000,
+      "x-decimals": 3,
+      "description": "PV energy produced today, kWh; null = unavailable."
+    },
+    "house_today_kwh": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000000,
+      "x-decimals": 3,
+      "description": "House energy used today, kWh; null = unavailable."
+    },
+    "vt_kwh": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000000,
+      "x-decimals": 3,
+      "description": "High tariff import register (VT), kWh; null = unavailable."
+    },
+    "nt_kwh": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 1000000,
+      "x-decimals": 3,
+      "description": "Low tariff import register (NT), kWh; null = unavailable."
+    },
+    "battery_w": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": -1000000,
+      "maximum": 1000000,
+      "x-decimals": 0,
+      "description": "Battery power, W; positive discharge, negative charge; null = unavailable."
+    },
+    "battery_pct": {
+      "type": [
+        "number",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 100,
+      "x-decimals": 1,
+      "description": "Battery state of charge, %; null = unavailable."
+    },
+    "consumers": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "maxItems": 8,
+      "description": "Monitored loads, non-overlapping parts of the measured house consumption; a structural fault invalidates the whole list.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "w"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20,
+            "pattern": "^[ -~]+$",
+            "description": "Unique, printable ASCII."
+          },
+          "w": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0,
+            "maximum": 1000000,
+            "x-decimals": 0,
+            "description": "Power, W; null = unavailable."
+          }
+        }
+      }
+    }
+  }
+}

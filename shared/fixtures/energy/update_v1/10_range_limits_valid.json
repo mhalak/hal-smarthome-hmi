@@ -1,0 +1,74 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "10_range_limits_valid",
+  "description": "Range limits themselves are valid.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"pv_w\":1000000,\"grid_w\":-1000000,\"house_w\":1000000,\"l1_a\":1000,\"l2_a\":1000.0,\"l3_a\":0.1,\"l1_w\":-1000000,\"l2_w\":1000000,\"pv_today_kwh\":1000000,\"vt_kwh\":1000000.000,\"nt_kwh\":0.001,\"battery_w\":1000000,\"battery_pct\":100}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "valid",
+        "value": 1000000
+      },
+      "grid_w": {
+        "state": "valid",
+        "value": -1000000
+      },
+      "house_w": {
+        "state": "valid",
+        "value": 1000000
+      },
+      "l1_a": {
+        "state": "valid",
+        "value": 1000
+      },
+      "l2_a": {
+        "state": "valid",
+        "value": 1000
+      },
+      "l3_a": {
+        "state": "valid",
+        "value": 0.1
+      },
+      "l1_w": {
+        "state": "valid",
+        "value": -1000000
+      },
+      "l2_w": {
+        "state": "valid",
+        "value": 1000000
+      },
+      "l3_w": {
+        "state": "missing"
+      },
+      "pv_today_kwh": {
+        "state": "valid",
+        "value": 1000000
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "valid",
+        "value": 1000000
+      },
+      "nt_kwh": {
+        "state": "valid",
+        "value": 0.001
+      },
+      "battery_w": {
+        "state": "valid",
+        "value": 1000000
+      },
+      "battery_pct": {
+        "state": "valid",
+        "value": 100
+      }
+    },
+    "consumers": {
+      "state": "missing"
+    }
+  }
+}

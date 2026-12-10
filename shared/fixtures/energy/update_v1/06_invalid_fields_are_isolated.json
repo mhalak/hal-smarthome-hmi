@@ -1,0 +1,63 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "06_invalid_fields_are_isolated",
+  "description": "A bad field is invalid on its own; the other fields stay valid.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"pv_w\":-1,\"grid_w\":800,\"house_w\":-5,\"l1_a\":-0.1,\"l2_a\":5,\"pv_today_kwh\":-0.001}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "invalid"
+      },
+      "grid_w": {
+        "state": "valid",
+        "value": 800
+      },
+      "house_w": {
+        "state": "invalid"
+      },
+      "l1_a": {
+        "state": "invalid"
+      },
+      "l2_a": {
+        "state": "valid",
+        "value": 5
+      },
+      "l3_a": {
+        "state": "missing"
+      },
+      "l1_w": {
+        "state": "missing"
+      },
+      "l2_w": {
+        "state": "missing"
+      },
+      "l3_w": {
+        "state": "missing"
+      },
+      "pv_today_kwh": {
+        "state": "invalid"
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "missing"
+      },
+      "nt_kwh": {
+        "state": "missing"
+      },
+      "battery_w": {
+        "state": "missing"
+      },
+      "battery_pct": {
+        "state": "missing"
+      }
+    },
+    "consumers": {
+      "state": "missing"
+    }
+  }
+}

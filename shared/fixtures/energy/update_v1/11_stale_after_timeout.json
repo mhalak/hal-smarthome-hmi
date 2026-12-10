@@ -1,0 +1,61 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "11_stale_after_timeout",
+  "description": "No newer message for longer than the timeout: every present field is stale, absent ones stay missing.",
+  "timeout_ms": 30000,
+  "age_ms": 30001,
+  "payload": "{\"v\":1,\"pv_w\":1200,\"grid_w\":-1,\"house_w\":null,\"consumers\":[{\"name\":\"Heat pump\",\"w\":1200}]}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "stale"
+      },
+      "grid_w": {
+        "state": "stale"
+      },
+      "house_w": {
+        "state": "missing"
+      },
+      "l1_a": {
+        "state": "missing"
+      },
+      "l2_a": {
+        "state": "missing"
+      },
+      "l3_a": {
+        "state": "missing"
+      },
+      "l1_w": {
+        "state": "missing"
+      },
+      "l2_w": {
+        "state": "missing"
+      },
+      "l3_w": {
+        "state": "missing"
+      },
+      "pv_today_kwh": {
+        "state": "missing"
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "missing"
+      },
+      "nt_kwh": {
+        "state": "missing"
+      },
+      "battery_w": {
+        "state": "missing"
+      },
+      "battery_pct": {
+        "state": "missing"
+      }
+    },
+    "consumers": {
+      "state": "stale"
+    }
+  }
+}

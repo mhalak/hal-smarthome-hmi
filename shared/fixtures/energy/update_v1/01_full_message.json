@@ -1,0 +1,93 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "01_full_message",
+  "description": "Every field and three consumers, all valid; negative grid (export) and battery (charging).",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"pv_w\":3200,\"grid_w\":-1200,\"house_w\":2000,\"l1_a\":12.4,\"l2_a\":3.1,\"l3_a\":0,\"l1_w\":2800,\"l2_w\":700,\"l3_w\":0,\"pv_today_kwh\":18.6,\"house_today_kwh\":24.1,\"vt_kwh\":12345.678,\"nt_kwh\":8765.432,\"battery_w\":-1500,\"battery_pct\":72.5,\"consumers\":[{\"name\":\"Heat pump\",\"w\":1200},{\"name\":\"EV charger\",\"w\":0},{\"name\":\"Other\",\"w\":800}]}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "valid",
+        "value": 3200
+      },
+      "grid_w": {
+        "state": "valid",
+        "value": -1200
+      },
+      "house_w": {
+        "state": "valid",
+        "value": 2000
+      },
+      "l1_a": {
+        "state": "valid",
+        "value": 12.4
+      },
+      "l2_a": {
+        "state": "valid",
+        "value": 3.1
+      },
+      "l3_a": {
+        "state": "valid",
+        "value": 0
+      },
+      "l1_w": {
+        "state": "valid",
+        "value": 2800
+      },
+      "l2_w": {
+        "state": "valid",
+        "value": 700
+      },
+      "l3_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "pv_today_kwh": {
+        "state": "valid",
+        "value": 18.6
+      },
+      "house_today_kwh": {
+        "state": "valid",
+        "value": 24.1
+      },
+      "vt_kwh": {
+        "state": "valid",
+        "value": 12345.678
+      },
+      "nt_kwh": {
+        "state": "valid",
+        "value": 8765.432
+      },
+      "battery_w": {
+        "state": "valid",
+        "value": -1500
+      },
+      "battery_pct": {
+        "state": "valid",
+        "value": 72.5
+      }
+    },
+    "consumers": {
+      "state": "valid",
+      "items": [
+        {
+          "name": "Heat pump",
+          "state": "valid",
+          "value": 1200
+        },
+        {
+          "name": "EV charger",
+          "state": "valid",
+          "value": 0
+        },
+        {
+          "name": "Other",
+          "state": "valid",
+          "value": 800
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,62 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "12_at_timeout_still_valid",
+  "description": "A message exactly as old as the timeout is still valid.",
+  "timeout_ms": 30000,
+  "age_ms": 30000,
+  "payload": "{\"v\":1,\"pv_w\":1200}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "valid",
+        "value": 1200
+      },
+      "grid_w": {
+        "state": "missing"
+      },
+      "house_w": {
+        "state": "missing"
+      },
+      "l1_a": {
+        "state": "missing"
+      },
+      "l2_a": {
+        "state": "missing"
+      },
+      "l3_a": {
+        "state": "missing"
+      },
+      "l1_w": {
+        "state": "missing"
+      },
+      "l2_w": {
+        "state": "missing"
+      },
+      "l3_w": {
+        "state": "missing"
+      },
+      "pv_today_kwh": {
+        "state": "missing"
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "missing"
+      },
+      "nt_kwh": {
+        "state": "missing"
+      },
+      "battery_w": {
+        "state": "missing"
+      },
+      "battery_pct": {
+        "state": "missing"
+      }
+    },
+    "consumers": {
+      "state": "missing"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "14_rejected_not_json",
+  "description": "A payload that is not JSON is rejected as a whole: every field is invalid.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"pv_w\":1200",
+  "expect": {
+    "message": "rejected",
+    "fields": {
+      "pv_w": {
+        "state": "invalid"
+      },
+      "grid_w": {
+        "state": "invalid"
+      },
+      "house_w": {
+        "state": "invalid"
+      },
+      "l1_a": {
+        "state": "invalid"
+      },
+      "l2_a": {
+        "state": "invalid"
+      },
+      "l3_a": {
+        "state": "invalid"
+      },
+      "l1_w": {
+        "state": "invalid"
+      },
+      "l2_w": {
+        "state": "invalid"
+      },
+      "l3_w": {
+        "state": "invalid"
+      },
+      "pv_today_kwh": {
+        "state": "invalid"
+      },
+      "house_today_kwh": {
+        "state": "invalid"
+      },
+      "vt_kwh": {
+        "state": "invalid"
+      },
+      "nt_kwh": {
+        "state": "invalid"
+      },
+      "battery_w": {
+        "state": "invalid"
+      },
+      "battery_pct": {
+        "state": "invalid"
+      }
+    },
+    "consumers": {
+      "state": "invalid"
+    }
+  }
+}
