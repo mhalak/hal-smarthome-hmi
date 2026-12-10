@@ -1,0 +1,61 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "39_escaped_keys",
+  "description": "Keys are compared after decoding escapes, so an escaped duplicate is still a duplicate.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"grid_w\":5,\"grid\\u005fw\":6}",
+  "expect": {
+    "message": "rejected",
+    "fields": {
+      "pv_w": {
+        "state": "invalid"
+      },
+      "grid_w": {
+        "state": "invalid"
+      },
+      "house_w": {
+        "state": "invalid"
+      },
+      "l1_a": {
+        "state": "invalid"
+      },
+      "l2_a": {
+        "state": "invalid"
+      },
+      "l3_a": {
+        "state": "invalid"
+      },
+      "l1_w": {
+        "state": "invalid"
+      },
+      "l2_w": {
+        "state": "invalid"
+      },
+      "l3_w": {
+        "state": "invalid"
+      },
+      "pv_today_kwh": {
+        "state": "invalid"
+      },
+      "house_today_kwh": {
+        "state": "invalid"
+      },
+      "vt_kwh": {
+        "state": "invalid"
+      },
+      "nt_kwh": {
+        "state": "invalid"
+      },
+      "battery_w": {
+        "state": "invalid"
+      },
+      "battery_pct": {
+        "state": "invalid"
+      }
+    },
+    "consumers": {
+      "state": "invalid"
+    }
+  }
+}

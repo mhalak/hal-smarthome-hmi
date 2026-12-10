@@ -702,7 +702,8 @@
       "issue": "#54",
       "headers": [
         "communication/include/communication_mqtt_session.h",
-        "communication/include/communication_adapter_c.h"
+        "communication/include/communication_adapter_c.h",
+        "communication/include/communication_energy_update.h"
       ],
       "operations": [
         {
@@ -750,12 +751,29 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "energy_update_parse",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "energy_update_clear",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "energy_update_expire",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "energy_update_field_key",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "comm_mqtt_authenticate_session",
           "state": "PLANNED"
         }
       ],
       "tests": [
-        "hmi/tests/unit/test_communication_adapter.py"
+        "hmi/tests/unit/test_communication_adapter.py",
+        "hmi/tests/unit/test_energy_update_c.py"
       ],
       "note": "Named read/state/set/ack and the directory (#89) are exercised by the communication C++ cases"
     },
