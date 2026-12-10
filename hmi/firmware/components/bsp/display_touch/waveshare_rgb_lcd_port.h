@@ -10,6 +10,7 @@
 #include "esp_lcd_panel_rgb.h"
 #include "esp_lcd_touch.h"
 #include "esp_lv_adapter.h"
+#include "sdkconfig.h"
 
 #define CONFIG_EXAMPLE_LCD_TOUCH_CONTROLLER_GT911 1
 
@@ -26,11 +27,15 @@
 
 #define EXAMPLE_LCD_H_RES               (800)
 #define EXAMPLE_LCD_V_RES               (480)
-#define EXAMPLE_LCD_PIXEL_CLOCK_HZ      (16 * 1000 * 1000)
+/* Build option (main/Kconfig.projbuild), default 13 MHz for the drift A/B test. */
+#define EXAMPLE_LCD_PIXEL_CLOCK_HZ      (CONFIG_HMI_LCD_PIXEL_CLOCK_MHZ * 1000 * 1000)
 #define EXAMPLE_RGB_BIT_PER_PIXEL       (16)
 #define EXAMPLE_RGB_DATA_WIDTH          (16)
-#define EXAMPLE_RGB_BOUNCE_LINES        (10)
-#define EXAMPLE_RGB_BOUNCE_BUFFER_SIZE  (EXAMPLE_LCD_H_RES * EXAMPLE_RGB_BOUNCE_LINES * EXAMPLE_RGB_BIT_PER_PIXEL / 8)
+/* ESP-IDF takes the bounce buffer size in pixels. The vendor macro computed bytes
+ * (10 lines x 2 bytes), which ESP-IDF read as 20 lines; that is the size every
+ * flashed build has used, so it is kept and now stated in pixels. */
+#define EXAMPLE_RGB_BOUNCE_LINES        (20)
+#define EXAMPLE_RGB_BOUNCE_BUFFER_SIZE_PX (EXAMPLE_LCD_H_RES * EXAMPLE_RGB_BOUNCE_LINES)
 #define EXAMPLE_LCD_IO_RGB_DISP         (-1)
 #define EXAMPLE_LCD_IO_RGB_VSYNC        (GPIO_NUM_3)
 #define EXAMPLE_LCD_IO_RGB_HSYNC        (GPIO_NUM_46)
