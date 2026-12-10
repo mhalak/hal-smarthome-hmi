@@ -78,8 +78,8 @@ void MqttBackend::init(const comm_mapping_t *mapping, const char *named_prefix)
 
 void MqttBackend::bind_consumers(Core &core, uint64_t now_ms)
 {
-    static_assert(2 * COMM_GMR_CONSUMER_SLOTS <= kMaxExtras, "consumer slots fit the extras");
-    static_assert(COMM_GMR_CONSUMER_SLOTS == ENERGY_UPDATE_MAX_CONSUMERS, "one slot per list entry");
+    static_assert(2 * (int)COMM_GMR_CONSUMER_SLOTS <= (int)kMaxExtras, "consumer slots fit the extras");
+    static_assert((int)COMM_GMR_CONSUMER_SLOTS == (int)ENERGY_UPDATE_MAX_CONSUMERS, "one slot per list entry");
     consumers_bound_ = false;
     if (!map_ || !map_->mqtt_energy_topic || !core.registry()) return;
     gmr_handle_t handles[2 * COMM_GMR_CONSUMER_SLOTS];
