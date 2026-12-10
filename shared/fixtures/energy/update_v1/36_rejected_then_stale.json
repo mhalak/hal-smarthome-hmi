@@ -1,0 +1,61 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "36_rejected_then_stale",
+  "description": "A rejected message turns stale like any other once the timeout passes.",
+  "timeout_ms": 30000,
+  "age_ms": 45000,
+  "payload": "{\"v\":3}",
+  "expect": {
+    "message": "rejected",
+    "fields": {
+      "pv_w": {
+        "state": "stale"
+      },
+      "grid_w": {
+        "state": "stale"
+      },
+      "house_w": {
+        "state": "stale"
+      },
+      "l1_a": {
+        "state": "stale"
+      },
+      "l2_a": {
+        "state": "stale"
+      },
+      "l3_a": {
+        "state": "stale"
+      },
+      "l1_w": {
+        "state": "stale"
+      },
+      "l2_w": {
+        "state": "stale"
+      },
+      "l3_w": {
+        "state": "stale"
+      },
+      "pv_today_kwh": {
+        "state": "stale"
+      },
+      "house_today_kwh": {
+        "state": "stale"
+      },
+      "vt_kwh": {
+        "state": "stale"
+      },
+      "nt_kwh": {
+        "state": "stale"
+      },
+      "battery_w": {
+        "state": "stale"
+      },
+      "battery_pct": {
+        "state": "stale"
+      }
+    },
+    "consumers": {
+      "state": "stale"
+    }
+  }
+}

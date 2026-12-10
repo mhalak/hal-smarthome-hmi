@@ -2,6 +2,8 @@
 
 Status: v1 for #7. Sign convention and consumer defaults decided 2026-12-04; source mapping still open. Transport independent: it describes values, not a wire format. No writes to equipment, no credentials.
 
+The live wire format is one MQTT message per update: see the [live energy update contract](energy-update-contract.md) (#104).
+
 Schema: [`shared/schemas/energy_snapshot.v1.schema.json`](../../../shared/schemas/energy_snapshot.v1.schema.json). Fixtures: [`shared/fixtures/energy/v1`](../../../shared/fixtures/energy/v1). Reference consumer: `tools/energy_contract.py`.
 
 ## Snapshot

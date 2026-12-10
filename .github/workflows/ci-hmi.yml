@@ -31,6 +31,7 @@ jobs:
           fi
       - run: python -m unittest discover -s hmi/tests/unit -v
       - run: python tools/energy_contract.py
+      - run: python tools/energy_update.py
   hmi-preview:
     # Visual aid for review: renders the real LVGL view code on the host.
     # It is not a firmware build and does not replace a check on the panel.

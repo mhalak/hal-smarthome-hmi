@@ -1,0 +1,67 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "05_import_and_discharge",
+  "description": "Positive grid is import, positive battery is discharge; phase power may be negative.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"pv_w\":0,\"grid_w\":2500,\"house_w\":4000,\"l1_w\":-300,\"battery_w\":1500,\"battery_pct\":40}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "grid_w": {
+        "state": "valid",
+        "value": 2500
+      },
+      "house_w": {
+        "state": "valid",
+        "value": 4000
+      },
+      "l1_a": {
+        "state": "missing"
+      },
+      "l2_a": {
+        "state": "missing"
+      },
+      "l3_a": {
+        "state": "missing"
+      },
+      "l1_w": {
+        "state": "valid",
+        "value": -300
+      },
+      "l2_w": {
+        "state": "missing"
+      },
+      "l3_w": {
+        "state": "missing"
+      },
+      "pv_today_kwh": {
+        "state": "missing"
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "missing"
+      },
+      "nt_kwh": {
+        "state": "missing"
+      },
+      "battery_w": {
+        "state": "valid",
+        "value": 1500
+      },
+      "battery_pct": {
+        "state": "valid",
+        "value": 40
+      }
+    },
+    "consumers": {
+      "state": "missing"
+    }
+  }
+}

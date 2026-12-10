@@ -1,0 +1,64 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "07_decimal_limits",
+  "description": "More decimals than a field allows is invalid, never rounded; trailing zeros count.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"pv_w\":3200.0,\"grid_w\":800.5,\"l1_a\":12.45,\"l2_a\":12.4,\"l3_a\":7.10,\"vt_kwh\":1.2345,\"nt_kwh\":1.234,\"battery_pct\":50.25,\"battery_w\":-0}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "invalid"
+      },
+      "grid_w": {
+        "state": "invalid"
+      },
+      "house_w": {
+        "state": "missing"
+      },
+      "l1_a": {
+        "state": "invalid"
+      },
+      "l2_a": {
+        "state": "valid",
+        "value": 12.4
+      },
+      "l3_a": {
+        "state": "invalid"
+      },
+      "l1_w": {
+        "state": "missing"
+      },
+      "l2_w": {
+        "state": "missing"
+      },
+      "l3_w": {
+        "state": "missing"
+      },
+      "pv_today_kwh": {
+        "state": "missing"
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "invalid"
+      },
+      "nt_kwh": {
+        "state": "valid",
+        "value": 1.234
+      },
+      "battery_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "battery_pct": {
+        "state": "invalid"
+      }
+    },
+    "consumers": {
+      "state": "missing"
+    }
+  }
+}

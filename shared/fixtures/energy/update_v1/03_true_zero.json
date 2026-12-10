@@ -1,0 +1,77 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "03_true_zero",
+  "description": "Zero is a valid value for every field, including a zero grid and an empty consumer list.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"pv_w\":0,\"grid_w\":0,\"house_w\":0,\"l1_a\":0,\"l2_a\":0.0,\"l3_a\":0,\"l1_w\":0,\"l2_w\":0,\"l3_w\":0,\"pv_today_kwh\":0,\"house_today_kwh\":0.000,\"vt_kwh\":0,\"nt_kwh\":0,\"battery_w\":0,\"battery_pct\":0,\"consumers\":[]}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "grid_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "house_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "l1_a": {
+        "state": "valid",
+        "value": 0
+      },
+      "l2_a": {
+        "state": "valid",
+        "value": 0
+      },
+      "l3_a": {
+        "state": "valid",
+        "value": 0
+      },
+      "l1_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "l2_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "l3_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "pv_today_kwh": {
+        "state": "valid",
+        "value": 0
+      },
+      "house_today_kwh": {
+        "state": "valid",
+        "value": 0
+      },
+      "vt_kwh": {
+        "state": "valid",
+        "value": 0
+      },
+      "nt_kwh": {
+        "state": "valid",
+        "value": 0
+      },
+      "battery_w": {
+        "state": "valid",
+        "value": 0
+      },
+      "battery_pct": {
+        "state": "valid",
+        "value": 0
+      }
+    },
+    "consumers": {
+      "state": "valid",
+      "items": []
+    }
+  }
+}

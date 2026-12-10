@@ -1,0 +1,61 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "08_number_format",
+  "description": "Only plain decimal numbers: exponents, strings and booleans are invalid.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"pv_w\":1e3,\"grid_w\":\"800\",\"house_w\":true,\"l1_w\":2E2,\"l2_w\":false,\"l3_w\":[1],\"battery_w\":{}}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "invalid"
+      },
+      "grid_w": {
+        "state": "invalid"
+      },
+      "house_w": {
+        "state": "invalid"
+      },
+      "l1_a": {
+        "state": "missing"
+      },
+      "l2_a": {
+        "state": "missing"
+      },
+      "l3_a": {
+        "state": "missing"
+      },
+      "l1_w": {
+        "state": "invalid"
+      },
+      "l2_w": {
+        "state": "invalid"
+      },
+      "l3_w": {
+        "state": "invalid"
+      },
+      "pv_today_kwh": {
+        "state": "missing"
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "missing"
+      },
+      "nt_kwh": {
+        "state": "missing"
+      },
+      "battery_w": {
+        "state": "invalid"
+      },
+      "battery_pct": {
+        "state": "missing"
+      }
+    },
+    "consumers": {
+      "state": "missing"
+    }
+  }
+}

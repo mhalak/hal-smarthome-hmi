@@ -1,0 +1,62 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "26_consumer_list_too_long",
+  "description": "More than eight consumers makes the list invalid; the other fields stay valid.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"grid_w\":100,\"consumers\":[{\"name\":\"C0\",\"w\":1},{\"name\":\"C1\",\"w\":1},{\"name\":\"C2\",\"w\":1},{\"name\":\"C3\",\"w\":1},{\"name\":\"C4\",\"w\":1},{\"name\":\"C5\",\"w\":1},{\"name\":\"C6\",\"w\":1},{\"name\":\"C7\",\"w\":1},{\"name\":\"C8\",\"w\":1}]}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "missing"
+      },
+      "grid_w": {
+        "state": "valid",
+        "value": 100
+      },
+      "house_w": {
+        "state": "missing"
+      },
+      "l1_a": {
+        "state": "missing"
+      },
+      "l2_a": {
+        "state": "missing"
+      },
+      "l3_a": {
+        "state": "missing"
+      },
+      "l1_w": {
+        "state": "missing"
+      },
+      "l2_w": {
+        "state": "missing"
+      },
+      "l3_w": {
+        "state": "missing"
+      },
+      "pv_today_kwh": {
+        "state": "missing"
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "missing"
+      },
+      "nt_kwh": {
+        "state": "missing"
+      },
+      "battery_w": {
+        "state": "missing"
+      },
+      "battery_pct": {
+        "state": "missing"
+      }
+    },
+    "consumers": {
+      "state": "invalid"
+    }
+  }
+}

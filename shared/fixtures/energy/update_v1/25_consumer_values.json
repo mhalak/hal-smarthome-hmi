@@ -1,0 +1,81 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "25_consumer_values",
+  "description": "A consumer power that is null is missing, a negative or fractional one invalid; the list stays valid.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload": "{\"v\":1,\"grid_w\":100,\"consumers\":[{\"name\":\"Heat pump\",\"w\":null},{\"name\":\"Boiler\",\"w\":-5},{\"name\":\"Oven\",\"w\":1.5},{\"name\":\"Fridge\",\"w\":90}]}",
+  "expect": {
+    "message": "accepted",
+    "fields": {
+      "pv_w": {
+        "state": "missing"
+      },
+      "grid_w": {
+        "state": "valid",
+        "value": 100
+      },
+      "house_w": {
+        "state": "missing"
+      },
+      "l1_a": {
+        "state": "missing"
+      },
+      "l2_a": {
+        "state": "missing"
+      },
+      "l3_a": {
+        "state": "missing"
+      },
+      "l1_w": {
+        "state": "missing"
+      },
+      "l2_w": {
+        "state": "missing"
+      },
+      "l3_w": {
+        "state": "missing"
+      },
+      "pv_today_kwh": {
+        "state": "missing"
+      },
+      "house_today_kwh": {
+        "state": "missing"
+      },
+      "vt_kwh": {
+        "state": "missing"
+      },
+      "nt_kwh": {
+        "state": "missing"
+      },
+      "battery_w": {
+        "state": "missing"
+      },
+      "battery_pct": {
+        "state": "missing"
+      }
+    },
+    "consumers": {
+      "state": "valid",
+      "items": [
+        {
+          "name": "Heat pump",
+          "state": "missing"
+        },
+        {
+          "name": "Boiler",
+          "state": "invalid"
+        },
+        {
+          "name": "Oven",
+          "state": "invalid"
+        },
+        {
+          "name": "Fridge",
+          "state": "valid",
+          "value": 90
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "contract": "smarthome.energy.update/1",
+  "name": "34_rejected_invalid_utf8",
+  "description": "A payload that is not valid UTF-8 is rejected.",
+  "timeout_ms": 30000,
+  "age_ms": 0,
+  "payload_hex": "7b2276223a312c22636f6e73756d657273223a5b7b226e616d65223a22ff222c2277223a317d5d7d",
+  "expect": {
+    "message": "rejected",
+    "fields": {
+      "pv_w": {
+        "state": "invalid"
+      },
+      "grid_w": {
+        "state": "invalid"
+      },
+      "house_w": {
+        "state": "invalid"
+      },
+      "l1_a": {
+        "state": "invalid"
+      },
+      "l2_a": {
+        "state": "invalid"
+      },
+      "l3_a": {
+        "state": "invalid"
+      },
+      "l1_w": {
+        "state": "invalid"
+      },
+      "l2_w": {
+        "state": "invalid"
+      },
+      "l3_w": {
+        "state": "invalid"
+      },
+      "pv_today_kwh": {
+        "state": "invalid"
+      },
+      "house_today_kwh": {
+        "state": "invalid"
+      },
+      "vt_kwh": {
+        "state": "invalid"
+      },
+      "nt_kwh": {
+        "state": "invalid"
+      },
+      "battery_w": {
+        "state": "invalid"
+      },
+      "battery_pct": {
+        "state": "invalid"
+      }
+    },
+    "consumers": {
+      "state": "invalid"
+    }
+  }
+}
