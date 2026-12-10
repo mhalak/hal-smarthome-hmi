@@ -25,6 +25,9 @@ class MqttBackend {
 public:
     /* named_prefix: null or empty keeps the named operations (#70) off;. */
     void init(const comm_mapping_t *mapping, const char *named_prefix);
+    /* Binds the consumer slots of the energy update (communication_gmr.h) when the mapping has
+     * the update topic and the registry holds all of them; otherwise the list is not fed. */
+    void bind_consumers(Core &core, uint64_t now_ms);
     bool named_topic_under(const char *topic) const { return NamedMqtt::topic_under(named_.prefix(), topic); }
     bool on_message(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const char *topic,
                     const uint8_t *payload, size_t length, bool retained, comm_mqtt_reply_t *reply);
@@ -36,6 +39,7 @@ private:
     const comm_mapping_t *map_ = nullptr;
     /* Mapping index fed by each message field, -1 when the mapping has no such signal. */
     int8_t energy_index_[ENERGY_UPDATE_FIELD_COUNT] = {};
+    bool consumers_bound_ = false;
     energy_update_scratch_t energy_scratch_;
     energy_update_t energy_;
     uint64_t last_heartbeat_ = 0;

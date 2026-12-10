@@ -216,7 +216,56 @@ bool Core::owns(gmr_handle_t handle) const
 {
     for (int i = 0; i < count_; i++)
         if (handles_[i] == handle) return true;
+    for (size_t i = 0; i < extra_count_; i++)
+        if (extras_[i].handle == handle) return true;
     return false;
+}
+
+static gmr_sample_t extra_sample(const Extra &e, gmr_quality_t quality, const gmr_value_t *value, uint64_t now_ms)
+{
+    gmr_sample_t s;
+    memset(&s, 0, sizeof s);
+    s.type = e.type;
+    s.quality = quality;
+    s.received_ms = now_ms;
+    if (quality == GMR_VALID && value) s.value = *value;
+    return s;
+}
+
+bool Core::bind_extras(const gmr_handle_t *handles, const gmr_type_t *types, size_t count, uint64_t now_ms)
+{
+    extra_count_ = 0;
+    if (!registry_ || !handles || !types || count == 0 || count > kMaxExtras) return false;
+    gmr_update_t *clear = batch_;
+    for (size_t i = 0; i < count; i++) {
+        gmr_descriptor_t d;
+        if (gmr_describe(registry_, GMR_TRANSPORT, handles[i], &d) != GMR_OK || d.type != types[i] ||
+            !(d.write_mask & GMR_TRANSPORT) || owns(handles[i]))
+            return false;
+        clear[i].handle = handles[i];
+        memset(&clear[i].sample, 0, sizeof clear[i].sample);
+        clear[i].sample.type = types[i];
+        clear[i].sample.quality = GMR_MISSING;
+        clear[i].sample.received_ms = now_ms;
+    }
+    if (!write(clear, count)) return false;
+    memset(extras_, 0, sizeof extras_);
+    for (size_t i = 0; i < count; i++) {
+        extras_[i].handle = handles[i];
+        extras_[i].type = types[i];
+    }
+    extra_count_ = count;
+    return true;
+}
+
+void Core::report_extra(size_t i, gmr_quality_t quality, const gmr_value_t *value)
+{
+    if (i >= extra_count_) return;
+    Extra &e = extras_[i];
+    e.staged = true;
+    e.staged_quality = quality;
+    memset(&e.staged_value, 0, sizeof e.staged_value);
+    if (quality == GMR_VALID && value) e.staged_value = *value;
 }
 
 void Core::note_mapped_written(gmr_handle_t handle)
@@ -244,6 +293,8 @@ void Core::release()
     memset(handles_, 0, sizeof handles_);
     memset(slots_, 0, sizeof slots_);
     memset(mapped_written_, 0, sizeof mapped_written_);
+    memset(extras_, 0, sizeof extras_);
+    extra_count_ = 0;
 }
 
 bool Core::write(const gmr_update_t *updates, size_t count)
@@ -269,7 +320,7 @@ bool Core::flush(uint64_t now_ms)
 {
     if (!registry_) return true;
     enum Plan : uint8_t { kLive, kHold, kPromote };
-    gmr_update_t updates[COMM_MAX_SIGNALS];
+    gmr_update_t *updates = batch_;
     int index[COMM_MAX_SIGNALS];
     Plan plan[COMM_MAX_SIGNALS];
     size_t n = 0;
@@ -297,7 +348,22 @@ bool Core::flush(uint64_t now_ms)
         updates[n].sample = sample;
         n++;
     }
+    const size_t mapped = n;
+    /* Extras are never held: before the source is proven alive they are written stale. */
+    for (size_t i = 0; i < extra_count_; i++) {
+        const Extra &e = extras_[i];
+        if (!e.staged) continue;
+        updates[n].handle = e.handle;
+        updates[n].sample = alive_ ? extra_sample(e, e.staged_quality, &e.staged_value, now_ms)
+                                   : extra_sample(e, GMR_STALE, nullptr, now_ms);
+        n++;
+    }
     const bool ok = write(updates, n);
+    for (size_t i = 0; i < extra_count_; i++) {
+        if (ok && extras_[i].staged) extras_[i].has = true;
+        extras_[i].staged = false;
+    }
+    n = mapped;
     /* Slot state changes only once the registry accepted the batch. A refused batch keeps what
      * was held and drops what was staged: the source must send it again, so a rejected
      * transaction can never surface later under a newer receive time. */
@@ -347,12 +413,18 @@ bool Core::invalidate(uint64_t now_ms)
 {
     /* Everything this adapter wrote becomes stale in one atomic batch; values stay stale until
      * they are sent again. Entities it never wrote (and any other owner's) are left alone. */
-    gmr_update_t updates[COMM_MAX_SIGNALS];
+    gmr_update_t *updates = batch_;
     size_t n = 0;
     for (int i = 0; i < count_; i++) {
         if (!slots_[i].has) continue;
         updates[n].handle = handles_[i];
         updates[n].sample = make_sample(mapping_->signals[i], COMM_STATE_STALE, 0.0, now_ms);
+        n++;
+    }
+    for (size_t i = 0; i < extra_count_; i++) {
+        if (!extras_[i].has) continue;
+        updates[n].handle = extras_[i].handle;
+        updates[n].sample = extra_sample(extras_[i], GMR_STALE, nullptr, now_ms);
         n++;
     }
     bool all = n == 0 || write_stale(updates, n, now_ms);
@@ -380,6 +452,7 @@ void Core::lose_source(uint64_t now_ms)
     loss_epoch_++;
     if (!registry_) return;
     for (int i = 0; i < count_; i++) slots_[i].staged = slots_[i].held = false;   /* nothing sent before the loss may come back */
+    for (size_t i = 0; i < extra_count_; i++) extras_[i].staged = false;
     /* A refused invalidation is retried by every expire() and masked in every snapshot. */
     loss_pending_ = !invalidate(now_ms);
 }

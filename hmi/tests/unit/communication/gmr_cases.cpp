@@ -42,10 +42,14 @@ struct Mqtt {
 };
 
 static void bootstrap_and_policy() {
-    gmr_t *r = gmr_create(16);
+    gmr_t *r = gmr_create(32);
     CHECK(comm_gmr_bootstrap_energy(r) == GMR_OK);
     CHECK(comm_gmr_bootstrap_energy(r) == GMR_OK);                       // idempotent: dashboard and transport may both call it
-    CHECK(versions(r).count == 15 && versions(r).revision == 15);
+    // 15 mapping signals and 8 consumer slots of two entities each (#104).
+    CHECK(versions(r).count == 31 && versions(r).revision == 31);
+    gmr_t *small = gmr_create(30);
+    CHECK(comm_gmr_bootstrap_energy(small) == GMR_CAPACITY && versions(small).count == 0);   // all or nothing
+    gmr_destroy(small);
     CHECK(find(r, "energy.pv_power") == 1 && find(r, "energy.grid_power") == 2 && find(r, "energy.house_power") == 3);
     gmr_descriptor_t d{};
     CHECK(gmr_describe(r, GMR_LOCAL, 2, &d) == GMR_OK && !std::strcmp(d.unit, "W") && !std::strcmp(d.group, "energy"));

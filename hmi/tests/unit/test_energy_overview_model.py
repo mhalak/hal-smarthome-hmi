@@ -318,6 +318,11 @@ int main(void){
         assert(energy_consumers_by_power(&c,out,8)==c.consumer_count);
         for(size_t i=1;i+1<c.consumer_count;i++)assert(out[i-1].power.watts>=out[i].power.watts);
     }
+    /* An empty consumer card says why (#104). */
+    assert(!strcmp(energy_consumers_empty_text(ENERGY_DISPLAY_MISSING),"No consumer data"));
+    assert(!strcmp(energy_consumers_empty_text(ENERGY_DISPLAY_VALID),"No consumer data"));
+    assert(!strcmp(energy_consumers_empty_text(ENERGY_DISPLAY_STALE),"Consumer data stale"));
+    assert(!strcmp(energy_consumers_empty_text(ENERGY_DISPLAY_INVALID),"Consumer data invalid"));
 
     /* Ring segments only for a verified breakdown; gaps and tiny shares. */
     energy_display_consumer_t k[]={{"A",V(1000)},{"B",{ENERGY_DISPLAY_STALE,0}},

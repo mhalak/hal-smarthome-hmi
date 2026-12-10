@@ -1,6 +1,7 @@
 #include "energy_gmr.h"
 #include "gmr_registry.h"
 #include "energy_presenter.h"
+#include <stdio.h>
 #include <string.h>
 
 /* Production mapping order; currents are in A, powers in W, day counters and tariff
@@ -37,6 +38,57 @@ static energy_display_reading_t reading(const gmr_sample_t *s,uint64_t now,bool 
     const energy_measurement_t m={ENERGY_GOOD,s->value.f64,-(double)age/1000.0,true};
     return energy_present_reading(energy_read(m,energy_presenter_config(0),signed_value));
 }
+/* The consumer list of the energy update message (#104): slot k holds
+ * "energy.consumer_<k>_name" (TEXT) and "energy.consumer_<k>_power" (W), in list order.
+ * The returned list borrows this storage until the next read (one reader: the GUI). */
+enum { CONSUMER_SLOTS=8 };
+static char consumer_names[CONSUMER_SLOTS][GMR_TEXT_CAP];
+static energy_display_consumer_t consumer_list[CONSUMER_SLOTS];
+
+static void read_consumers(gmr_t *r,uint64_t now,uint64_t revision,energy_display_data_t *out)
+{
+    gmr_handle_t handles[2*CONSUMER_SLOTS];
+    size_t present=0;
+    bool invalid=false,stale=false;
+    for(size_t i=0;i<2*CONSUMER_SLOTS;i++){
+        char name[GMR_NAME_CAP];
+        const bool power=i%2!=0;
+        snprintf(name,sizeof name,"energy.consumer_%u_%s",(unsigned)(i/2+1),power?"power":"name");
+        const gmr_result_t found=gmr_find(r,GMR_LOCAL,name,&handles[i]);
+        if(found==GMR_NOT_FOUND)continue;
+        present++;
+        gmr_descriptor_t d;
+        if(found!=GMR_OK||gmr_describe(r,GMR_LOCAL,handles[i],&d)!=GMR_OK||strcmp(d.name,name)||
+           (power?(d.type!=GMR_F64||strcmp(d.unit,"W")):d.type!=GMR_TEXT))invalid=true;
+    }
+    if(!present)return;                                     /* no consumer source: nothing to explain */
+    if(invalid||present!=2*CONSUMER_SLOTS){out->consumers_state=ENERGY_DISPLAY_INVALID;return;}
+    static gmr_sample_t s[2*CONSUMER_SLOTS];                /* one reader; off the GUI task stack */
+    if(gmr_read_batch_fenced(r,GMR_LOCAL,handles,2*CONSUMER_SLOTS,now,revision,s,NULL)!=GMR_OK)return;
+    const double ceiling_ms=energy_presenter_config(0).stale_after_s*1000.0;
+    size_t n=0;
+    for(size_t k=0;k<CONSUMER_SLOTS;k++){
+        const gmr_sample_t *name=&s[2*k];
+        if(name->quality==GMR_MISSING)continue;            /* past the end of the latest list */
+        if(name->quality==GMR_STALE){stale=true;continue;}
+        if(name->quality!=GMR_VALID||name->type!=GMR_TEXT||!name->value.text[0]){invalid=true;continue;}
+        const uint64_t age=now>=name->received_ms?now-name->received_ms:0;
+        if((double)age>ceiling_ms){stale=true;continue;}
+        memcpy(consumer_names[n],name->value.text,sizeof consumer_names[n]);
+        consumer_names[n][GMR_TEXT_CAP-1]=0;
+        consumer_list[n]=(energy_display_consumer_t){consumer_names[n],reading(&s[2*k+1],now,false)};
+        n++;
+    }
+    if(invalid||stale){
+        out->consumers_state=invalid?ENERGY_DISPLAY_INVALID:ENERGY_DISPLAY_STALE;   /* never a partial list */
+        return;
+    }
+    if(!n)return;
+    out->consumers=consumer_list;
+    out->consumer_count=n;
+    out->consumers_state=ENERGY_DISPLAY_VALID;
+}
+
 void energy_gmr_read(gmr_t *r,uint64_t now,energy_display_data_t *out)
 {
     if(!out)return;
@@ -80,6 +132,7 @@ void energy_gmr_read(gmr_t *r,uint64_t now,energy_display_data_t *out)
         gmr_versions_t after;
         if(gmr_versions(r,&after)!=GMR_OK||after.revision!=v.revision)return;
     }
+    read_consumers(r,now,v.revision,&result);
     result.pv_today=quantity(quantities[0]);
     result.house_today=quantity(quantities[1]);
     result.tariff_high=quantity(quantities[2]);

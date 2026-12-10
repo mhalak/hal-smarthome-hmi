@@ -6,9 +6,13 @@
 #include <string>
 
 #include "communication_adapter.h"
+#include "communication_gmr.h"
 #include "communication_mqtt_session.h"
 #include "communication_settings.h"
 #include "fixture_types.h"
+#include "gmr_data.h"
+#include "gmr_management.h"
+#include "gmr_registry.h"
 
 static int bad = 0;
 #define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL energy_live_cases.cpp:%d: %s\n", __LINE__, #cond); bad++; } } while (0)
@@ -226,6 +230,148 @@ void one_message_feeds_everything() {
     a.stop(36000);
 }
 
+// The consumer list of the message: eight fixed slots, a name (text) and a power (W) each.
+std::string slot_name(int k, bool power) {
+    return "energy.consumer_" + std::to_string(k) + (power ? "_power" : "_name");
+}
+gmr_t *energy_registry() {
+    gmr_t *r = gmr_create(32);
+    CHECK(comm_gmr_bootstrap_energy(r) == GMR_OK);
+    return r;
+}
+gmr_sample_t read(gmr_t *r, const std::string &name, uint64_t t) {
+    gmr_sample_t s;
+    std::memset(&s, 0, sizeof s);
+    s.quality = (gmr_quality_t)-1;
+    gmr_handle_t h = 0;
+    if (gmr_find(r, GMR_LOCAL, name.c_str(), &h) == GMR_OK) gmr_read(r, GMR_LOCAL, h, t, &s);
+    return s;
+}
+bool text_is(gmr_t *r, int k, uint64_t t, const char *name) {
+    const gmr_sample_t s = read(r, slot_name(k, false), t);
+    return s.quality == GMR_VALID && s.type == GMR_TEXT && !std::strcmp(s.value.text, name) && s.received_ms == t;
+}
+gmr_quality_t quality(gmr_t *r, int k, bool power, uint64_t t) { return read(r, slot_name(k, power), t).quality; }
+
+void consumer_entities() {
+    gmr_t *r = energy_registry();
+    CHECK(comm_gmr_bootstrap_energy(r) == GMR_OK);              // idempotent
+    for (int k = 1; k <= COMM_GMR_CONSUMER_SLOTS; k++) {
+        gmr_handle_t h = 0;
+        gmr_descriptor_t d;
+        CHECK(gmr_find(r, GMR_LOCAL, slot_name(k, false).c_str(), &h) == GMR_OK);
+        CHECK(h == (gmr_handle_t)(COMM_GMR_CONSUMER_FIRST_HANDLE + 2 * (k - 1)));
+        CHECK(gmr_describe(r, GMR_LOCAL, h, &d) == GMR_OK && d.type == GMR_TEXT && !d.range_enabled);
+        CHECK(d.write_mask == GMR_TRANSPORT && !d.modbus_mapped && !d.mqtt_topic[0]);
+        CHECK(gmr_find(r, GMR_LOCAL, slot_name(k, true).c_str(), &h) == GMR_OK && h == (gmr_handle_t)(COMM_GMR_CONSUMER_FIRST_HANDLE + 2 * k - 1));
+        CHECK(gmr_describe(r, GMR_LOCAL, h, &d) == GMR_OK && d.type == GMR_F64 && !std::strcmp(d.unit, "W"));
+        CHECK(d.range_enabled && d.min == 0 && d.max == 1000000 && d.write_mask == GMR_TRANSPORT);
+    }
+    gmr_versions_t v;
+    CHECK(gmr_versions(r, &v) == GMR_OK && v.count == kCount + 2 * COMM_GMR_CONSUMER_SLOTS);
+    gmr_destroy(r);
+    // All or nothing: a slot taken by another entity registers none of the energy entities.
+    r = gmr_create(32);
+    gmr_descriptor_t other;
+    std::memset(&other, 0, sizeof other);
+    other.handle = COMM_GMR_CONSUMER_FIRST_HANDLE + 5;
+    std::strcpy(other.name, "other.entity");
+    std::strcpy(other.display_name, "other");
+    std::strcpy(other.group, "other");
+    std::strcpy(other.owner, "test");
+    other.type = GMR_F64;
+    other.read_mask = other.write_mask = GMR_LOCAL;
+    gmr_handle_t h = 0;
+    CHECK(gmr_register(r, &other, &h) == GMR_OK);
+    CHECK(comm_gmr_bootstrap_energy(r) == GMR_CONFLICT);
+    CHECK(gmr_find(r, GMR_LOCAL, "energy.pv_power", &h) == GMR_NOT_FOUND);
+    CHECK(gmr_find(r, GMR_LOCAL, slot_name(1, false).c_str(), &h) == GMR_NOT_FOUND);
+    gmr_destroy(r);
+}
+
+void consumers_follow_the_message() {
+    static comm_settings_t st;
+    CHECK(live(&st, kNetwork) == COMM_OK);
+    gmr_t *r = energy_registry();
+    st.config.registry = r;
+    CommunicationAdapter a;
+    CHECK(a.start(st.config, 0, true) == COMM_OK);
+    a.on_mqtt_connection(0, true);
+    for (int k = 1; k <= COMM_GMR_CONSUMER_SLOTS; k++)
+        CHECK(quality(r, k, false, 0) == GMR_MISSING && quality(r, k, true, 0) == GMR_MISSING);
+
+    // Each entry fills its slot in list order, in the same batch as every other value.
+    CHECK(mq(a, 10, "test/energy", "{\"v\":1,\"pv_w\":100,\"consumers\":[{\"name\":\"Heat pump\",\"w\":1200},"
+                                  "{\"name\":\"EV charger\",\"w\":null},{\"name\":\"Other\",\"w\":\"x\"},"
+                                  "{\"name\":\"Sauna\",\"w\":0}]}"));
+    CHECK(text_is(r, 1, 10, "Heat pump") && text_is(r, 2, 10, "EV charger") && text_is(r, 3, 10, "Other"));
+    CHECK(text_is(r, 4, 10, "Sauna"));
+    gmr_sample_t p = read(r, slot_name(1, true), 10);
+    CHECK(p.quality == GMR_VALID && p.value.f64 == 1200 && p.received_ms == 10);
+    p = read(r, slot_name(4, true), 10);
+    CHECK(p.quality == GMR_VALID && p.value.f64 == 0);                    // zero is a reading
+    CHECK(quality(r, 2, true, 10) == GMR_MISSING && quality(r, 3, true, 10) == GMR_INVALID);
+    for (int k = 5; k <= COMM_GMR_CONSUMER_SLOTS; k++)
+        CHECK(quality(r, k, false, 10) == GMR_MISSING && quality(r, k, true, 10) == GMR_MISSING);
+    CHECK(read(r, "energy.pv_power", 10).received_ms == 10);
+
+    // A shorter list empties the slots it no longer uses.
+    CHECK(mq(a, 20, "test/energy", "{\"v\":1,\"consumers\":[{\"name\":\"Sauna\",\"w\":3000}]}"));
+    CHECK(text_is(r, 1, 20, "Sauna") && quality(r, 2, false, 20) == GMR_MISSING && quality(r, 4, true, 20) == GMR_MISSING);
+    // No list at all: every slot is missing.
+    CHECK(mq(a, 30, "test/energy", "{\"v\":1,\"pv_w\":100}"));
+    for (int k = 1; k <= COMM_GMR_CONSUMER_SLOTS; k++) CHECK(quality(r, k, false, 30) == GMR_MISSING);
+    // An invalid list (here a repeated name) makes every slot invalid; the other values still count.
+    CHECK(mq(a, 40, "test/energy", "{\"v\":1,\"pv_w\":100,\"consumers\":[{\"name\":\"A\",\"w\":1},{\"name\":\"A\",\"w\":2}]}"));
+    for (int k = 1; k <= COMM_GMR_CONSUMER_SLOTS; k++)
+        CHECK(quality(r, k, false, 40) == GMR_INVALID && quality(r, k, true, 40) == GMR_INVALID);
+    CHECK(read(r, "energy.pv_power", 40).quality == GMR_VALID);
+    // A rejected message: every slot invalid, never the old list.
+    CHECK(mq(a, 50, "test/energy", "{\"v\":1,\"consumers\":[{\"name\":\"Sauna\",\"w\":3000}]}"));
+    CHECK(!mq(a, 60, "test/energy", "{\"v\":1,\"unknown\":1}"));
+    for (int k = 1; k <= COMM_GMR_CONSUMER_SLOTS; k++) CHECK(quality(r, k, false, 60) == GMR_INVALID);
+
+    // Silence past the timeout and a lost connection make the list stale with everything else.
+    CHECK(mq(a, 1000, "test/energy", "{\"v\":1,\"consumers\":[{\"name\":\"Sauna\",\"w\":3000}]}"));
+    comm_live_data_t d;
+    a.snapshot(31000, &d);
+    CHECK(text_is(r, 1, 1000, "Sauna") && d.source == COMM_SOURCE_ALIVE);
+    a.snapshot(31001, &d);
+    CHECK(d.source == COMM_SOURCE_LOST && quality(r, 1, false, 31001) == GMR_STALE && quality(r, 1, true, 31001) == GMR_STALE);
+    CHECK(mq(a, 32000, "test/energy", "{\"v\":1,\"consumers\":[{\"name\":\"Sauna\",\"w\":3000}]}"));
+    CHECK(text_is(r, 1, 32000, "Sauna"));
+    a.on_mqtt_connection(32100, false);
+    CHECK(quality(r, 1, false, 32100) == GMR_STALE);
+    CHECK(a.stop(33000));
+    CHECK(quality(r, 1, true, 33000) == GMR_STALE);
+    gmr_destroy(r);
+
+    // The slots have one producer path: a named MQTT set (#70) cannot write them.
+    r = energy_registry();
+    st.config.registry = r;
+    CommunicationAdapter n;
+    CHECK(n.set_named_mqtt_prefix("site/hmi") == COMM_OK);
+    CHECK(n.start(st.config, 0) == COMM_OK);
+    n.on_mqtt_connection(0, true);
+    CHECK(mq(n, 10, "test/energy", "{\"v\":1,\"consumers\":[{\"name\":\"Sauna\",\"w\":3000}]}"));
+    CHECK(!mq(n, 20, "site/hmi/energy.consumer_1_power/set", "v1;7;5"));
+    comm_mqtt_reply_t reply;
+    CHECK(n.take_mqtt_reply(&reply) && std::string(reply.payload, reply.length) == "v1;7;err;denied");
+    CHECK(read(r, slot_name(1, true), 20).value.f64 == 3000);
+    n.stop(30);
+    gmr_destroy(r);
+
+    // A registry without the consumer slots still takes every other value.
+    CHECK(live(&st, kNetwork) == COMM_OK);
+    st.config.registry = fx_registry(&st.mapping);
+    CommunicationAdapter b;
+    CHECK(b.start(st.config, 0, true) == COMM_OK);
+    b.on_mqtt_connection(0, true);
+    CHECK(mq(b, 10, "test/energy", "{\"v\":1,\"pv_w\":100,\"consumers\":[{\"name\":\"Sauna\",\"w\":3000}]}"));
+    CHECK(state(b, 10, "pv_power") == COMM_STATE_VALID && b.diagnostics(10).gmr_write_failures == 0);
+    b.stop(20);
+}
+
 }  // namespace
 
 int run_energy_live_cases(const comm_mapping_t *) {
@@ -235,5 +381,7 @@ int run_energy_live_cases(const comm_mapping_t *) {
     validation();
     subscription_plan();
     one_message_feeds_everything();
+    consumer_entities();
+    consumers_follow_the_message();
     return bad;
 }

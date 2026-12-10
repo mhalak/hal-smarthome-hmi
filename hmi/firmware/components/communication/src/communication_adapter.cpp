@@ -187,6 +187,7 @@ comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t n
         s.diag.rtu_initialized = true;
     } else {
         s.mqtt.init(config.mapping, s.named_prefix);
+        s.mqtt.bind_consumers(s.core, now_ms);
         s.diag.mqtt_initialized = true;
     }
     s.running = s.diag.running = true;

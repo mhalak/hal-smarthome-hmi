@@ -323,6 +323,13 @@ static inline int32_t energy_chart_x(size_t index,size_t count,int32_t left,int3
     return left+(int32_t)lround((double)index*width/(double)(count-1));
 }
 
+/* Text of an empty consumer card: why the live list is empty. */
+static inline const char *energy_consumers_empty_text(energy_display_state_t state)
+{
+    return state==ENERGY_DISPLAY_STALE?"Consumer data stale":
+           state==ENERGY_DISPLAY_INVALID?"Consumer data invalid":"No consumer data";
+}
+
 /* The residual consumer is named exactly "Other". */
 static inline bool energy_consumer_is_other(const char *name)
 {

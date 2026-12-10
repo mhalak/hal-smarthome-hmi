@@ -40,6 +40,8 @@ typedef struct {
     energy_display_reading_t pv,house,grid;
     const energy_display_consumer_t *consumers;
     size_t consumer_count;
+    /* Why a live list is empty: MISSING (none sent), STALE or INVALID. VALID with a list. */
+    energy_display_state_t consumers_state;
     const energy_display_hour_t *history;
     size_t history_count;
     energy_history_span_t history_span;   /* axis of the history points */
