@@ -363,24 +363,10 @@ static lv_timer_t *wifi_scan_timer;
 static bool communication_dirty[2],communication_restart;
 static lv_obj_t *communication_sections[SENSOR_SECTION+1],*communication_tabs[COMMUNICATION_TAB_COUNT];
 static unsigned communication_section;
-static int sensor_rtu_unit,sensor_rtu_bank=-1,sensor_rtu_offsets[PRODUCT_UI_SENSOR_TOPICS]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
-static int sensor_rtu_widths[PRODUCT_UI_SENSOR_TOPICS];
-
-void product_ui_configure_sensor_registers(int unit,int bank,const int offsets[PRODUCT_UI_SENSOR_TOPICS],
-                                           const int widths[PRODUCT_UI_SENSOR_TOPICS])
-{
-    sensor_rtu_unit=unit;
-    sensor_rtu_bank=bank;
-    memcpy(sensor_rtu_offsets,offsets,sizeof sensor_rtu_offsets);
-    memcpy(sensor_rtu_widths,widths,sizeof sensor_rtu_widths);
-}
 static char wifi_networks[16][33];
 static const char *const communication_labels[HMI_LIVE_FIELD_COUNT]={
     "Wi-Fi SSID","Wi-Fi password","Broker address","MQTT username","MQTT password",
-    "MQTT client ID (optional)","Source timeout (ms)","Heartbeat topic (optional)",
-    "PV power topic","Grid power topic","House power topic",
-    "L1 current topic","L2 current topic","L3 current topic",
-    "L1 power topic","L2 power topic","L3 power topic"
+    "MQTT client ID (optional)","Source timeout (ms)","Energy topic"
 };
 static bool is_secret_field(unsigned i)
 {
@@ -493,7 +479,7 @@ static void apply_communication(lv_event_t *event)
     }
     case HMI_LIVE_EDIT_INVALID:
         lv_label_set_text(communication_status,sensors?
-            "Check heartbeat timeout and topics. Topics must be distinct.":
+            "Timeout 1000-600000 ms; topic without spaces, # or +.":
             "Invalid or missing fields in this section.");
         break;
     case HMI_LIVE_EDIT_RETRY:
@@ -667,21 +653,7 @@ static void create_communication_screen(void)
         }
         lv_obj_add_event_cb(field,communication_focus,LV_EVENT_CLICKED,NULL);
         lv_obj_add_event_cb(field,communication_changed,LV_EVENT_VALUE_CHANGED,(void *)(uintptr_t)i);
-        if(i>=HMI_LIVE_TOPIC_HB){
-            const unsigned sensor=i-HMI_LIVE_TOPIC_HB;
-            const int offset=sensor_rtu_offsets[sensor];
-            const int last=offset+sensor_rtu_widths[sensor]-1;
-            lv_obj_t *mapping=label(row,"",MUTED,&lv_font_montserrat_16);
-            lv_obj_set_width(mapping,242);
-            if(sensor_rtu_bank>=0&&sensor_rtu_unit>0&&offset>=0){
-                if(last>offset)lv_label_set_text_fmt(mapping,"Modbus unit %d, regs %d–%d",
-                    sensor_rtu_unit,sensor_rtu_bank+offset,sensor_rtu_bank+last);
-                else lv_label_set_text_fmt(mapping,"Modbus unit %d, reg %d",sensor_rtu_unit,sensor_rtu_bank+offset);
-            }else if(offset>=0){
-                if(last>offset)lv_label_set_text_fmt(mapping,"Unassigned (bank +%d to +%d)",offset,last);
-                else lv_label_set_text_fmt(mapping,"Unassigned (bank +%d)",offset);
-            }else lv_label_set_text(mapping,"Modbus unassigned");
-        }
+        if(i==HMI_LIVE_TOPIC_ENERGY)lv_textarea_set_placeholder_text(field,"home/hmi/energy");
         if(i==HMI_LIVE_MQTT_URI){
             lv_textarea_set_placeholder_text(field,"192.168.1.25 or broker.local");
             lv_obj_t *options=container(communication_sections[1],CARD,LV_FLEX_FLOW_ROW);
@@ -705,7 +677,7 @@ static void create_communication_screen(void)
         }
         if(i==HMI_LIVE_WIFI_SSID || i==HMI_LIVE_MQTT_URI)
             communication_ticks[i==HMI_LIVE_WIFI_SSID?0:1]=label(row,"",0x63D396,&lv_font_montserrat_16);
-        if(i==HMI_LIVE_WIFI_PASS || i==HMI_LIVE_MQTT_CID || i==HMI_LIVE_TOPIC_L3_POWER){
+        if(i==HMI_LIVE_WIFI_PASS || i==HMI_LIVE_MQTT_CID || i==HMI_LIVE_TOPIC_ENERGY){
             const hmi_live_edit_group_t group=i==HMI_LIVE_WIFI_PASS?HMI_LIVE_EDIT_WIFI:
                 i==HMI_LIVE_MQTT_CID?HMI_LIVE_EDIT_MQTT:HMI_LIVE_EDIT_SENSORS;
             lv_obj_t *actions=container(communication_sections[section],CARD,LV_FLEX_FLOW_ROW);
@@ -756,7 +728,7 @@ static void open_communication(lv_event_t *event)
     if(loaded==HMI_LIVE_CONFIG_FAILED){
         disable_communication_fields();
         lv_label_set_text(communication_status,"Storage recovery required; editing unavailable.");
-    }else lv_label_set_text(communication_status,sensors?"MQTT topics are optional. Modbus registers are read-only here.":
+    }else lv_label_set_text(communication_status,sensors?"One MQTT message on this topic carries all energy values.":
         loaded==HMI_LIVE_CONFIG_LOADED?"Green checks indicate saved settings.":"Set up Wi-Fi and MQTT separately.");
     communication_open=true;
     product_ui_note_input();

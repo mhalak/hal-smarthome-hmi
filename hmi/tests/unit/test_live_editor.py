@@ -108,10 +108,7 @@ static void fill(void){
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_URI,"mqtts://example.org"));
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_USER,"reader"));
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,"example-secret"));
-    assert(hmi_live_editor_set(HMI_LIVE_TOPIC_HB,"example/hb"));
-    assert(hmi_live_editor_set(HMI_LIVE_TOPIC_PV,"example/pv"));
-    assert(hmi_live_editor_set(HMI_LIVE_TOPIC_GRID,"example/grid"));
-    assert(hmi_live_editor_set(HMI_LIVE_TOPIC_HOUSE,"example/house"));
+    assert(hmi_live_editor_set(HMI_LIVE_TOPIC_ENERGY,"example/energy"));
 }
 static int scan(bool start,char (*ssids)[33],size_t count){
     if(start)return -2;
@@ -125,13 +122,17 @@ static hmi_live_test_result_t test_link(hmi_live_test_t connection){
     return HMI_TEST_UNAVAILABLE;
 }
 int main(int argc,char **argv){
-    assert(argc==3);
+    assert(argc==4);
     FILE *file=fopen(argv[1],"rb"); assert(file);
     uint8_t frame[HMI_LIVE_IMPORT_SIZE];
     assert(fread(frame,1,sizeof frame,file)==sizeof frame); fclose(file);
     uint8_t bad[HMI_LIVE_IMPORT_SIZE];
     file=fopen(argv[2],"rb"); assert(file);
     assert(fread(bad,1,sizeof bad,file)==sizeof bad); fclose(file);
+    /* A frame holding an older V2 record (HLC2): connection settings only, no topic. */
+    uint8_t legacy[HMI_LIVE_IMPORT_V2_SIZE];
+    file=fopen(argv[3],"rb"); assert(file);
+    assert(fread(legacy,1,sizeof legacy,file)==sizeof legacy); fclose(file);
     char ssid[1][33];
     assert(hmi_live_editor_scan(true,NULL,0)==-1);
     hmi_live_editor_bind_scanner(scan);
@@ -178,7 +179,7 @@ int main(int argc,char **argv){
     assert(hmi_live_editor_apply()==HMI_LIVE_EDIT_RECOVERY&&writes==4);
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_FAILED);
     assert(hmi_live_editor_apply()==HMI_LIVE_EDIT_RECOVERY&&writes==4);
-    assert(!hmi_live_editor_set(HMI_LIVE_TOPIC_PV,"new"));
+    assert(!hmi_live_editor_set(HMI_LIVE_TOPIC_ENERGY,"new"));
     mode=3;
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_FAILED);
     hmi_live_editor_cancel();
@@ -188,6 +189,12 @@ int main(int argc,char **argv){
     fill();
     assert(!hmi_live_editor_stage_import(NULL,sizeof frame));
     assert(!hmi_live_editor_stage_import(frame,sizeof frame-1));
+    assert(!hmi_live_editor_stage_import(legacy,sizeof legacy-1));
+    assert(hmi_live_editor_stage_import(legacy,sizeof legacy));
+    assert(!strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_SSID),"Imported") && !*hmi_live_editor_text(HMI_LIVE_TOPIC_ENERGY));
+    hmi_live_editor_cancel();
+    assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
+    fill();
     assert(!hmi_live_editor_stage_import(bad,sizeof bad)); /* valid CRC, noncanonical */
     frame[0]^=1;
     assert(!hmi_live_editor_stage_import(frame,sizeof frame));
@@ -256,12 +263,12 @@ int main(int argc,char **argv){
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
     fill();
     assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_SENSORS)==HMI_LIVE_EDIT_SAVED);
-    assert(!length && pending.t_hb[0] && !pending.mqtt_uri[0]);
+    assert(!length && pending.t_energy[0] && !pending.mqtt_uri[0]);
     hmi_live_editor_cancel();
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_LOADED);
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_URI,"mqtt://broker.example:1883"));
     assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_MQTT)==HMI_LIVE_EDIT_SAVED);
-    assert(!length && pending.t_hb[0] && pending.mqtt_uri[0]);
+    assert(!length && pending.t_energy[0] && pending.mqtt_uri[0]);
     hmi_live_editor_cancel();
 
     length=0; pending_length=0;
@@ -272,9 +279,9 @@ int main(int argc,char **argv){
     assert(!length && !strcmp(pending.wifi_pass,"imported-password") && !pending.mqtt_uri[0]);
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,""));
     assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_MQTT)==HMI_LIVE_EDIT_SAVED);
-    assert(!strcmp(saved.mqtt_pass,"imported-secret") && !saved.t_hb[0]);
+    assert(!strcmp(saved.mqtt_pass,"imported-secret") && !saved.t_energy[0]);
     assert(hmi_live_editor_apply_group(HMI_LIVE_EDIT_SENSORS)==HMI_LIVE_EDIT_SAVED);
-    assert(!strcmp(saved.t_hb,"imported/hb"));
+    assert(!strcmp(saved.t_energy,"imported/energy"));
     hmi_live_editor_cancel();
 }
 """
@@ -289,9 +296,9 @@ int main(int argc,char **argv){
                  str(CFG / "hmi_live_editor.c"), "-o", str(exe)], check=True)
             frame = encode_import(dict(wifi_ssid="Imported", wifi_pass="imported-password",
                 mqtt_uri="mqtts://broker.example", mqtt_user="reader", mqtt_pass="imported-secret",
-                t_hb="imported/hb", t0="imported/pv", t1="imported/grid", t2="imported/house"))
-            self.assertEqual(len(frame), 1365)
-            self.assertEqual(frame[4:8], b"HLC2")
+                t_energy="imported/energy"))
+            self.assertEqual(len(frame), 501)
+            self.assertEqual(frame[4:8], b"HLC3")
             self.assertEqual(decode_record(frame[4:-4])["wifi_ssid"], "Imported")
             self.assertEqual(int.from_bytes(frame[-4:], "little"), crc32(frame[:-4]))
             path = p / "frame.bin"
@@ -300,7 +307,15 @@ int main(int argc,char **argv){
             bad += crc32(bad).to_bytes(4, "little")
             bad_path = p / "invalid.bin"
             bad_path.write_bytes(bad)
-            subprocess.run([str(exe), str(path), str(bad_path)], check=True)
+            # The same connection settings in an older V2 record with per-signal topics.
+            v2 = b"HLC2" + frame[8:4+397] + b"".join(t.ljust(96, b"\0") for t in
+                 (b"imported/hb", b"imported/pv", b"imported/grid", b"imported/house") + (b"",) * 6)
+            self.assertEqual(len(v2), 1357)
+            legacy = b"HIM1" + v2
+            legacy += crc32(legacy).to_bytes(4, "little")
+            legacy_path = p / "legacy.bin"
+            legacy_path.write_bytes(legacy)
+            subprocess.run([str(exe), str(path), str(bad_path), str(legacy_path)], check=True)
 
     def test_import_cli(self):
         from live_mqtt_provision import export_yaml

@@ -17,11 +17,12 @@ import yaml
 PARTITION_SIZE = 0x6000
 ROOT = Path(__file__).resolve().parents[1]
 REQUIRED = {"wifi_ssid", "wifi_pass", "mqtt_uri"}
-POWER_TOPICS = ("t0", "t1", "t2")
-# L1..L3 current (A), then L1..L3 power (W): signal mapping order after the power topics.
-PHASE_TOPICS = ("t3", "t4", "t5", "t6", "t7", "t8")
-TOPICS = ("t_hb", *POWER_TOPICS, *PHASE_TOPICS)
-OPTIONAL = {"hb_ms", "mqtt_user", "mqtt_pass", "mqtt_cid", *TOPICS}
+# One topic carries every energy value as smarthome.energy.update/1 (#104).
+TOPICS = ("t_energy",)
+# Per-signal and heartbeat topics of older configurations: still accepted (and checked) in
+# an input so an old backup loads, but dropped, because the HMI no longer has them.
+LEGACY_TOPICS = ("t_hb", "t0", "t1", "t2", "t3", "t4", "t5", "t6", "t7", "t8")
+OPTIONAL = {"hb_ms", "mqtt_user", "mqtt_pass", "mqtt_cid", *TOPICS, *LEGACY_TOPICS}
 
 
 def config_rows(config):
@@ -38,8 +39,10 @@ def config_rows(config):
             raise ValueError("Invalid length/type: " + key)
         if not all(32 <= ord(ch) <= 126 for ch in value):
             raise ValueError("Unsupported character: " + key)
-        if key in TOPICS and any(ch in " #+" for ch in value):
+        if (key in TOPICS or key in LEGACY_TOPICS) and any(ch in " #+" for ch in value):
             raise ValueError("Topic must be exact: " + key)
+        if key in LEGACY_TOPICS:
+            continue
         if key == "mqtt_uri":
             m = re.fullmatch(r"mqtts?://[A-Za-z0-9.-]+(?::([0-9]{1,5}))?", value)
             if not m or (m[1] and not 1 <= int(m[1]) <= 65535):
@@ -52,9 +55,6 @@ def config_rows(config):
         raise ValueError("Invalid heartbeat timeout")
     if "mqtt_pass" in result and "mqtt_user" not in result:
         raise ValueError("MQTT username required with password")
-    topics = [result[key] for key in TOPICS if key in result]
-    if len(set(topics)) != len(topics):
-        raise ValueError("Topics must be distinct")
     return result
 
 

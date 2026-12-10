@@ -356,7 +356,8 @@ static void named_subscription_plan(const comm_mapping_t *m) {
 static void network() {
     static comm_settings_t st;
     std::vector<Kv> base = {{"transport", "mqtt"}, {"t_hb", "site/a/hb"}, {"t0", "site/a/pv"}, {"t1", "site/a/grid"}, {"t2", "site/a/house"},
-        {"t3", "site/a/l1a"}, {"t4", "site/a/l2a"}, {"t5", "site/a/l3a"}, {"t6", "site/a/l1w"}, {"t7", "site/a/l2w"}, {"t8", "site/a/l3w"}};
+        {"t3", "site/a/l1a"}, {"t4", "site/a/l2a"}, {"t5", "site/a/l3a"}, {"t6", "site/a/l1w"}, {"t7", "site/a/l2w"}, {"t8", "site/a/l3w"},
+        {"t9", "site/a/pvd"}, {"t10", "site/a/housed"}, {"t11", "site/a/vt"}, {"t12", "site/a/nt"}, {"t13", "site/a/batw"}, {"t14", "site/a/soc"}};
     auto with = [&](std::vector<Kv> extra) { std::vector<Kv> v = base; v.insert(v.end(), extra.begin(), extra.end()); return v; };
     auto load = [&](std::vector<Kv> v) { return comm_settings_load(&st, kv_get, &v); };
 

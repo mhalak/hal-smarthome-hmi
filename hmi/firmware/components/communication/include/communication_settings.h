@@ -15,6 +15,8 @@
  *   rtu_dir    optional base address 0..65535 of the read-only registry directory window (#71); absent = off
  *   rtu_mbox   optional manifest mailbox base 0..65535; absent = off; address alone grants no authority (#22)
  *   t_hb       heartbeat topic     t0..t15  signal topics
+ *   t_energy   energy update topic, smarthome.energy.update/1 (#104): replaces t_hb and every tN
+ *   Live telemetry (comm_settings_load_live_mqtt) reads t_energy only; t_hb and tN are ignored there.
  *
  * MQTT transport only (network; never in Git, never logged, absent = unassigned):
  *   wifi_ssid  1..32 bytes   wifi_pass  empty-not-allowed: absent = open network, else 8..63
@@ -57,6 +59,7 @@ typedef struct {
     comm_signal_def_t signals[COMM_MAX_SIGNALS];
     char topics[COMM_MAX_SIGNALS][COMM_TOPIC_MAX];
     char heartbeat_topic[COMM_TOPIC_MAX];
+    char energy_topic[COMM_TOPIC_MAX];
     uint32_t rtu_baud;          /* 0 = unassigned */
     comm_parity_t rtu_parity;
     comm_network_t net;         /* parsed for the MQTT transport only */
@@ -68,7 +71,7 @@ typedef struct {
 /* COMM_OK only when the selected transport is fully assigned and the result passes
  * comm_validate_config. A malformed value is COMM_ERR_SETTING, never coerced. */
 comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn get, void *ctx);
-/* Live-only setup allows a broker with no topics. Mapped power requires a heartbeat. */
+/* Live telemetry: the broker, and at most the one energy update topic (none = no data yet). */
 comm_error_t comm_settings_load_live_mqtt(comm_settings_t *out, comm_kv_get_fn get, void *ctx);
 
 /* The MQTT transport additionally needs a network assignment (SSID and broker URI):

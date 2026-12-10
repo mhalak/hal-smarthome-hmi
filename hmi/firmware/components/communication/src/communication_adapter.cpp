@@ -165,6 +165,7 @@ comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t n
         /* Named-operation request and reply topics all live under the prefix. A legacy input there could be
          * swallowed by, or be fed by, a reply: the sets must be disjoint, so it is refused at start. */
         if (detail::NamedMqtt::topic_under(s.named_prefix, config.mapping->mqtt_heartbeat_topic)) return COMM_ERR_DUPLICATE_ID;
+        if (detail::NamedMqtt::topic_under(s.named_prefix, config.mapping->mqtt_energy_topic)) return COMM_ERR_DUPLICATE_ID;
         for (int i = 0; i < config.mapping->signal_count; i++)
             if (detail::NamedMqtt::topic_under(s.named_prefix, config.mapping->signals[i].mqtt_topic)) return COMM_ERR_DUPLICATE_ID;
     }

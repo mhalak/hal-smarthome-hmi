@@ -5,23 +5,27 @@
 extern "C" {
 #endif
 
-/* V2 wire record: fixed-width ASCII fields, all NUL-terminated and zero-filled
+/* V3 wire record: fixed-width ASCII fields, all NUL-terminated and zero-filled
  * after the first NUL. No native integers, pointers or platform padding.
  * Contains secrets: never publish, log or copy into the registry.
- * Topics t0..t8 follow the production signal mapping order: PV, grid and house
- * power, then L1..L3 current and L1..L3 power. V2 appends t3..t8 to the V1
- * record (HLC1, the first HMI_LIVE_CONFIG_V1_SIZE bytes); a stored V1 record
- * still loads, with empty phase topics, and is replaced by V2 on the next save. */
+ * t_energy is the one MQTT topic carrying every energy value as
+ * smarthome.energy.update/1 (#104); empty = no data yet.
+ * Older records share the first HMI_LIVE_CONFIG_COMMON_SIZE bytes (version to
+ * mqtt_cid) and then held one topic per signal: V1 (HLC1, heartbeat and three
+ * power topics) and V2 (HLC2, plus six phase topics). They still load, with
+ * their connection settings and no topic, and are replaced by V3 on the next
+ * save. Their per-signal topics are not carried over: they no longer exist. */
 typedef struct {
-    char version[4]; /* exactly HLC2 */
-    char hb_ms[7];
+    char version[4]; /* exactly HLC3 */
+    char hb_ms[7];   /* source timeout */
     char wifi_ssid[33], wifi_pass[64];
     char mqtt_uri[128], mqtt_user[64], mqtt_pass[64], mqtt_cid[33];
-    char t_hb[96], t0[96], t1[96], t2[96];
-    char t3[96], t4[96], t5[96], t6[96], t7[96], t8[96];
+    char t_energy[96];
 } hmi_live_config_t;
+#define HMI_LIVE_CONFIG_COMMON_SIZE 397u
 #define HMI_LIVE_CONFIG_V1_SIZE 781u
-/* Copies stored bytes of either record version into the current layout, without
+#define HMI_LIVE_CONFIG_V2_SIZE 1357u
+/* Copies stored bytes of any record version into the current layout, without
  * validating them. False on any other size or version tag. */
 bool hmi_live_config_upgrade(const void *bytes,size_t size,hmi_live_config_t *out);
 typedef enum {

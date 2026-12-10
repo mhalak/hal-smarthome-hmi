@@ -11,37 +11,28 @@ this tool; protect it and the physical device accordingly.
 
 ## Source contract
 
-Verify the source meter boundary, sign, unit and freshness on site. Map
-PV, signed grid and whole-house active power to integer watts. Positive grid
-means import, negative export. Do not infer whole-house load without verifying
-the metering topology. Publish a fresh refresh of the signals at an interval
+All energy values arrive in **one MQTT topic**, chosen by the operator and
+entered in **Settings → Sensors → Energy topic**. Every message on it is one
+JSON object in the format `smarthome.energy.update/1`; the fields, units,
+ranges and rules are in
+[the energy update contract](../architecture/energy-update-contract.md) (#104).
+There are no per-signal topics and no separate heartbeat topic.
+
+Verify the source meter boundary, sign, unit and freshness on site. Positive
+grid means import, negative export. Do not infer whole-house load without
+verifying the metering topology. Publish a complete message at an interval
 shorter than the configured source timeout (suggested 5 s, timeout 30 s). Do
-not retain these messages: the panel ignores retained replays.
-If a source is unavailable or stale, send `null`; never manufacture zero or
-re-publish stale data as fresh. Republish all signals after reconnect.
+not retain these messages: the panel ignores retained replays. Send `null`
+(or leave out) a field whose source is unavailable or stale; never manufacture
+zero or re-publish stale data as fresh. Publish again after reconnect.
 
-The heartbeat topic is optional. Without one, every non-retained message on a
-configured telemetry topic (a value, `null` or a bad value) proves the source
-alive, and the source turns stale when no such message arrives within the
-timeout. With one, values are shown only while a changing unsigned heartbeat
-counter arrives within the timeout. Either way, the caller must validate the
-source's independent freshness, not simply that messages arrive.
-
-### Optional per-phase readings
-
-Six more topics carry the meter's per-phase readings, in signal-mapping
-order after the three power topics. All are optional; leave a topic empty
-when the meter does not provide that value.
-
-| Key | Signal | Unit and format |
-|---|---|---|
-| `t3`, `t4`, `t5` | L1, L2, L3 current | A, 0 to 1000, at most one decimal (`12.4`) |
-| `t6`, `t7`, `t8` | L1, L2, L3 active power | integer W, signed: positive import, negative export |
-
-The same freshness rules apply: publish them non-retained at the same
-interval and send `null` when a reading is unavailable. A value with more
-decimals than allowed, or outside the range, is shown as invalid, not
-rounded.
+Every non-retained message on the topic proves the source alive, including a
+rejected one; values turn stale when no message arrives within the timeout.
+A rejected message (bad JSON, unknown key, oversize, wrong version) marks
+every value invalid; a bad value marks only its own field invalid. A value
+with more decimals than allowed, or outside its range, is shown as invalid,
+not rounded. The caller must still validate the source's own freshness, not
+simply that messages arrive.
 
 ### PHASES card
 
@@ -115,29 +106,21 @@ communication:
   mqtt_uri: "mqtts://broker.example:8883"
   mqtt_user: "hmi-reader"
   mqtt_pass: "example-secret"
-  t_hb: "example/hb"
-  t0: "example/pv"
-  t1: "example/grid"
-  t2: "example/house"
-  t3: "example/l1_current"     # optional per-phase readings, see above
-  t4: "example/l2_current"
-  t5: "example/l3_current"
-  t6: "example/l1_power"
-  t7: "example/l2_power"
-  t8: "example/l3_power"
-  hb_ms: 30000
+  t_energy: "example/energy"   # one topic, smarthome.energy.update/1
+  hb_ms: 30000                 # source timeout
 ```
 
 The earlier flat JSON configuration remains supported. YAML uses a strict
 versioned envelope; duplicate keys, aliases, explicit tags and incomplete
-backups are rejected. Install the pinned host dependency:
+backups are rejected. An older input with per-signal topics (`t_hb`,
+`t0` to `t8`) still loads; those topics are checked and then dropped, so add
+`t_energy`. Install the pinned host dependency:
 ```
 python -m pip install -r requirements-hmi.txt
 ```
 
 An optional `mqtt_cid` may override the generated client ID. The tool refuses
-unknown keys (including control settings), duplicate topics and malformed
-values. Use the locked ESP-IDF 5.5.6 environment:
+unknown keys (including control settings) and malformed values. Use the locked ESP-IDF 5.5.6 environment:
 ```
 python tools/live_mqtt_provision.py /private/config.yaml /private/comm.bin
 ```
@@ -186,11 +169,13 @@ configuration paths. No separate provisioning data is shipped in CI.
 ## Transactional configuration record
 
 The live firmware checks the dedicated partition's `comm/live_config` blob
-first. Its fixed-size V2 record (`HLC2`, 1357 bytes) carries the complete MQTT
-configuration, including the six phase topics; the magic/version is part of the
-blob, not the NVS key. A stored V1 record (`HLC1`, 781 bytes, without phase
-topics) still loads, with empty phase topics, and the next save replaces it
-with V2 after checking that the stored V1 record is the one being edited. Only a missing blob
+first. Its fixed-size V3 record (`HLC3`, 493 bytes) carries the complete MQTT
+configuration with the one energy topic; the magic/version is part of the
+blob, not the NVS key. A stored V1 (`HLC1`, 781 bytes) or V2 (`HLC2`, 1357
+bytes) record with per-signal topics still loads its connection settings,
+without a topic, and the next save replaces it with V3 after checking that
+the stored record is the one being edited. **After updating a device with an
+older record, enter the energy topic once in Settings → Sensors and Apply.** Only a missing blob
 permits the older per-key commissioning input. A malformed, unsupported,
 or unreadable blob refuses communication rather than using old settings.
 No normal firmware flash writes `comm_cfg`.
@@ -208,8 +193,8 @@ backup before that operation.
 
 The shared status bar shows a green Wi-Fi icon after the station receives an IP
 address, and a separate green MQTT icon only after the subscription session is
-ready and the source is alive (a fresh heartbeat, or without a heartbeat topic
-any fresh telemetry message). Both are hidden before connection;
+ready and the source is alive (a message on the energy topic within the
+source timeout). Both are hidden before connection;
 broker disconnect or source timeout hides MQTT, and loss of IP or Wi-Fi hides
 both. The indicators refresh from the System Manager diagnostics status (about
 one second plus GUI polling); offline bench simulation does not enable them.
@@ -238,11 +223,8 @@ on restart. The staged draft is excluded from USB export of active settings.
 
 Enter the broker address and port separately. The default port is 1883 and
 the TLS control selects the scheme. Supply credentials if the broker requires
-them. Broker settings can be saved with all topics empty. The heartbeat
-topic is optional; power topics can be mapped without it. Open **Settings → Sensors** to edit
-these mappings. The screen also shows the Modbus telemetry bank assignment
-from the shared mapping. If the unit and base are unassigned, it shows the
-relative offsets.
+them. Broker settings can be saved with the topic empty. Open
+**Settings → Sensors** to set the source timeout and the energy topic.
 
 Wi-Fi and MQTT tests check the running session after restart. Wi-Fi checks
 station association and an IPv4 address. MQTT checks the broker connection
@@ -277,8 +259,8 @@ python tools/live_device_backup.py /private/comm-readback.bin /private/current.y
 
 The host reader accepts stable unencrypted ESP-IDF NVS v1/v2 images only;
 it verifies written page, entry and data CRCs, ignores erased entries,
-reassembles the indexed blob across pages, and validates the canonical HLC2 (or older HLC1)
-record. Legacy provisioning is accepted only when no transactional record
+reassembles the indexed blob across pages, and validates the canonical HLC3 (or older HLC2/HLC1)
+record; an older record yields its connection settings without topics. Legacy provisioning is accepted only when no transactional record
 or chunks exist. Ambiguous/incomplete writes, corruption, unknown data or
 unsupported formats fail closed; do not erase or attempt automatic repair.
 The raw readback contains credentials, including possibly erased historical
@@ -306,9 +288,10 @@ Prepare the private binary envelope from a complete YAML backup:
 python tools/live_device_import.py /private/current.yaml /private/import.bin
 ```
 
-The 1365-byte `HIM1` frame is four ASCII magic bytes, the canonical 1357-byte
-`HLC2` record and little-endian IEEE CRC32 of the preceding 1361 bytes. The
-editor also accepts an older 789-byte frame holding an `HLC1` record. It
+The 501-byte `HIM1` frame is four ASCII magic bytes, the canonical 493-byte
+`HLC3` record and little-endian IEEE CRC32 of the preceding 497 bytes. The
+editor also accepts an older 789-byte (`HLC1`) or 1365-byte (`HLC2`) frame;
+it stages their connection settings and drops their per-signal topics. It
 contains plaintext credentials; restrict it like the full YAML backup.
 The configuration editor validates the complete frame, and stages it only
 in an open editor session. Invalid frames leave the draft unchanged. Apply

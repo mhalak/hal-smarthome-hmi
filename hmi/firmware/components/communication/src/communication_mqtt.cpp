@@ -53,9 +53,20 @@ bool is_null(const uint8_t *p, size_t n) { return n == 0 || (n == 4 && !memcmp(p
 
 }  // namespace
 
+/* Message field -> canonical signal id, in energy_update_field_t order. */
+const char *const kEnergySignal[ENERGY_UPDATE_FIELD_COUNT] = {
+    "pv_power", "grid_power", "house_power", "l1_current", "l2_current", "l3_current",
+    "l1_power", "l2_power", "l3_power", "pv_today_energy", "house_today_energy",
+    "tariff_high_energy", "tariff_low_energy", "battery_power", "battery_soc"};
+
 void MqttBackend::init(const comm_mapping_t *mapping, const char *named_prefix)
 {
     map_ = mapping;
+    for (int f = 0; f < ENERGY_UPDATE_FIELD_COUNT; f++) {
+        energy_index_[f] = -1;
+        for (int i = 0; mapping && i < mapping->signal_count; i++)
+            if (!strcmp(mapping->signals[i].id, kEnergySignal[f])) energy_index_[f] = (int8_t)i;
+    }
     named_.init(named_prefix);                          /* the prefix was validated when it was set */
     last_heartbeat_ = 0;
     heartbeat_known_ = false;
@@ -91,6 +102,9 @@ bool MqttBackend::dispatch(Core &core, comm_diagnostics_t &diag, uint64_t now_ms
         length = 1;
     }
 
+    if (map_->mqtt_energy_topic && !strcmp(topic, map_->mqtt_energy_topic))
+        return energy_update(core, diag, now_ms, payload, length);
+
     if (map_->mqtt_heartbeat_topic && !strcmp(topic, map_->mqtt_heartbeat_topic)) {
         bool neg; int64_t counter; int frac;
         if (!parse_decimal(payload, length, &neg, &counter, &frac) || neg || frac != 0) {
@@ -112,9 +126,6 @@ bool MqttBackend::dispatch(Core &core, comm_diagnostics_t &diag, uint64_t now_ms
     for (int i = 0; i < core.count(); i++) {
         const comm_signal_def_t &d = core.def(i);
         if (!d.mqtt_topic || strcmp(topic, d.mqtt_topic)) continue;
-        /* Without a heartbeat topic (live telemetry only), any non-retained message on a telemetry
-         * topic, including null or a bad value, proves the source alive. */
-        if (!map_->mqtt_heartbeat_topic || !map_->mqtt_heartbeat_topic[0]) core.heartbeat(now_ms);
         if (is_null(payload, length)) {
             core.report(i, COMM_STATE_MISSING, 0.0, now_ms);
             diag.updates_accepted++;
@@ -136,6 +147,29 @@ bool MqttBackend::dispatch(Core &core, comm_diagnostics_t &diag, uint64_t now_ms
     }
     diag.mqtt_unknown_topic++;
     return false;
+}
+
+bool MqttBackend::energy_update(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint8_t *payload,
+                                size_t length)
+{
+    /* Any live message on the topic, even a rejected one, shows the source is there. */
+    core.heartbeat(now_ms);
+    diag.heartbeats++;
+    const bool accepted = energy_update_parse(payload, length, &energy_scratch_, &energy_);
+    for (int f = 0; f < ENERGY_UPDATE_FIELD_COUNT; f++) {
+        if (energy_index_[f] < 0) continue;
+        const energy_update_value_t &v = energy_.fields[f];
+        const comm_signal_state_t st = v.state == ENERGY_UPDATE_VALID ? COMM_STATE_VALID :
+                                       v.state == ENERGY_UPDATE_MISSING ? COMM_STATE_MISSING : COMM_STATE_INVALID;
+        core.report(energy_index_[f], st, st == COMM_STATE_VALID ? v.value : 0.0, now_ms);   /* staged: one batch */
+    }
+    if (!accepted) {
+        diag.mqtt_bad_payload++;
+        diag.updates_rejected++;
+        return false;
+    }
+    diag.updates_accepted++;
+    return true;
 }
 
 }  // namespace detail

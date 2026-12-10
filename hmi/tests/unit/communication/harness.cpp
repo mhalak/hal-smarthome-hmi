@@ -104,6 +104,7 @@ int main() {
     extern int run_rtu_spans_cases(const comm_mapping_t *);
     extern int run_manifest_ingress_cases(const comm_mapping_t *);
     extern int run_rtu_mailbox_cases(const comm_mapping_t *);
+    extern int run_energy_live_cases(const comm_mapping_t *);
     failures += run_cases(m);
     failures += run_driver_cases(m);
     failures += run_mqtt_cases(m);
@@ -119,6 +120,7 @@ int main() {
     failures += run_rtu_spans_cases(m);
     failures += run_manifest_ingress_cases(m);
     failures += run_rtu_mailbox_cases(m);
+    failures += run_energy_live_cases(m);
     if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     std::printf("communication adapter: %d fixtures x 2 transports + hand cases passed\n", FX_FIXTURE_COUNT);
     return 0;

@@ -65,6 +65,9 @@ typedef struct {
     uint8_t rtu_commit_offset;/* last register of the bank; > COMM_BANK_HEADER_REGS */
     uint8_t signal_count;
     const comm_signal_def_t *signals;
+    /* One MQTT topic carrying every energy value as smarthome.energy.update/1 (#104); NULL =
+     * unassigned. It replaces the heartbeat and all signal topics: it never mixes with them. */
+    const char *mqtt_energy_topic;
 } comm_mapping_t;
 
 typedef struct {

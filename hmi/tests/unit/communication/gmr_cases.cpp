@@ -45,7 +45,7 @@ static void bootstrap_and_policy() {
     gmr_t *r = gmr_create(16);
     CHECK(comm_gmr_bootstrap_energy(r) == GMR_OK);
     CHECK(comm_gmr_bootstrap_energy(r) == GMR_OK);                       // idempotent: dashboard and transport may both call it
-    CHECK(versions(r).count == 9 && versions(r).revision == 9);
+    CHECK(versions(r).count == 15 && versions(r).revision == 15);
     CHECK(find(r, "energy.pv_power") == 1 && find(r, "energy.grid_power") == 2 && find(r, "energy.house_power") == 3);
     gmr_descriptor_t d{};
     CHECK(gmr_describe(r, GMR_LOCAL, 2, &d) == GMR_OK && !std::strcmp(d.unit, "W") && !std::strcmp(d.group, "energy"));
@@ -53,6 +53,12 @@ static void bootstrap_and_policy() {
     CHECK(!d.modbus_mapped && d.mqtt_topic[0] == 0);                     // no production address or topic is invented
     CHECK(find(r, "energy.l1_current") == 4 && find(r, "energy.l3_power") == 9);
     CHECK(gmr_describe(r, GMR_LOCAL, 4, &d) == GMR_OK && !std::strcmp(d.unit, "A"));    // per-phase current is in amperes
+    // Day counters and tariff registers in kWh, battery power in W, state of charge in % (#104).
+    CHECK(find(r, "energy.pv_today_energy") == 10 && find(r, "energy.battery_soc") == 15);
+    CHECK(gmr_describe(r, GMR_LOCAL, 10, &d) == GMR_OK && !std::strcmp(d.unit, "kWh") && d.min == 0.0 && d.max == 1000000.0);
+    CHECK(gmr_describe(r, GMR_LOCAL, 13, &d) == GMR_OK && !std::strcmp(d.unit, "kWh"));
+    CHECK(gmr_describe(r, GMR_LOCAL, 14, &d) == GMR_OK && !std::strcmp(d.unit, "W") && d.min == -1000000.0);
+    CHECK(gmr_describe(r, GMR_LOCAL, 15, &d) == GMR_OK && !std::strcmp(d.unit, "%") && d.max == 100.0);
 
     // Only the transport produces these values: another actor is denied and nothing changes.
     gmr_sample_t s{};

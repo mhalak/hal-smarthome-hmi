@@ -5,13 +5,14 @@
  * events here, and everything that can go wrong with a broker connection is decided and
  * tested in this file, not in the glue.
  *
- *  - Subscription plan: the heartbeat topic and every assigned signal topic, nothing else.
+ *  - Subscription plan: the energy update topic, the heartbeat topic and every assigned signal topic, nothing else.
  *  - Session generation: every (re)connect starts a new session. Acknowledgements, partial
  *    messages and late data that belong to an earlier session are ignored.
  *  - Ready: the session is usable only when every subscription was acknowledged as granted.
  *    One refusal makes the session failed; it is never reported as connected.
  *  - Reassembly: the client delivers large payloads in fragments (topic only on the first).
- *    Buffers are fixed. A payload larger than COMM_MQTT_MAX_PAYLOAD is delivered as one
+ *    Buffers are fixed. A payload larger than COMM_MQTT_MAX_PAYLOAD (COMM_MQTT_ENERGY_PAYLOAD on the
+ *    energy update topic) is delivered as one
  *    unparsable payload ("!") so the signal becomes invalid instead of silently keeping an
  *    old value. Out-of-order, inconsistent or topic-less fragments are dropped and counted.
  */
@@ -19,6 +20,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "communication_energy_update.h"
 #include "communication_settings.h"
 #include "communication_types.h"
 
@@ -27,9 +29,10 @@ extern "C" {
 #endif
 
 enum {
-    COMM_MQTT_MAX_TOPICS = COMM_MAX_SIGNALS + 9,   /* heartbeat + signals + named/directory filters + four manifest requests */
+    COMM_MQTT_MAX_TOPICS = COMM_MAX_SIGNALS + 10,  /* energy + heartbeat + signals + named/directory filters + four manifest requests */
     COMM_MQTT_MAX_PAYLOAD = 64,
-    COMM_MQTT_MANIFEST_PAYLOAD = 96
+    COMM_MQTT_MANIFEST_PAYLOAD = 96,
+    COMM_MQTT_ENERGY_PAYLOAD = ENERGY_UPDATE_MAX_PAYLOAD
 };
 
 typedef struct {
@@ -73,7 +76,8 @@ typedef struct {
     char named_topics[8][COMM_TOPIC_MAX];     /* exact management requests added only with explicit opt-in */
     char topic[COMM_TOPIC_MAX];
     bool manifest_enabled;
-    uint8_t payload[COMM_MQTT_MANIFEST_PAYLOAD];
+    const char *energy_topic;     /* the mapping's energy update topic, or NULL */
+    uint8_t payload[COMM_MQTT_ENERGY_PAYLOAD];
 
     comm_mqtt_session_stats_t stats;
 } comm_mqtt_session_t;

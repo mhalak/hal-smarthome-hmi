@@ -19,7 +19,7 @@ class LiveConfigTests(unittest.TestCase):
 #include <string.h>
 
 typedef struct {
-    hmi_live_config_t data;
+    union { hmi_live_config_t data; uint8_t raw[HMI_LIVE_CONFIG_V2_SIZE]; } u;   /* older records are larger */
     size_t size;
     unsigned writes;
     int mode;
@@ -34,7 +34,7 @@ static hmi_storage_result_t read_blob(void *ctx, const char *ns, const char *key
     if (!f->size) return HMI_STORAGE_NOT_FOUND;
     *size = f->size;
     if (cap < f->size) return HMI_STORAGE_BUFFER_TOO_SMALL;
-    memcpy(out,&f->data,f->size);
+    memcpy(out,&f->u.data,f->size);
     return HMI_STORAGE_OK;
 }
 static hmi_storage_result_t write_blob(void *ctx, const char *ns, const char *key,
@@ -44,26 +44,34 @@ static hmi_storage_result_t write_blob(void *ctx, const char *ns, const char *ke
     assert(!strcmp(ns,"comm") && !strcmp(key,"live_config"));
     f->writes++;
     if (f->mode != 1) {
-        memcpy(&f->data,data,size); f->size = size;
-        if (f->mode == 2) f->data.version[0] = 'X';
+        memcpy(&f->u.data,data,size); f->size = size;
+        if (f->mode == 2) f->u.data.version[0] = 'X';
     }
     return HMI_STORAGE_COMMIT_UNKNOWN;
 }
 static hmi_live_config_t valid(void)
 {
     hmi_live_config_t c = {0};
-    memcpy(c.version,"HLC2",4);
+    memcpy(c.version,"HLC3",4);
     strcpy(c.hb_ms,"30000");
     strcpy(c.wifi_ssid,"Example WiFi");
     strcpy(c.wifi_pass,"example-pass");
     strcpy(c.mqtt_uri,"mqtts://broker.example:8883");
     strcpy(c.mqtt_user,"user");
     strcpy(c.mqtt_pass,"pass");
-    strcpy(c.t_hb,"example/hb");
-    strcpy(c.t0,"example/pv");
-    strcpy(c.t1,"example/grid");
-    strcpy(c.t2,"example/house");
+    strcpy(c.t_energy,"example/energy");
     return c;
+}
+/* A stored V1 (HLC1) or V2 (HLC2) record: the common fields of `a`, then per-signal topics. */
+static size_t legacy(uint8_t *out,const hmi_live_config_t *a,int version)
+{
+    const size_t size=version==1?HMI_LIVE_CONFIG_V1_SIZE:HMI_LIVE_CONFIG_V2_SIZE;
+    memset(out,0,size);
+    memcpy(out,a,HMI_LIVE_CONFIG_COMMON_SIZE);
+    memcpy(out,version==1?"HLC1":"HLC2",4);
+    const char *topics[]={"example/hb","example/pv","example/grid","example/house","example/l1a"};
+    for(size_t i=0;i<(version==1?4u:5u);i++)strcpy((char *)out+HMI_LIVE_CONFIG_COMMON_SIZE+96*i,topics[i]);
+    return size;
 }
 int main(void)
 {
@@ -82,13 +90,13 @@ int main(void)
     assert(!strcmp(buf,"mqtt://192.168.1.25:1883"));
     assert(!hmi_live_broker_uri_build(buf,sizeof buf,host,"65536",tls));
     assert(!hmi_live_broker_uri_build(buf,sizeof buf,"host:1883","1883",tls));
-    b=a; b.mqtt_user[0]=b.mqtt_pass[0]=b.t_hb[0]=b.t0[0]=b.t1[0]=b.t2[0]=0;
-    assert(hmi_live_config_valid(&b));
-    assert(hmi_live_config_get(&b,"t0",buf,sizeof buf)==HMI_LIVE_VALUE_ABSENT);
-    strcpy(b.t1,"example/grid"); assert(hmi_live_config_valid(&b));   /* heartbeat topic is optional */
-    strcpy(b.t_hb,"example/hb"); assert(hmi_live_config_valid(&b));
-    strcpy(b.t_hb,"example/grid"); assert(!hmi_live_config_valid(&b)); /* topics stay distinct */
-    strcpy(b.t_hb,"example/hb");
+    b=a; b.mqtt_user[0]=b.mqtt_pass[0]=b.t_energy[0]=0;
+    assert(hmi_live_config_valid(&b));                                  /* the topic is optional: no data yet */
+    assert(hmi_live_config_get(&b,"t_energy",buf,sizeof buf)==HMI_LIVE_VALUE_ABSENT);
+    assert(hmi_live_config_get(&a,"t_energy",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"example/energy"));
+    /* The old per-signal and heartbeat keys are gone: one topic only (#104). */
+    assert(hmi_live_config_get(&a,"t_hb",buf,sizeof buf)==HMI_LIVE_VALUE_ABSENT);
+    assert(hmi_live_config_get(&a,"t0",buf,sizeof buf)==HMI_LIVE_VALUE_ABSENT);
     b=a; strcpy(b.mqtt_uri,"mqtt://host");
     strcpy(b.mqtt_cid,"Client_01"); assert(hmi_live_config_valid(&b));
     assert(hmi_live_config_get(&b,"mqtt_cid",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"Client_01"));
@@ -116,12 +124,14 @@ int main(void)
     f.mode=3;
     assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_FAILED);
     f.mode=0; f.size=sizeof(a);
-    f.data=a; f.data.mqtt_pass[sizeof f.data.mqtt_pass-1]='x';
+    f.u.data=a; f.u.data.mqtt_pass[sizeof f.u.data.mqtt_pass-1]='x';
     assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_FAILED);
     f.size=sizeof(a)-1;
     assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_FAILED);
-    b=a; strcpy(b.t2,b.t1); assert(!hmi_live_config_valid(&b));
-    b=a; strcpy(b.t2,"bad/#"); assert(!hmi_live_config_valid(&b));
+    b=a; strcpy(b.t_energy,"bad/#"); assert(!hmi_live_config_valid(&b));
+    b=a; strcpy(b.t_energy,"bad/+/x"); assert(!hmi_live_config_valid(&b));
+    b=a; strcpy(b.t_energy,"has space"); assert(!hmi_live_config_valid(&b));
+    b=a; memset(b.t_energy,'x',sizeof b.t_energy); assert(!hmi_live_config_valid(&b));
     b=a; strcpy(b.mqtt_uri,"mqtt://user:pass@host"); assert(!hmi_live_config_valid(&b));
     b=a; strcpy(b.mqtt_uri,"mqtt://host:0"); assert(!hmi_live_config_valid(&b));
     b=a; strcpy(b.mqtt_uri,"mqtt://host:65536"); assert(!hmi_live_config_valid(&b));
@@ -137,50 +147,42 @@ int main(void)
     b=a; b.mqtt_user[0]='\n'; assert(!hmi_live_config_valid(&b));
     assert(hmi_live_config_save(&p,NULL,&b)==HMI_RECORD_BAD_ARGUMENT && f.writes==4);
 
-    /* Phase topics t3..t8: optional, distinct from every other topic, readable by key. */
-    b=a; strcpy(b.t3,"example/l1_current"); strcpy(b.t8,"example/l3_power");
-    assert(hmi_live_config_valid(&b));
-    assert(hmi_live_config_get(&b,"t3",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"example/l1_current"));
-    assert(hmi_live_config_get(&b,"t8",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"example/l3_power"));
-    assert(hmi_live_config_get(&b,"t5",buf,sizeof buf)==HMI_LIVE_VALUE_ABSENT);
-    strcpy(b.t5,"example/l1_current"); assert(!hmi_live_config_valid(&b));
-    strcpy(b.t5,"example/grid"); assert(!hmi_live_config_valid(&b));
-    strcpy(b.t5,"example/+"); assert(!hmi_live_config_valid(&b));
-    b.t5[0]=0; assert(hmi_live_config_valid(&b));
-    b=a; memcpy(b.version,"HLC1",4); assert(!hmi_live_config_valid(&b));
+    b=a; memcpy(b.version,"HLC2",4); assert(!hmi_live_config_valid(&b));
 
-    /* A stored V1 record (HLC1, 781 bytes) loads with empty phase topics. */
-    assert(sizeof a==1357 && HMI_LIVE_CONFIG_V1_SIZE==781);
-    f.mode=0; f.writes=0;
-    memset(&f.data,0,sizeof f.data);
-    memcpy(&f.data,&a,HMI_LIVE_CONFIG_V1_SIZE); memcpy(f.data.version,"HLC1",4);
-    f.size=HMI_LIVE_CONFIG_V1_SIZE;
-    assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_LOADED && !memcmp(&out,&a,sizeof a));
-    /* Bytes past the V1 size never count for a V1 record, and other sizes fail. */
-    f.size=HMI_LIVE_CONFIG_V1_SIZE+1;
-    assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_FAILED);
-    f.size=sizeof a;   /* HLC1 tag with the V2 size */
-    assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_FAILED);
-    f.size=HMI_LIVE_CONFIG_V1_SIZE;
-    /* Saving over the stored V1 record replaces it with V2 (one write). */
-    b=a; strcpy(b.t3,"example/l1_current");
-    assert(hmi_live_config_save(&p,&a,&b)==HMI_RECORD_NEW && f.writes==1);
-    assert(f.size==sizeof b && !memcmp(f.data.version,"HLC2",4));
-    assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_LOADED && !memcmp(&out,&b,sizeof b));
-    /* A V1 record that differs from the expected one is not overwritten. */
-    memset(&f.data,0,sizeof f.data);
-    memcpy(&f.data,&a,HMI_LIVE_CONFIG_V1_SIZE); memcpy(f.data.version,"HLC1",4);
-    strcpy(f.data.hb_ms,"2000"); f.size=HMI_LIVE_CONFIG_V1_SIZE;
-    assert(hmi_live_config_save(&p,&a,&b)==HMI_RECORD_RECOVERY_REQUIRED && f.writes==1);
+    /* Stored V1 and V2 records load with their connection settings and no topic: their per-signal
+     * topics do not exist any more, so the energy topic must be entered once. */
+    assert(sizeof a==493 && HMI_LIVE_CONFIG_V1_SIZE==781 && HMI_LIVE_CONFIG_V2_SIZE==1357);
+    static uint8_t raw[HMI_LIVE_CONFIG_V2_SIZE];
+    hmi_live_config_t common=a; memset(common.t_energy,0,sizeof common.t_energy);
+    for(int version=1;version<=2;version++){
+        f.mode=0; f.writes=0;
+        f.size=legacy(raw,&a,version); memcpy(&f.u.data,raw,f.size);
+        assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_LOADED && !memcmp(&out,&common,sizeof out));
+        /* Other sizes with that tag fail. */
+        const size_t size=f.size;
+        f.size=size+1; assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_FAILED);
+        f.size=size-1; assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_FAILED);
+        f.size=sizeof a; assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_FAILED);
+        f.size=size;
+        /* Saving over the stored legacy record replaces it with V3 (one write). */
+        assert(hmi_live_config_save(&p,&common,&a)==HMI_RECORD_NEW && f.writes==1);
+        assert(f.size==sizeof a && !memcmp(f.u.data.version,"HLC3",4));
+        assert(hmi_live_config_load(&p,&out)==HMI_LIVE_CONFIG_LOADED && !memcmp(&out,&a,sizeof a));
+        /* A legacy record that differs from the expected one is not overwritten. */
+        f.size=legacy(raw,&a,version); raw[4]='2'; memcpy(&f.u.data,raw,f.size);   /* hb_ms "20000" */
+        assert(hmi_live_config_save(&p,&common,&a)==HMI_RECORD_RECOVERY_REQUIRED && f.writes==1);
+    }
 
-    /* Upgrade helper: either version, nothing else. */
+    /* Upgrade helper: any of the three versions, nothing else. */
     hmi_live_config_t up;
-    uint8_t v1[HMI_LIVE_CONFIG_V1_SIZE];
-    memcpy(v1,&a,sizeof v1); memcpy(v1,"HLC1",4);
-    assert(hmi_live_config_upgrade(v1,sizeof v1,&up) && !memcmp(&up,&a,sizeof a));
-    assert(hmi_live_config_upgrade(&b,sizeof b,&up) && !memcmp(&up,&b,sizeof b));
-    assert(!hmi_live_config_upgrade(v1,sizeof v1-1,&up) && !hmi_live_config_upgrade(&a,sizeof a-1,&up));
-    memcpy(v1,"HLC2",4); assert(!hmi_live_config_upgrade(v1,sizeof v1,&up));
+    size_t n=legacy(raw,&a,1);
+    assert(hmi_live_config_upgrade(raw,n,&up) && !memcmp(&up,&common,sizeof up));
+    n=legacy(raw,&a,2);
+    assert(hmi_live_config_upgrade(raw,n,&up) && !memcmp(&up,&common,sizeof up));
+    assert(hmi_live_config_upgrade(&a,sizeof a,&up) && !memcmp(&up,&a,sizeof a));
+    assert(!hmi_live_config_upgrade(raw,n-1,&up) && !hmi_live_config_upgrade(&a,sizeof a-1,&up));
+    memcpy(raw,"HLC1",4); assert(!hmi_live_config_upgrade(raw,n,&up));
+    memcpy(raw,"HLC3",4); assert(!hmi_live_config_upgrade(raw,n,&up));
     assert(!hmi_live_config_upgrade(NULL,sizeof a,&up) && !hmi_live_config_upgrade(&a,sizeof a,NULL));
 }
 """

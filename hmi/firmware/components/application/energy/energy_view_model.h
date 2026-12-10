@@ -56,7 +56,7 @@ typedef struct {
      * for current and in W for power (signed: positive import). Missing when
      * the meter or topic is not configured. */
     energy_display_reading_t phase_current[3],phase_power[3];
-    /* Footer day counters in kWh; no live source yet, shown as "--". */
+    /* Footer day counters and tariff import registers in kWh; "--" unless valid. */
     energy_display_quantity_t pv_today,house_today,tariff_high,tariff_low;
 } energy_display_data_t;
 
