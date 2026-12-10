@@ -34,7 +34,14 @@ with more decimals than allowed, or outside its range, is shown as invalid,
 not rounded. The caller must still validate the source's own freshness, not
 simply that messages arrive.
 
-### PHASES card
+### CONSUMERS and PHASES card
+
+The CONSUMERS card lists the `consumers` of the energy message (at most
+eight), largest first, with `Other` last. A list that went stale or was sent
+invalid is not shown in part: the card says `Consumer data stale` or
+`Consumer data invalid`. Live data shows each consumer's power only; the
+share bars and house ring segments need on-site verified consumer
+boundaries.
 
 The **kW | A** toggle at the top right of the top-right card chooses what it
 and the history chart show. kW (the default after a restart) shows the

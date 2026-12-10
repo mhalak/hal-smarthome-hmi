@@ -651,6 +651,7 @@ static void render_consumers(const energy_display_data_t *d)
     const bool available=energy_breakdown_available(d);
     const size_t count=d->consumers?(d->consumer_count<ROWS?d->consumer_count:ROWS):0;
     show(no_consumers,count==0);
+    if(count==0)set_text(no_consumers,energy_consumers_empty_text(d->consumers_state),C_MUTED);
     for(size_t i=0;i<ROWS;i++){
         row_t *r=&rows[i];
         show(r->row,i<count);

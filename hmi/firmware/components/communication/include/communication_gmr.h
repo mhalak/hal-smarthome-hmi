@@ -21,6 +21,11 @@ extern "C" {
 #endif
 
 enum { COMM_GMR_ENERGY_FIRST_HANDLE = 1 };
+/* The consumer list of the energy update message (#104): eight fixed slots after the mapping,
+ * each "energy.consumer_<k>_name" (TEXT, handle FIRST + 2(k-1)) and "energy.consumer_<k>_power"
+ * (F64, W, 0..1000000, the next handle), k = 1..8 in list order. A slot the latest message did not
+ * fill is missing; an invalid list makes every slot invalid. */
+enum { COMM_GMR_CONSUMER_SLOTS = 8, COMM_GMR_CONSUMER_FIRST_HANDLE = 16 };
 
 /* Canonical GMR name of a mapped signal: "<group>.<id>". False when it does not fit. */
 bool comm_gmr_name(const comm_signal_def_t *signal, char *out, size_t capacity);
@@ -34,7 +39,8 @@ bool comm_gmr_name(const comm_signal_def_t *signal, char *out, size_t capacity);
  * task (the communication service start, or the application bootstrap before tasks run). */
 gmr_result_t comm_gmr_register_mapping(gmr_t *registry, const comm_mapping_t *mapping, gmr_handle_t first_handle);
 
-/* The shared Energy bootstrap: energy.pv_power, energy.grid_power, energy.house_power. */
+/* The shared Energy bootstrap: every production mapping signal (handles 1..15) and the eight
+ * consumer slots (handles 16..31), all or nothing. */
 gmr_result_t comm_gmr_bootstrap_energy(gmr_t *registry);
 
 #ifdef __cplusplus

@@ -156,4 +156,4 @@ The firmware parser (`communication_energy_update.h`) runs the same fixtures (`t
 | `vt_kwh`, `nt_kwh` | `tariff_high_energy`, `tariff_low_energy` | kWh |
 | `battery_w`, `battery_pct` | `battery_power`, `battery_soc` | W, % |
 
-`consumers` is parsed and checked but not yet shown: the Energy view's consumer list follows in a later increment of #104.
+`consumers` fills eight fixed registry slots after the mapping (GMR handles 16..31): `energy.consumer_<k>_name` (text) and `energy.consumer_<k>_power` (W), `k` = 1..8 in list order, written in the same batch. A slot the message does not fill is missing; an invalid list, or a rejected message, makes every slot invalid; a timeout or disconnect makes them stale. Only the transport writes them (a named MQTT `set` is denied). The Energy view shows the list in its CONSUMERS card, largest first with `Other` last; a stale or invalid list is not shown in part, the card says `Consumer data stale` or `Consumer data invalid` instead. The share bars and the house ring segments stay off for live data: they need the consumer boundaries to be verified on site, which the panel cannot check.

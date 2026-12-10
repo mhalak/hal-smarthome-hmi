@@ -29,6 +29,18 @@ struct Slot {
     uint64_t held_ms;
 };
 
+/* An entity a backend feeds outside the signal mapping (the consumer list of the energy update,
+ * #104). Written in the same batch as the mapped signals, stale with them on loss and stop. */
+struct Extra {
+    gmr_handle_t handle;
+    gmr_type_t type;
+    bool has;                    /* this adapter wrote the entity since start */
+    bool staged;
+    gmr_quality_t staged_quality;
+    gmr_value_t staged_value;
+};
+enum { kMaxExtras = 16 };
+
 class Core {
 public:
     /* Binds every mapped signal to its registry entity by canonical name and checks the
@@ -53,6 +65,12 @@ public:
     bool source_alive() const { return alive_; }
     const comm_signal_def_t &def(int i) const { return mapping_->signals[i]; }
 
+    /* Binds extra entities after reset(): each must exist and have the given type. All or nothing;
+     * every bound entity is marked missing. False (nothing bound) otherwise. */
+    bool bind_extras(const gmr_handle_t *handles, const gmr_type_t *types, size_t count, uint64_t now_ms);
+    size_t extra_count() const { return extra_count_; }
+    /* Stages extra entity i for the next flush(); a non-valid quality carries no value. */
+    void report_extra(size_t i, gmr_quality_t quality, const gmr_value_t *value);
     /* Stages a report; nothing reaches the registry until flush(). A whole bank refresh is
      * staged completely and written as ONE atomic batch. */
     void report(int index, comm_signal_state_t reported, double value, uint64_t now_ms);   /* staged */
@@ -84,6 +102,11 @@ private:
     Slot slots_[COMM_MAX_SIGNALS];
     uint64_t mapped_written_[GMR_MAX_CAPACITY / 64] = {};   /* bit (handle-1) */
     bool loss_pending_ = false;    /* an invalidation was refused and is retried */
+    Extra extras_[kMaxExtras] = {};
+    size_t extra_count_ = 0;
+    /* One registry batch (flush, invalidate, bind): about 3 KB, kept here (the adapter is heap
+     * allocated) instead of on the stack of the MQTT client task. Calls are serialized by the adapter. */
+    gmr_update_t batch_[COMM_MAX_SIGNALS + kMaxExtras];
     uint32_t write_failures_ = 0;
     int32_t last_result_ = 0;
 

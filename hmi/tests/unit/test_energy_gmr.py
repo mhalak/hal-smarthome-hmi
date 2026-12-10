@@ -13,6 +13,7 @@ class EnergyGmrTests(unittest.TestCase):
 #include "gmr_management.h"
 #include "gmr_data.h"
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 
 static void reg(gmr_t *r,const char *name,gmr_handle_t slot,const char *unit)
@@ -26,6 +27,71 @@ static void write(gmr_t *r,gmr_handle_t h,gmr_quality_t q,double v,uint64_t t)
 {
     gmr_sample_t s={0};s.type=GMR_F64;s.quality=q;s.received_ms=t;s.value.f64=v;
     assert(gmr_write(r,GMR_TRANSPORT,h,&s)==GMR_OK);
+}
+static void reg_text(gmr_t *r,const char *name,gmr_handle_t slot)
+{
+    gmr_descriptor_t d={0};d.handle=slot;d.type=GMR_TEXT;
+    strcpy(d.name,name);strcpy(d.group,"energy");strcpy(d.owner,"test");
+    d.read_mask=GMR_LOCAL;d.write_mask=GMR_TRANSPORT;
+    gmr_handle_t h=0;assert(gmr_register(r,&d,&h)==GMR_OK&&h==slot);
+}
+static void write_text(gmr_t *r,gmr_handle_t h,gmr_quality_t q,const char *text,uint64_t t)
+{
+    gmr_sample_t s={0};s.type=GMR_TEXT;s.quality=q;s.received_ms=t;
+    if(q==GMR_VALID)snprintf(s.value.text,sizeof s.value.text,"%s",text);
+    assert(gmr_write(r,GMR_TRANSPORT,h,&s)==GMR_OK);
+}
+/* Consumer slot k (1..8): name at handle 14+2k, power at 15+2k, as the transport registers them. */
+static gmr_t *consumer_registry(const char *power_unit)
+{
+    gmr_t *r=gmr_create(32);assert(r);
+    reg(r,"energy.house_power",3,"W");
+    for(int k=1;k<=8;k++){
+        char n[48];
+        snprintf(n,sizeof n,"energy.consumer_%d_name",k);reg_text(r,n,(gmr_handle_t)(14+2*k));
+        snprintf(n,sizeof n,"energy.consumer_%d_power",k);reg(r,n,(gmr_handle_t)(15+2*k),k==2?power_unit:"W");
+    }
+    return r;
+}
+static void consumers(void)
+{
+    const uint64_t t=1000;
+    energy_display_data_t d;
+    gmr_t *r=consumer_registry("W");
+    energy_gmr_read(r,t,&d);
+    assert(!d.consumers&&d.consumer_count==0&&d.consumers_state==ENERGY_DISPLAY_MISSING);
+    /* The latest message listed three loads; the other slots are empty. */
+    write_text(r,16,GMR_VALID,"Heat pump",t);write(r,17,GMR_VALID,1200,t);
+    write_text(r,18,GMR_VALID,"EV charger",t);write(r,19,GMR_MISSING,0,t);
+    write_text(r,20,GMR_VALID,"Other",t);write(r,21,GMR_INVALID,0,t);
+    write(r,23,GMR_VALID,0,t);                     /* a power without a name is not a consumer */
+    energy_gmr_read(r,t,&d);
+    assert(d.consumers_state==ENERGY_DISPLAY_VALID&&d.consumer_count==3&&d.consumers);
+    assert(!strcmp(d.consumers[0].name,"Heat pump")&&d.consumers[0].power.state==ENERGY_DISPLAY_VALID&&d.consumers[0].power.watts==1200);
+    assert(!strcmp(d.consumers[1].name,"EV charger")&&d.consumers[1].power.state==ENERGY_DISPLAY_MISSING);
+    assert(!strcmp(d.consumers[2].name,"Other")&&d.consumers[2].power.state==ENERGY_DISPLAY_INVALID);
+    assert(!d.consumer_boundaries_verified);       /* producer's claim only: no shares of the house total */
+    /* Zero is a reading. */
+    write(r,17,GMR_VALID,0,t+1);
+    energy_gmr_read(r,t+1,&d);
+    assert(d.consumers[0].power.state==ENERGY_DISPLAY_VALID&&d.consumers[0].power.watts==0);
+    /* Older than Energy's 30 s ceiling: the whole list is stale, names included. */
+    energy_gmr_read(r,t+30001,&d);
+    assert(d.consumer_count==0&&!d.consumers&&d.consumers_state==ENERGY_DISPLAY_STALE);
+    /* A stale or invalid slot marks the list, never a partial one. */
+    write_text(r,18,GMR_STALE,NULL,t+2);
+    energy_gmr_read(r,t+2,&d);
+    assert(d.consumer_count==0&&d.consumers_state==ENERGY_DISPLAY_STALE);
+    write_text(r,18,GMR_INVALID,NULL,t+3);
+    energy_gmr_read(r,t+3,&d);
+    assert(d.consumer_count==0&&d.consumers_state==ENERGY_DISPLAY_INVALID);
+    gmr_destroy(r);
+    /* A slot with the wrong descriptor makes the list invalid. */
+    r=consumer_registry("kW");
+    write_text(r,16,GMR_VALID,"Heat pump",t);write(r,17,GMR_VALID,1200,t);
+    energy_gmr_read(r,t,&d);
+    assert(d.consumer_count==0&&d.consumers_state==ENERGY_DISPLAY_INVALID);
+    gmr_destroy(r);
 }
 int main(void)
 {
@@ -119,6 +185,7 @@ int main(void)
     gmr_sample_t s={0};s.type=GMR_F64;s.quality=GMR_VALID;s.received_ms=200;
     assert(gmr_write(r,GMR_TRANSPORT,1,&s)==GMR_DENIED);
     gmr_destroy(r);
+    consumers();
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
