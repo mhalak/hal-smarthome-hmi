@@ -3,6 +3,7 @@
 #include "waveshare_rgb_lcd_port.h"
 #include "hmi_startup_trace.h"
 #include "esp_lv_adapter.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -96,7 +97,16 @@ static bool init(void *context)
     display_config.profile.use_psram=true;
     hmi_startup_trace(HMI_TRACE_GFX_DISPLAY_REGISTER);
     ESP_LOGI(TAG,"Register LVGL display");
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_LCD_RGB_ISR_IRAM_SAFE
+    /* The adapter allocates its RGB callback context with calloc. The IRAM-safe
+     * driver requires internal RAM for that context. Framebuffers still use
+     * the explicit PSRAM capabilities in the display profile. */
+    heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
+#endif
     lv_display_t *display=esp_lv_adapter_register_display(&display_config);
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_LCD_RGB_ISR_IRAM_SAFE
+    heap_caps_malloc_extmem_enable(0);
+#endif
     if(!display){ESP_LOGE(TAG,"LVGL display registration failed");return false;}
     /* Registered before the adapter task starts, so no event can race the setup. */
     graphics_perf_reset(&perf);
