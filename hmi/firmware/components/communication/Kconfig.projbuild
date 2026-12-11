@@ -10,6 +10,16 @@ config HMI_COMM_ENABLE
         hmi/docs/architecture/communication-adapter.md). Receiving telemetry only;
         nothing here can command equipment.
 
+config HMI_WIFI_POWER_SAVE
+    bool "Allow Wi-Fi modem sleep"
+    depends on HMI_COMM_ENABLE
+    default n
+    help
+        Off (default): the station keeps its radio awake (WIFI_PS_NONE), which
+        avoids the periodic radio wake-ups under investigation for the RGB panel
+        flicker (#109) at the cost of higher Wi-Fi power use. On: ESP-IDF's
+        default modem sleep.
+
 config HMI_LIVE_TELEMETRY_ONLY
     bool "Allow authenticated MQTT telemetry only"
     depends on HMI_COMM_ENABLE && !HMI_DEVELOPMENT_SIMULATOR
