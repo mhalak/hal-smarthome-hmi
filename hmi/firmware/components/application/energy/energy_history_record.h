@@ -80,6 +80,7 @@ static inline void energy_history_rebase(energy_history_t *h,uint64_t slot)
         h->started=true;
     }
     h->slot=slot;
+    h->revision++;
 }
 
 /* Writes the record; returns ENERGY_HISTORY_RECORD_BYTES, or 0 when there is
@@ -137,6 +138,7 @@ static inline bool energy_history_restore(energy_history_t *h,const uint8_t *in,
        energy_history_get(&p,4)!=ENERGY_HISTORY_SLOT_MS)return false;
     const uint64_t saved_slot=energy_history_get(&p,8);
     if(saved_slot>h->slot)return false;
+    h->revision++;                      /* old slots and the running average are about to change */
     const uint64_t delta=h->slot-saved_slot;
     float average[6];
     uint32_t count[6];

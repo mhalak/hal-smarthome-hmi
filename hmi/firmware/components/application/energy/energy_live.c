@@ -22,6 +22,7 @@ static gmr_t *registry;
 typedef struct {
     energy_history_t samples;
     energy_display_hour_t view[ENERGY_CHART_POINTS];
+    energy_history_view_cache_t view_cache;     /* describes what `view` holds (#121) */
     uint8_t record[ENERGY_HISTORY_RECORD_BYTES];
 } energy_chart_storage_t;
 
@@ -84,7 +85,7 @@ static void refresh(lv_timer_t *t)
             GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
             history_save(now);
         }
-        GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_VIEW,d.history_count=energy_history_view(&chart->samples,history_span,chart->view));
+        GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_VIEW,d.history_count=energy_history_view_cached(&chart->samples,&chart->view_cache,history_span,chart->view));
         d.history=d.history_count?chart->view:NULL;
     }
     d.history_span=history_span;

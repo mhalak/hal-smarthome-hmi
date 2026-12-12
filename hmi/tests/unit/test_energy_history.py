@@ -149,6 +149,149 @@ int main(void){
 """
 
 
+CACHE_SOURCE = r"""
+#include <assert.h>
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+#include "energy_history.h"
+#include "energy_history_record.h"
+
+static uint32_t rng_state=12345u;
+static uint32_t rnd(void){rng_state=rng_state*1664525u+1013904223u;return rng_state>>8;}
+static energy_display_reading_t channel(void)
+{
+    switch(rnd()%12){
+    case 0:return (energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
+    case 1:return (energy_display_reading_t){ENERGY_DISPLAY_STALE,5000.0};
+    case 2:return (energy_display_reading_t){ENERGY_DISPLAY_INVALID,1.0};
+    case 3:return (energy_display_reading_t){ENERGY_DISPLAY_VALID,0.0};          /* valid zero */
+    default:return (energy_display_reading_t){ENERGY_DISPLAY_VALID,(double)((int)(rnd()%8000)-3000)};  /* signed */
+    }
+}
+static energy_display_data_t sample(void)
+{
+    energy_display_data_t d={0};
+    d.pv=channel();d.house=channel();d.grid=channel();
+    for(size_t k=0;k<3;k++){
+        d.phase_current[k]=channel();
+        if(rnd()%9==0)d.phase_current[k].watts=-1.0;       /* a negative current is not a reading */
+    }
+    return d;
+}
+static bool same(energy_display_reading_t a,energy_display_reading_t b)
+{
+    if(a.state!=b.state)return false;
+    if(isnan(a.watts)||isnan(b.watts))return isnan(a.watts)&&isnan(b.watts);
+    return a.watts==b.watts;
+}
+static bool same_view(const energy_display_hour_t *a,const energy_display_hour_t *b)
+{
+    for(size_t i=0;i<ENERGY_CHART_POINTS;i++){
+        if(!same(a[i].pv,b[i].pv)||!same(a[i].house,b[i].house)||!same(a[i].grid,b[i].grid))return false;
+        for(size_t k=0;k<3;k++)if(!same(a[i].phase[k],b[i].phase[k]))return false;
+    }
+    return true;
+}
+static energy_history_t h,saved;
+static energy_display_hour_t cached[ENERGY_CHART_POINTS],full[ENERGY_CHART_POINTS];
+static energy_history_view_cache_t cache;
+static uint8_t record[ENERGY_HISTORY_RECORD_BYTES];
+
+static void check(energy_history_span_t span)
+{
+    const size_t n_cached=energy_history_view_cached(&h,&cache,span,cached);
+    const size_t n_full=energy_history_view(&h,span,full);
+    assert(n_cached==n_full);
+    if(n_full)assert(same_view(cached,full));
+}
+int main(void)
+{
+    energy_history_reset(&h);
+    energy_history_view_cache_init(&cache);
+    /* Nothing recorded: no points, nothing cached. */
+    assert(energy_history_view_cached(&h,&cache,ENERGY_SPAN_1H,cached)==0&&cache.rebuilt==0);
+    assert(energy_history_view_cached(NULL,&cache,ENERGY_SPAN_1H,cached)==0);
+    assert(energy_history_view_cached(&h,NULL,ENERGY_SPAN_1H,cached)==0);
+    assert(energy_history_view_cached(&h,&cache,ENERGY_SPAN_1H,NULL)==0);
+    /* Same-slot updates recompute one bucket; a new slot, span, buffer or restart rebuilds all 48. */
+    energy_display_data_t d=sample();
+    uint64_t now=10u*75000u+1000u;
+    energy_history_add(&h,now,&d);
+    check(ENERGY_SPAN_24H);assert(cache.rebuilt==ENERGY_CHART_POINTS);
+    energy_history_add(&h,now+1000u,&d);
+    check(ENERGY_SPAN_24H);assert(cache.rebuilt==1);
+    energy_history_add(&h,now+2000u,&d);
+    check(ENERGY_SPAN_24H);assert(cache.rebuilt==1);
+    energy_history_add(&h,now+75000u,&d);                       /* slot boundary: age groups slide */
+    check(ENERGY_SPAN_24H);assert(cache.rebuilt==ENERGY_CHART_POINTS);
+    check(ENERGY_SPAN_6H);assert(cache.rebuilt==ENERGY_CHART_POINTS);          /* span change */
+    check(ENERGY_SPAN_6H);assert(cache.rebuilt==1);
+    assert(energy_history_view_cached(&h,&cache,ENERGY_SPAN_6H,full)==ENERGY_CHART_POINTS&&cache.rebuilt==ENERGY_CHART_POINTS);
+    check(ENERGY_SPAN_6H);assert(cache.rebuilt==ENERGY_CHART_POINTS);          /* other buffer, then back */
+    /* Skipped updates (page hidden): many slots pass without a view, the next one rebuilds. */
+    energy_history_add(&h,now+20u*75000u,&d);
+    energy_history_add(&h,now+90u*75000u,&d);
+    check(ENERGY_SPAN_6H);assert(cache.rebuilt==ENERGY_CHART_POINTS);
+    /* Rebase (clock change), reset and restore each invalidate, even when the slot index is unchanged. */
+    check(ENERGY_SPAN_1H);
+    energy_history_rebase(&h,h.slot);
+    check(ENERGY_SPAN_1H);assert(cache.rebuilt==ENERGY_CHART_POINTS);
+    check(ENERGY_SPAN_1H);assert(cache.rebuilt==1);
+    const uint64_t slot_before_reset=h.slot;
+    energy_history_reset(&h);
+    energy_history_rebase(&h,slot_before_reset);
+    check(ENERGY_SPAN_1H);assert(cache.rebuilt==ENERGY_CHART_POINTS);          /* same slot, different history */
+    /* Head index repeats after 1152 slots, the slot and revision do not. */
+    energy_history_reset(&h);
+    d=sample();energy_history_add(&h,0,&d);
+    check(ENERGY_SPAN_24H);
+    for(unsigned i=1;i<=ENERGY_HISTORY_SLOTS;i++){d=sample();energy_history_add(&h,(uint64_t)i*75000u,&d);}
+    assert(h.head==0);
+    check(ENERGY_SPAN_24H);assert(cache.rebuilt==ENERGY_CHART_POINTS);
+
+    /* Randomized comparison against full recomputation over more than 50 h: every span, missing
+     * channels, valid zero, signed export, gaps, large jumps, backward clock, restore and rebase. */
+    energy_history_reset(&h);
+    energy_history_view_cache_init(&cache);
+    uint64_t t=1000u;
+    unsigned same_slot_checks=0,rebuild_checks=0;
+    uint64_t last_slot=UINT64_MAX;
+    energy_history_span_t span=ENERGY_SPAN_24H;
+    const energy_history_span_t spans[3]={ENERGY_SPAN_1H,ENERGY_SPAN_6H,ENERGY_SPAN_24H};
+    for(unsigned step=0;step<200000u;step++){
+        const uint32_t r=rnd()%1000u;
+        if(r<900u)t+=1000u;                                            /* 1 Hz */
+        else if(r<980u)t+=1000u*(2u+rnd()%600u);                       /* gaps */
+        else if(r<990u)t+=75000u*(1u+rnd()%2000u);                     /* large jump, up to ~41 h */
+        else if(r<997u)t=t>200000u?t-(rnd()%200000u):t;                /* clock corrected backwards */
+        else{                                                          /* restore on a reset, rebased history */
+            saved=h;
+            const size_t n=energy_history_encode(&saved,record,sizeof record);
+            if(n){
+                const uint64_t slot=h.slot;
+                energy_history_reset(&h);
+                energy_history_rebase(&h,slot+(rnd()%3u));
+                (void)energy_history_restore(&h,record,n);
+            }
+        }
+        d=sample();
+        energy_history_add(&h,t,&d);
+        if(rnd()%7==0)span=spans[rnd()%3u];
+        if(rnd()%5!=0){                                                /* some updates are skipped */
+            const bool boundary=h.slot!=last_slot;
+            check(span);
+            if(!boundary&&cache.rebuilt==1)same_slot_checks++;
+            else rebuild_checks++;
+            last_slot=h.slot;
+        }
+    }
+    assert(same_slot_checks>50000u&&rebuild_checks>1000u);
+    return 0;
+}
+"""
+
+
 class EnergyHistoryTests(unittest.TestCase):
     def test_rolling_history(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -159,6 +302,18 @@ class EnergyHistoryTests(unittest.TestCase):
                 "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
                 "-I", str(MAIN), str(p), "-lm", "-o", str(exe)]
             subprocess.run(cmd, check=True)
+            subprocess.run([str(exe)], check=True)
+
+
+    def test_cached_view_matches_full_recomputation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            test = path / "cache_test.c"
+            test.write_text(CACHE_SOURCE)
+            exe = path / ("cache_test.exe" if os.name == "nt" else "cache_test")
+            cc = shlex.split(os.environ.get("CC", "cc"))
+            subprocess.run(cc + ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1",
+                "-I", str(MAIN), str(test), "-lm", "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 
 
