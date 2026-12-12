@@ -93,3 +93,14 @@ Diagnostics captures:
 Report for each: `fps`, `frame_ms`, `cpu`, `int_b` minimum, and whether the
 board booted and Wi-Fi and MQTT connected. A build that does not boot is a
 result too: record the serial output and restore the last working image.
+
+### Sampling overhead (#120)
+
+With GUI counters enabled, each reporting window includes four HMI_SAMPLE
+lines. Compare the peak end time at_us (boot microseconds modulo 2^32) with
+long intervals in the same HMI_PERF_DETAIL window. Count n=0 means unavailable.
+The tasks span includes the nested FreeRTOS state copy. Internal and PSRAM
+spans time the respective largest-block queries. Do not add overlapping spans.
+Keep status, fault, climate and task sampling unchanged until hardware traces
+show consistent timing correlation. A shared reporting window alone cannot
+establish causation.

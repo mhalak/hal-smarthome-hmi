@@ -162,6 +162,31 @@ static hmi_diag_reset_t reset_reason(void)
     default:return HMI_DIAG_RESET_OTHER;
     }
 }
+#if CONFIG_HMI_UI_PERF_COUNTERS
+#include "private/sampling_cost.h"
+enum { SAMPLE_TASKS, SAMPLE_STATE, SAMPLE_INTERNAL, SAMPLE_PSRAM, SAMPLE_COUNT };
+static sampling_cost_t costs[SAMPLE_COUNT];
+#define SAMPLE_TIMED(id,operation) do { \
+    const uint32_t start_us=(uint32_t)esp_timer_get_time(); \
+    operation; \
+    sampling_cost_add(&costs[id],start_us,(uint32_t)esp_timer_get_time()); \
+} while(0)
+
+static void log_sampling_costs(void)
+{
+    static const char *const names[SAMPLE_COUNT]={"tasks","state","internal","psram"};
+    for(unsigned i=0;i<SAMPLE_COUNT;i++){
+        const sampling_cost_t *c=&costs[i];
+        ESP_LOGI("hmi_perf","HMI_SAMPLE name=%s n=%lu sum_us=%lu max_us=%lu at_us=%lu",
+                 names[i],(unsigned long)c->count,(unsigned long)c->total,
+                 (unsigned long)c->peak,(unsigned long)c->at);
+    }
+    memset(costs,0,sizeof costs);
+}
+#else
+#define SAMPLE_TIMED(id,operation) do { operation; } while(0)
+#endif
+
 /* Per-task CPU and stack figures need FreeRTOS run-time statistics and the trace facility
  * (sdkconfig.defaults). Without them, or with more tasks than the table holds, the
  * metrics stay unknown instead of being guessed. Sampling suspends the scheduler for the
@@ -177,7 +202,8 @@ static uint32_t task_previous_total;
 static bool sample_tasks(hmi_task_load_t *load,uint32_t *task_count)
 {
     configRUN_TIME_COUNTER_TYPE total=0;
-    const UBaseType_t n=uxTaskGetSystemState(raw_tasks,MAX_TASKS,&total);
+    UBaseType_t n;
+    SAMPLE_TIMED(SAMPLE_STATE,n=uxTaskGetSystemState(raw_tasks,MAX_TASKS,&total));
     if(!n)return false;
     hmi_task_sample_t *cur=task_samples[task_sample_index];
     for(UBaseType_t i=0;i<n;i++){
@@ -231,16 +257,18 @@ static void publish_performance(bool periodic)
     perf->memory_known=true;
     perf->internal_free=heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     perf->internal_min=heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
-    perf->internal_largest=heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+    SAMPLE_TIMED(SAMPLE_INTERNAL,perf->internal_largest=heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     perf->psram_known=heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0;
     if(perf->psram_known){
         perf->psram_free=heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
         perf->psram_min=heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
-        perf->psram_largest=heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM);
+        SAMPLE_TIMED(SAMPLE_PSRAM,perf->psram_largest=heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     }
     hmi_task_load_t load;
     uint32_t task_count=0;
-    if(periodic&&sample_tasks(&load,&task_count)){
+    bool tasks_ok=false;
+    if(periodic)SAMPLE_TIMED(SAMPLE_TASKS,tasks_ok=sample_tasks(&load,&task_count));
+    if(tasks_ok){
         perf->cpu_known=load.cpu_known;
         if(load.cpu_known){
             for(unsigned c=0;c<HMI_DIAG_CORES;c++)perf->cpu_load_pct[c]=load.core_load_pct[c];
@@ -371,6 +399,7 @@ static void log_performance(void)
         }
     }
 #if CONFIG_HMI_UI_PERF_COUNTERS
+    log_sampling_costs();
     gui_perf_snapshot_t gui_now,gui_delta;
     gui_perf_read(&gui_now);
     gui_perf_delta(&gui_now,&gui_prev,&gui_delta);
