@@ -88,6 +88,8 @@ static void redraw(lv_display_t *display,lv_obj_t *view,uint32_t ms)
 {
     lv_obj_invalidate(view);
     lv_tick_inc(ms);
+    /* The pulse phase follows the animation timer (#115), as on the device, not the tick at draw time. */
+    (void)lv_timer_handler();
     lv_refr_now(display);
 }
 

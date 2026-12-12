@@ -6,6 +6,7 @@
 #include "energy_overview.h"
 #include "energy_overview_model.h"
 #include "energy_phase.h"
+#include "energy_flow_phase.h"
 #include "sdkconfig.h"
 #include "gui_perf.h"   /* after sdkconfig.h: the macros depend on CONFIG_HMI_UI_PERF_COUNTERS */
 #include <string.h>
@@ -322,19 +323,23 @@ static bool flow_active(energy_flows_t f)
     return f.pv||f.grid||f.house||f.battery;
 }
 
+/* Advanced once per animation update; every clip and pulse of the update draws this snapshot (#115). */
+static energy_flow_phase_t flow_phase;
+
 static void animate_flow(lv_timer_t *timer)
 {
     (void)timer;
     GUI_PERF_COUNT(GUI_PERF_ANIM_CALLBACKS);
     if(!body||!flow_active(state.flows)||lv_obj_get_screen(body)!=lv_screen_active())return;
     /* Only the pulse tracks move: redraw them at 10 Hz, nothing else (#96). */
+    (void)energy_flow_phase_advance(&flow_phase,lv_tick_get());
     invalidate_pulses(&state);
 }
 
 static void draw_flow(lv_layer_t *l)
 {
     const energy_flows_t f=state.flows;
-    const uint32_t phase=lv_tick_get()/20u;
+    const uint32_t phase=flow_phase.phase;
     GUI_PERF_PHASE(phase);
     if(state.solar){
         const pt_t *pv=PV_PATH,*grid=GRID_PATH;
