@@ -98,3 +98,51 @@ int main(void)
                 "-I", str(DIAG / "include"), str(test),
                 str(DIAG / "diagnostics_log.c"), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
+
+    def test_detail_line(self):
+        source = r"""
+#include "diagnostics_log.h"
+#include <assert.h>
+#include <string.h>
+
+int main(void)
+{
+    hmi_diag_interval_detail_t d;
+    char text[HMI_DIAG_DETAIL_LINE_CAP];
+    memset(&d,0,sizeof d);
+    /* Unmeasured: "na", never a zero that looks like a reading. */
+    assert(diagnostics_format_detail_line(false,0,&d,text,sizeof text));
+    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=na ivl_n=na ivl_us=na ivl_over=na idle_gaps=na ihist=na"));
+    /* Known but empty window: explicit zeros and an empty histogram marker. */
+    d.known=true;
+    assert(diagnostics_format_detail_line(true,125999,&d,text,sizeof text));
+    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=125 ivl_n=0 ivl_us=0/0/0/0 ivl_over=0 idle_gaps=0 ihist=-"));
+    /* Sparse histogram: only non-empty bins, as bin:count, in ascending order. */
+    d.samples=40;d.p50_us=26000;d.p95_us=51300;d.p99_us=51300;d.max_us=51300;d.idle_gaps=2;
+    d.bins[25]=20;d.bins[51]=19;d.bins[HMI_DIAG_INTERVAL_BINS]=1;d.overflow=1;
+    assert(diagnostics_format_detail_line(true,5000,&d,text,sizeof text));
+    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=5 ivl_n=40 ivl_us=26000/51300/51300/51300 ivl_over=1 idle_gaps=2 ihist=25:20,51:19,100:1"));
+    assert(!strchr(text,'\n'));
+    /* Worst case (every bin, maximum counts) fits the documented capacity. */
+    for(unsigned i=0;i<=HMI_DIAG_INTERVAL_BINS;i++)d.bins[i]=UINT32_MAX;
+    d.samples=d.overflow=d.idle_gaps=d.p50_us=d.p95_us=d.p99_us=d.max_us=UINT32_MAX;
+    assert(diagnostics_format_detail_line(true,UINT64_MAX,&d,text,sizeof text));
+    /* Short buffers and null arguments fail cleanly with an empty string. */
+    char small[16];
+    assert(!diagnostics_format_detail_line(true,0,&d,small,sizeof small)&&small[0]==0);
+    assert(!diagnostics_format_detail_line(true,0,NULL,text,sizeof text)&&text[0]==0);
+    assert(!diagnostics_format_detail_line(true,0,&d,NULL,sizeof text));
+    assert(!diagnostics_format_detail_line(true,0,&d,text,0));
+    return 0;
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            test = path / "test.c"
+            test.write_text(source)
+            exe = path / ("test.exe" if os.name == "nt" else "test")
+            cc = shlex.split(os.environ.get("CC", "cc"))
+            subprocess.run(cc + ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                "-I", str(DIAG / "include"), str(test),
+                str(DIAG / "diagnostics_log.c"), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)

@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Summarize HMI_PERF / HMI_PERF_DETAIL serial captures per scenario (#114).
+
+Operators mark scenario boundaries by adding a line ``SCENARIO <name>`` to the capture. Interval
+histograms of all windows of a scenario are summed before nearest-rank percentiles are computed;
+percentiles of single windows are never averaged. Malformed lines, reboots, gaps, counter resets
+and missing samples are reported, never silently dropped.
+"""
+import argparse
+import json
+import re
+import statistics
+import sys
+
+BINS = 100
+LINE = re.compile(r"\bHMI_PERF(_DETAIL)?\s+(.*)$")
+MARK = re.compile(r"\bSCENARIO\s+(\S+)")
+
+
+def percentile(bins, samples, max_us, pct):
+    """Nearest rank on the upper bin edge, clamped to the exact maximum."""
+    if not samples:
+        return 0
+    rank = -(-samples * pct // 100)
+    seen = 0
+    for index, count in enumerate(bins):
+        seen += count
+        if seen >= rank:
+            upper = max_us if index == BINS else (index + 1) * 1000
+            return min(upper, max_us)
+    return max_us
+
+
+def parse_fields(text):
+    fields = {}
+    for token in text.split():
+        key, sep, value = token.partition("=")
+        if not sep or not key:
+            return None
+        fields[key] = value
+    return fields
+
+
+def parse_uint(value):
+    if value is None or not value.isdigit():
+        raise ValueError(value)
+    return int(value)
+
+
+def parse_hist(value):
+    bins = [0] * (BINS + 1)
+    if value == "-":
+        return bins
+    for item in value.split(","):
+        index, sep, count = item.partition(":")
+        if not sep:
+            raise ValueError(item)
+        index, count = parse_uint(index), parse_uint(count)
+        if index > BINS:
+            raise ValueError(item)
+        bins[index] += count
+    return bins
+
+
+def parse_detail(fields):
+    """Return None for an unmeasured ('na') window, else a dict; raise ValueError if malformed."""
+    if fields.get("ivl_n") == "na":
+        return None
+    p50, p95, p99, mx = (parse_uint(v) for v in fields["ivl_us"].split("/"))
+    bins = parse_hist(fields["ihist"])
+    detail = {"samples": parse_uint(fields["ivl_n"]), "max_us": mx, "bins": bins,
+              "overflow": parse_uint(fields["ivl_over"]), "idle_gaps": parse_uint(fields["idle_gaps"])}
+    if sum(bins) != detail["samples"] or bins[BINS] != detail["overflow"]:
+        raise ValueError("histogram does not match counts")
+    return detail
+
+
+def new_scenario():
+    return {"windows": 0, "samples": 0, "overflow": 0, "idle_gaps": 0, "max_us": 0,
+            "bins": [0] * (BINS + 1), "fps": [], "unmeasured": 0}
+
+
+def summarize(lines):
+    scenarios, order = {}, []
+    stats = {"lines": 0, "malformed": 0, "reboots": 0, "gaps": 0, "counter_resets": 0}
+    current = "unlabeled"
+    last_up = last_frames = None
+    boot_steps = []
+
+    def scenario():
+        if current not in scenarios:
+            scenarios[current] = new_scenario()
+            order.append(current)
+        return scenarios[current]
+
+    for raw in lines:
+        mark = MARK.search(raw)
+        if mark:
+            current = mark.group(1)
+            continue
+        match = LINE.search(raw)
+        if not match:
+            continue
+        stats["lines"] += 1
+        fields = parse_fields(match.group(2))
+        try:
+            if fields is None:
+                raise ValueError("token")
+            up = None if fields["up_s"] == "na" else parse_uint(fields["up_s"])
+            detail = parse_detail(fields) if match.group(1) else None
+            fps = None
+            frames = None
+            if not match.group(1):
+                if fields["fps"] != "na":
+                    fps = float(fields["fps"])
+                    if fps < 0:
+                        raise ValueError("fps")
+                    frames = parse_uint(fields["frames"])
+        except (KeyError, ValueError):
+            stats["malformed"] += 1
+            continue
+        if up is not None:
+            if last_up is not None and up < last_up:
+                stats["reboots"] += 1
+                last_frames = None
+            elif last_up is not None and up > last_up:
+                step = up - last_up
+                if boot_steps and step > 1.5 * statistics.median(boot_steps):
+                    stats["gaps"] += 1
+                else:
+                    boot_steps.append(step)
+            last_up = up
+        target = scenario()
+        if match.group(1):
+            if detail is None:
+                target["unmeasured"] += 1
+                continue
+            target["windows"] += 1
+            for key in ("samples", "overflow", "idle_gaps"):
+                target[key] += detail[key]
+            target["max_us"] = max(target["max_us"], detail["max_us"])
+            target["bins"] = [a + b for a, b in zip(target["bins"], detail["bins"])]
+        elif fps is not None:
+            if last_frames is not None and frames < last_frames:
+                stats["counter_resets"] += 1
+            last_frames = frames
+            target["fps"].append(fps)
+    out = []
+    for name in order:
+        s = scenarios[name]
+        row = {"scenario": name, "windows": s["windows"], "unmeasured_windows": s["unmeasured"],
+               "samples": s["samples"], "overflow": s["overflow"], "idle_gaps": s["idle_gaps"],
+               "max_us": s["max_us"], "fps_median": statistics.median(s["fps"]) if s["fps"] else None}
+        for pct in (50, 95, 99):
+            row[f"p{pct}_us"] = percentile(s["bins"], s["samples"], s["max_us"], pct)
+        out.append(row)
+    return {"scenarios": out, **stats}
+
+
+def render(summary):
+    rows = ["| Scenario | Windows | Samples | P50 us | P95 us | P99 us | Max us | Overflow | Idle gaps | Median fps |",
+            "|---|---|---|---|---|---|---|---|---|---|"]
+    for s in summary["scenarios"]:
+        fps = "n/a" if s["fps_median"] is None else f"{s['fps_median']:.1f}"
+        rows.append(f"| {s['scenario']} | {s['windows']} | {s['samples']} | {s['p50_us']} | {s['p95_us']} | "
+                    f"{s['p99_us']} | {s['max_us']} | {s['overflow']} | {s['idle_gaps']} | {fps} |")
+    rows.append("")
+    rows.append("Lines {lines}, malformed {malformed}, reboots {reboots}, gaps {gaps}, "
+                "counter resets {counter_resets}".format(**summary))
+    missing = sum(s["unmeasured_windows"] for s in summary["scenarios"])
+    rows.append(f"Unmeasured windows {missing}")
+    return "\n".join(rows)
+
+
+def main(argv=None, stdout=None):
+    stdout = stdout or sys.stdout
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("log", help="serial capture file ('-' for standard input)")
+    parser.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    args = parser.parse_args(argv)
+    if args.log == "-":
+        summary = summarize(sys.stdin)
+    else:
+        with open(args.log, encoding="utf-8", errors="replace") as handle:
+            summary = summarize(handle)
+    stdout.write((json.dumps(summary, indent=2) if args.json else render(summary)) + "\n")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

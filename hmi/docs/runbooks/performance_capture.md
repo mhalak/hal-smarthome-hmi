@@ -19,6 +19,26 @@ seconds (10 s by default, 5 s on the bench build):
 - `cpu=core0/core1` is the load per core in percent.
 - `int_b` and `psram_b` are free/minimum-free/largest-block heap bytes.
 
+## Interval detail (`HMI_PERF_DETAIL`)
+
+Each `HMI_PERF` line is followed by an `HMI_PERF_DETAIL` line (#114) for the same window:
+
+- `ivl_n` is the number of completion-to-completion intervals of rendered refreshes. A repeated
+  scan of identical content is not a refresh and is not counted.
+- `ivl_us=p50/p95/p99/max` are nearest-rank percentiles on 1 ms bins (the upper bin edge, never above
+  the exact `max`).
+- `ivl_over` counts intervals of 100 ms or more (the overflow bin). `idle_gaps` counts gaps of 1 s or
+  more; they are not interval samples, so idle periods and page changes do not distort the percentiles.
+- `ihist=bin:count,...` is the sparse histogram (`-` when empty, `na` when unmeasured).
+
+Mark each scenario by adding a line `SCENARIO <name>` to the capture (for example `SCENARIO energy_kw`),
+then summarize. Windows of one scenario are combined as histograms before percentiles are computed:
+
+    python3 hmi/scripts/perf_capture_summary.py capture.txt [--json]
+
+The summary also reports malformed lines, reboots, gaps, counter resets and unmeasured windows.
+Do not average per-window percentiles. Raw captures stay private.
+
 ## Capture
 
 For every build, record:

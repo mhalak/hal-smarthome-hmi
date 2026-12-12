@@ -56,6 +56,15 @@ bool graphics_perf_read(graphics_perf_snapshot_t *out)
     portEXIT_CRITICAL(&perf_lock);
     return true;
 }
+bool graphics_perf_interval_read(graphics_perf_interval_t *window,graphics_perf_interval_t *total)
+{
+    if(!perf_active)return false;
+    const uint64_t now=(uint64_t)esp_timer_get_time();
+    portENTER_CRITICAL(&perf_lock);
+    graphics_perf_interval_snapshot(&perf,now,window,total);
+    portEXIT_CRITICAL(&perf_lock);
+    return true;
+}
 static bool init(void *context)
 {
     (void)context;

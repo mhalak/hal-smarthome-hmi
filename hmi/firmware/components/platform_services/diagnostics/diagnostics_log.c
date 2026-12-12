@@ -133,3 +133,33 @@ fail:
     text[0]=0;
     return false;
 }
+bool diagnostics_format_detail_line(bool uptime_known,uint64_t uptime_ms,const hmi_diag_interval_detail_t *detail,
+    char *text,size_t cap)
+{
+    if(!text||!cap)return false;
+    text[0]=0;
+    if(!detail)return false;
+    char *out=text;
+    size_t left=cap;
+    if(!append(&out,&left,"HMI_PERF_DETAIL"))goto fail;
+    if(uptime_known){if(!append(&out,&left," up_s=%" PRIu64,uptime_ms/1000))goto fail;}
+    else if(!append(&out,&left," up_s=na"))goto fail;
+    if(!detail->known){
+        if(!append(&out,&left," ivl_n=na ivl_us=na ivl_over=na idle_gaps=na ihist=na"))goto fail;
+        return true;
+    }
+    if(!append(&out,&left," ivl_n=%" PRIu32 " ivl_us=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32
+        " ivl_over=%" PRIu32 " idle_gaps=%" PRIu32 " ihist=",detail->samples,detail->p50_us,detail->p95_us,
+        detail->p99_us,detail->max_us,detail->overflow,detail->idle_gaps))goto fail;
+    bool any=false;
+    for(unsigned i=0;i<=HMI_DIAG_INTERVAL_BINS;i++){
+        if(!detail->bins[i])continue;
+        if(!append(&out,&left,"%s%u:%" PRIu32,any?",":"",i,detail->bins[i]))goto fail;
+        any=true;
+    }
+    if(!any&&!append(&out,&left,"-"))goto fail;
+    return true;
+fail:
+    text[0]=0;
+    return false;
+}

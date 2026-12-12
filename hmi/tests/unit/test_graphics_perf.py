@@ -9,6 +9,19 @@ import unittest
 GRAPHICS = Path(__file__).resolve().parents[2] / "firmware/components/graphics"
 
 
+def build_and_run(source):
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)
+        test = path / "test.c"
+        test.write_text(source)
+        exe = path / ("test.exe" if os.name == "nt" else "test")
+        cc = shlex.split(os.environ.get("CC", "cc"))
+        subprocess.run(cc + ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
+            "-I", str(GRAPHICS / "include"), str(test),
+            str(GRAPHICS / "graphics_perf.c"), "-o", str(exe)], check=True)
+        subprocess.run([str(exe)], check=True)
+
+
 class GraphicsPerfTests(unittest.TestCase):
     def test_windows_idle_and_boundaries(self):
         source = r"""
@@ -84,3 +97,89 @@ int main(void)
                 "-I", str(GRAPHICS / "include"), str(test),
                 str(GRAPHICS / "graphics_perf.c"), "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
+
+    def test_interval_histogram(self):
+        source = r"""
+#include "graphics_perf.h"
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+
+int main(void)
+{
+    graphics_perf_t p;
+    graphics_perf_interval_t w,t;
+    /* Nothing measured: no samples and no invented percentile. */
+    graphics_perf_reset(&p);
+    graphics_perf_interval_snapshot(&p,0,&w,&t);
+    assert(!w.valid&&w.samples==0&&w.p95_us==0&&t.samples==0&&!t.valid);
+    /* The first completion has no predecessor, so it is not an interval. */
+    graphics_perf_frame(&p,100,1000);
+    graphics_perf_interval_snapshot(&p,100,&w,&t);
+    assert(t.samples==0);
+    /* 30 completions 33 ms apart: 29 intervals. A bin is [n ms,n+1 ms). */
+    graphics_perf_reset(&p);
+    for(unsigned i=0;i<30;i++)graphics_perf_frame(&p,(uint64_t)i*33000u,5000u);
+    graphics_perf_interval_snapshot(&p,1000000u,&w,&t);
+    assert(w.valid&&w.samples==29&&w.max_us==33000u&&w.bins[33]==29);
+    /* Upper bin edge is 34 ms but a percentile never exceeds the exact maximum. */
+    assert(w.p50_us==33000u&&w.p95_us==33000u&&w.p99_us==33000u);
+    assert(t.valid&&t.samples==29&&t.max_us==33000u);
+    /* 30 FPS on a 39 Hz panel alternates 25.6 and 51.3 ms; windows are combined before percentiles. */
+    graphics_perf_reset(&p);
+    {
+        uint64_t now=0;
+        graphics_perf_frame(&p,now,1000);
+        for(unsigned i=0;i<40;i++){now+=(i&1)?51300u:25600u;graphics_perf_frame(&p,now,1000);}
+    }
+    graphics_perf_interval_snapshot(&p,3000000u,&w,&t);
+    assert(t.samples==40&&t.bins[25]==20&&t.bins[51]==20);
+    assert(t.p50_us==26000u);                 /* rank 20 of 40 is in the 25 ms bin */
+    assert(t.p95_us==51300u&&t.p99_us==51300u&&t.max_us==51300u);
+    /* Nearest rank: 100 x 10 ms and one 20 ms. P99 is the 100th value, not the maximum. */
+    graphics_perf_reset(&p);
+    {
+        uint64_t now=0;
+        graphics_perf_frame(&p,now,100);
+        for(unsigned i=0;i<100;i++){now+=10000u;graphics_perf_frame(&p,now,100);}
+        now+=20000u;graphics_perf_frame(&p,now,100);
+    }
+    graphics_perf_interval_snapshot(&p,2000000u,&w,&t);
+    assert(t.samples==101&&t.p99_us==11000u&&t.max_us==20000u);
+    /* Overflow bin: 150 ms is counted and reported explicitly; its percentile is the exact max. */
+    graphics_perf_reset(&p);
+    graphics_perf_frame(&p,0,100);
+    graphics_perf_frame(&p,150000u,100);
+    graphics_perf_interval_snapshot(&p,150000u,&w,&t);
+    assert(t.samples==1&&t.overflow==1&&t.bins[GRAPHICS_PERF_BINS]==1&&t.p99_us==150000u);
+    /* An idle gap (>= GRAPHICS_PERF_IDLE_US) is counted separately and is no interval sample. */
+    graphics_perf_reset(&p);
+    graphics_perf_frame(&p,0,100);
+    graphics_perf_frame(&p,GRAPHICS_PERF_IDLE_US-1,100);
+    graphics_perf_frame(&p,2u*GRAPHICS_PERF_IDLE_US-1,100);
+    graphics_perf_interval_snapshot(&p,2u*GRAPHICS_PERF_IDLE_US-1,&w,&t);
+    assert(t.samples==1&&t.idle_gaps==1&&t.overflow==1);
+    /* A clock that steps back (or wraps) yields no sample and does not corrupt the next interval. */
+    graphics_perf_reset(&p);
+    graphics_perf_frame(&p,UINT64_MAX-1000u,100);
+    graphics_perf_frame(&p,500u,100);
+    graphics_perf_frame(&p,10500u,100);
+    graphics_perf_interval_snapshot(&p,10500u,&w,&t);
+    assert(t.samples==1&&t.max_us==10000u);
+    /* Idle window: the last window decays to empty while the totals stay. */
+    graphics_perf_reset(&p);
+    graphics_perf_frame(&p,0,100);
+    graphics_perf_frame(&p,10000u,100);
+    graphics_perf_interval_snapshot(&p,1000000u,&w,&t);
+    assert(w.valid&&w.samples==1);
+    graphics_perf_interval_snapshot(&p,2000000u,&w,&t);
+    assert(w.valid&&w.samples==0&&w.max_us==0&&t.samples==1);
+    /* Null arguments are ignored; either output may be omitted. */
+    graphics_perf_interval_snapshot(NULL,0,&w,&t);
+    graphics_perf_interval_snapshot(&p,0,NULL,NULL);
+    graphics_perf_interval_snapshot(&p,0,&w,NULL);
+    graphics_perf_interval_snapshot(&p,0,NULL,&t);
+    return 0;
+}
+"""
+        build_and_run(source)

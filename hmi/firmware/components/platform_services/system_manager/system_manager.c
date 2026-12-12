@@ -340,6 +340,21 @@ static void log_performance(void)
     if(diagnostics_snapshot(diag,&snapshot)==HMI_DIAG_OK&&diagnostics_format_log_line(&snapshot,line,sizeof line))
         ESP_LOGI("hmi_perf","%s",line);
     else ESP_LOGW("hmi_perf","performance line unavailable");
+    /* Optional interval detail (#114); the original HMI_PERF line above stays unchanged. */
+    static EXT_RAM_BSS_ATTR char detail_line[HMI_DIAG_DETAIL_LINE_CAP];
+    static EXT_RAM_BSS_ATTR graphics_perf_interval_t window;
+    static hmi_diag_interval_detail_t detail;
+    memset(&detail,0,sizeof detail);
+    if(graphics_perf_interval_read(&window,NULL)&&window.valid){
+        detail.known=true;
+        detail.samples=window.samples;detail.overflow=window.overflow;detail.idle_gaps=window.idle_gaps;
+        detail.p50_us=window.p50_us;detail.p95_us=window.p95_us;detail.p99_us=window.p99_us;
+        detail.max_us=window.max_us;
+        _Static_assert(HMI_DIAG_INTERVAL_BINS==GRAPHICS_PERF_BINS,"interval bin count mismatch");
+        memcpy(detail.bins,window.bins,sizeof detail.bins);
+    }
+    if(diagnostics_format_detail_line(snapshot.status.uptime_known,snapshot.status.uptime_ms,&detail,detail_line,
+        sizeof detail_line))ESP_LOGI("hmi_perf","%s",detail_line);
 }
 static void diagnostics_task(void *context)
 {
