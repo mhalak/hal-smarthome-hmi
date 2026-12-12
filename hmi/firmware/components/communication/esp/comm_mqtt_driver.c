@@ -245,6 +245,10 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
         if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK ||
             esp_wifi_start() != ESP_OK) goto fail;
     }
+#if !CONFIG_HMI_WIFI_POWER_SAVE
+    /* Keep the radio awake; a failure only leaves the default modem sleep on (#109). */
+    if (esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK) ESP_LOGW(TAG, "Wi-Fi power save could not be disabled");
+#endif
     ESP_LOGI(TAG, "Wi-Fi started; waiting for the network");
     return COMM_OK;
 
