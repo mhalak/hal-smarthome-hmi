@@ -55,6 +55,16 @@ config HMI_ENERGY_ANIMATION_PERIOD_MS
         busy loop. Rollback: set 100. Changing this alone does not change
         the display refresh schedule; measure both separately.
 
+config HMI_LIVE_SCAN_TRIAL
+    bool "Live scan timing and Energy stall trace"
+    depends on HMI_LIVE_TELEMETRY_ONLY && !HMI_DEVELOPMENT_SIMULATOR
+    select HMI_UI_PERF_COUNTERS
+    default n
+    help
+        Test only. Override the Energy period with a fractional 45 Hz
+        schedule. Set the display refresh timer to 5 ms, count VSYNC
+        pulses and record intervals over 50 ms and chart slot changes.
+
 config HMI_UI_PERF_COUNTERS
     bool "GUI performance counters (measurement builds)"
     default n

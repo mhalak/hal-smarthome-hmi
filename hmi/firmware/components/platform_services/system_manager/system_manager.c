@@ -428,6 +428,29 @@ static void log_performance(void)
     if(diagnostics_format_detail_line(snapshot.status.uptime_known,snapshot.status.uptime_ms,&detail,detail_line,
         sizeof detail_line))ESP_LOGI("hmi_perf","%s",detail_line);
 }
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+#include "live_trace.h"
+/* Drain outside LVGL and outside the counter lock. Never block render on UART. */
+static void log_live_trace(void)
+{
+    live_record_t r;
+    for(unsigned i=0;i<TRACE_CAP && trace_pop(&energy_trace,&r);i++){
+        ESP_LOGI("hmi_perf","HMI_TRACE end_us=%llu gap_us=%llu mode=%u active=%u "
+                 "slot_us=%llu view_us=%llu buckets=%u reduce_us=%lu "
+                 "render_us=%llu chart_us=%llu charts=%lu",
+                 (unsigned long long)r.end_us,(unsigned long long)r.gap_us,r.mode,(unsigned)r.active,
+                 (unsigned long long)r.slot_us,(unsigned long long)r.view_us,r.buckets,
+                 (unsigned long)r.reduce_us,(unsigned long long)r.render_us,
+                 (unsigned long long)r.chart_us,(unsigned long)r.chart_calls);
+    }
+    static unsigned dropped;
+    unsigned lost=trace_lost(&energy_trace);
+    if(lost!=dropped){
+        dropped=lost;
+        ESP_LOGW("hmi_perf","HMI_TRACE_DROPPED total=%u",lost);
+    }
+}
+#endif
 static void diagnostics_task(void *context)
 {
     (void)context;
@@ -435,6 +458,9 @@ static void diagnostics_task(void *context)
     for(;;){
         vTaskDelay(pdMS_TO_TICKS(1000));
         publish_status(true);
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+        log_live_trace();
+#endif
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
         start_time_sync();
 #endif

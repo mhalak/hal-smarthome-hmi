@@ -337,6 +337,17 @@ static energy_flow_phase_t flow_phase;
 static uint32_t painted_phase;
 static bool pulse_pending,tracks_pending,flow_drawn;
 static lv_timer_t *animation_timer;
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+#include "live_pacing.h"
+#include "live_trace.h"
+live_trace_t energy_trace;
+static live_pacing_t pacing;
+static void mark_render(lv_event_t *event)
+{
+    (void)event;
+    energy_trace.pending.render_us=gui_perf_begin();
+}
+#endif
 
 void energy_overview_animate(bool enable)
 {
@@ -353,6 +364,13 @@ void energy_overview_animate(bool enable)
 static void finish_refresh(lv_event_t *event)
 {
     (void)event;
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    if(energy_trace.pending.render_us){
+        const bool visible=energy_overview_on_screen();
+        energy_trace.pending.active=visible && flow_active(state.flows);
+        trace_frame(&energy_trace,gui_perf_begin(),visible?(state.unit==ENERGY_UNIT_A?2:1):0);
+    }
+#endif
     if(flow_drawn){
         painted_phase=flow_phase.phase;
         pulse_pending=tracks_pending=false;
@@ -384,6 +402,9 @@ static bool invalidate_dots(uint32_t next)
 static void animate_flow(lv_timer_t *timer)
 {
     (void)timer;
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    if(!live_due(&pacing,lv_tick_get()))return;
+#endif
     GUI_PERF_COUNT(GUI_PERF_ANIM_CALLBACKS);
     if(!energy_overview_on_screen()||!flow_active(state.flows))return;
     const uint32_t before=flow_phase.phase;
@@ -537,6 +558,9 @@ static void draw_current_chart(lv_layer_t *l)
 
 static void draw_chart(lv_layer_t *l)
 {
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    if(!energy_trace.pending.chart_calls++)energy_trace.pending.chart_us=gui_perf_begin();
+#endif
     GUI_PERF_COUNT(GUI_PERF_CHART_BUILDS);
     if(state.unit==ENERGY_UNIT_A){
         draw_current_chart(l);
@@ -1045,6 +1069,9 @@ void energy_overview_configure_power(bool pv,bool grid,bool house)
 void energy_overview_create(lv_obj_t *parent)
 {
     body=plain(parent,0,0,BODY_W,BODY_H);
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    lv_display_add_event_cb(lv_obj_get_display(body),mark_render,LV_EVENT_RENDER_START,NULL);
+#endif
     lv_display_add_event_cb(lv_obj_get_display(body),finish_refresh,LV_EVENT_REFR_READY,NULL);
     lv_obj_add_event_cb(body,draw_body,LV_EVENT_DRAW_MAIN,NULL);
 
@@ -1166,5 +1193,10 @@ void energy_overview_create(lv_obj_t *parent)
     d.simulated=true;
 #endif
     energy_overview_render(&d);
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    pacing.last_ms=lv_tick_get();
+    animation_timer=lv_timer_create(animate_flow,5,NULL);
+#else
     animation_timer=lv_timer_create(animate_flow,CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS,NULL);
+#endif
 }

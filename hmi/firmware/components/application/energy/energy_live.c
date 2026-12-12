@@ -8,6 +8,9 @@
 #include "sdkconfig.h"
 #include "gui_perf.h"   /* after sdkconfig.h: the macros depend on CONFIG_HMI_UI_PERF_COUNTERS */
 #include "lvgl.h"
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+#include "live_trace.h"
+#endif
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "energy_gmr_bench.h"
 #else
@@ -86,11 +89,28 @@ static void update(bool periodic)
     if(chart){
         if(plan.sample&&time_ok){
             history_use_utc(now);
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+            const bool started=chart->samples.started;
+            const uint64_t previous_slot=chart->samples.slot;
+#endif
             GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+            if(started && previous_slot!=chart->samples.slot)
+                energy_trace.pending.slot_us=gui_perf_begin();
+#endif
             history_save(now);
         }
         if(!plan.present)return;
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+        const uint64_t view_start=gui_perf_begin();
+#endif
         GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_VIEW,d.history_count=energy_history_view_cached(&chart->samples,&chart->view_cache,history_span,chart->view));
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+        live_record_t *r=&energy_trace.pending;
+        if(!r->view_us)r->view_us=view_start;
+        r->reduce_us+=(uint32_t)(gui_perf_begin()-view_start);
+        if(chart->view_cache.rebuilt>r->buckets)r->buckets=chart->view_cache.rebuilt;
+#endif
         d.history=d.history_count?chart->view:NULL;
     }
     d.history_span=history_span;
