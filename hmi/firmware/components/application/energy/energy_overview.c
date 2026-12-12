@@ -402,13 +402,14 @@ static bool invalidate_dots(uint32_t next)
 static void animate_flow(lv_timer_t *timer)
 {
     (void)timer;
+    const uint32_t now_ms=lv_tick_get();
 #if CONFIG_HMI_LIVE_SCAN_TRIAL
-    if(!live_due(&pacing,lv_tick_get()))return;
+    if(!live_due(&pacing,now_ms))return;
 #endif
     GUI_PERF_COUNT(GUI_PERF_ANIM_CALLBACKS);
     if(!energy_overview_on_screen()||!flow_active(state.flows))return;
     const uint32_t before=flow_phase.phase;
-    const uint32_t next=energy_flow_phase_advance(&flow_phase,lv_tick_get());
+    const uint32_t next=energy_flow_phase_advance(&flow_phase,now_ms);
     if(next==before||tracks_pending)return;
     if(!invalidate_dots(next)){
         invalidate_pulses(&state);
@@ -1194,7 +1195,7 @@ void energy_overview_create(lv_obj_t *parent)
 #endif
     energy_overview_render(&d);
 #if CONFIG_HMI_LIVE_SCAN_TRIAL
-    pacing.last_ms=lv_tick_get();
+    pacing=(live_pacing_t){0};
     animation_timer=lv_timer_create(animate_flow,5,NULL);
 #else
     animation_timer=lv_timer_create(animate_flow,CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS,NULL);

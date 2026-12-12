@@ -110,7 +110,8 @@
         "application/gui_framework/hmi_view_header.h",
         "application/gui_framework/hmi_page_scope.h",
         "application/gui_framework/hmi_split_keyboard.h",
-        "application/gui_framework/gui_perf.h"
+        "application/gui_framework/gui_perf.h",
+        "application/gui_framework/live_trace.h"
       ],
       "operations": [
         {
@@ -164,6 +165,7 @@
       ],
       "tests": [
         "hmi/tests/unit/test_gui_perf.py",
+        "hmi/tests/unit/test_live_scan_trial.py",
         "hmi/tests/unit/test_product_page_scope.py",
         "hmi/tests/unit/test_live_editor.py",
         "hmi/tests/unit/test_energy_history_record.py"
