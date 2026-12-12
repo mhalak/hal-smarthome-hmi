@@ -62,7 +62,8 @@ For every build, record:
 1. Commit SHA, variant (`live`, `bench`) and these `sdkconfig` lines:
    `CONFIG_COMPILER_OPTIMIZATION_*`, `CONFIG_LV_DEF_REFR_PERIOD`,
    `CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT`, `CONFIG_LV_DRAW_SW_ASM_*`,
-   `CONFIG_SPIRAM_SPEED_*`, `CONFIG_ESP32S3_DATA_CACHE_*`.
+   `CONFIG_SPIRAM_SPEED_*`, `CONFIG_ESP32S3_DATA_CACHE_*`, `CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS`
+   (100 = 10 Hz default; try 50, 40, 33 and 26 one at a time, then restore 100).
 2. Let it run 60 s after boot without touching it, then 60 s on each page:
    - Energy in kW, then Energy in A;
    - Diagnostics;

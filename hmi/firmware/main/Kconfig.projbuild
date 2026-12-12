@@ -41,6 +41,20 @@ config HMI_DIAG_LOG_INTERVAL_S
         serial console (fps, refresh time, CPU, heap, stack, reset reason,
         communication counters) for debugging without the display.
 
+config HMI_ENERGY_ANIMATION_PERIOD_MS
+    int "Energy flow animation period (ms)"
+    range 20 1000
+    default 100
+    help
+        Period of the Energy pulse animation timer. 100 ms is 10 Hz, the
+        default until matched hardware evidence supports a faster rate
+        (#116). Pulse travel stays at 50 design px/s whatever the period.
+        The LVGL timer period is a whole number of milliseconds; 40 ms is
+        25 Hz, 33 ms about 30 Hz and 26 ms about 38 Hz (the 16 MHz panel
+        scans at 39.02 Hz). The lower bound keeps the timer from becoming a
+        busy loop. Rollback: set 100. Changing this alone does not change
+        the display refresh schedule; measure both separately.
+
 config HMI_UI_PERF_COUNTERS
     bool "GUI performance counters (measurement builds)"
     default n

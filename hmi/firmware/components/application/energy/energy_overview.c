@@ -1087,5 +1087,5 @@ void energy_overview_create(lv_obj_t *parent)
     d.simulated=true;
 #endif
     energy_overview_render(&d);
-    (void)lv_timer_create(animate_flow,100,NULL);
+    (void)lv_timer_create(animate_flow,CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS,NULL);
 }
