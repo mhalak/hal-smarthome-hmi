@@ -25,6 +25,11 @@ typedef struct {
     uint32_t p50_us,p95_us,p99_us;
     uint32_t bins[GRAPHICS_PERF_BINS+1];
 } graphics_perf_interval_t;
+/* Spans observed on the display pipeline through public LVGL display events (#114). A span with
+ * count 0 was never observed and is reported as unavailable, never as zero. Elapsed time is not
+ * exclusive CPU cost: a span can include time spent preempted or waiting. */
+enum { GRAPHICS_SPAN_RENDER,GRAPHICS_SPAN_FLUSH,GRAPHICS_SPAN_WAIT,GRAPHICS_SPAN_COUNT };
+typedef struct { uint32_t count,sum_us,max_us; } graphics_perf_span_t;   /* cumulative, wraps at 2^32 */
 typedef struct {
     bool started;
     uint64_t window_start_us;
@@ -41,6 +46,9 @@ typedef struct {
     bool have_prev;
     uint64_t prev_us;
     graphics_perf_interval_t cur,last,total;
+    graphics_perf_span_t span[GRAPHICS_SPAN_COUNT];
+    uint64_t span_start_us[GRAPHICS_SPAN_COUNT];
+    bool span_open[GRAPHICS_SPAN_COUNT];
 } graphics_perf_t;
 typedef struct {
     bool valid;             /* false until the first full window has completed */
@@ -54,6 +62,12 @@ void graphics_perf_frame(graphics_perf_t *p,uint64_t now_us,uint32_t render_us);
 /* Close the current window when it is at least one second old (so an idle screen decays to 0
  * fps) and copy the result. */
 void graphics_perf_snapshot(graphics_perf_t *p,uint64_t now_us,graphics_perf_snapshot_t *out);
+/* Open and close one span. An end without a begin or before it, and an unknown id, record nothing. */
+void graphics_perf_span_begin(graphics_perf_t *p,unsigned id,uint64_t now_us);
+void graphics_perf_span_end(graphics_perf_t *p,unsigned id,uint64_t now_us);
+void graphics_perf_spans(const graphics_perf_t *p,graphics_perf_span_t out[GRAPHICS_SPAN_COUNT]);
+/* Thread-safe read of the cumulative spans; false before graphics has started. */
+bool graphics_perf_spans_read(graphics_perf_span_t out[GRAPHICS_SPAN_COUNT]);
 /* Interval statistics of the last completed window and since reset; either output may be NULL.
  * Windows are combined as histograms before the percentiles are computed. */
 void graphics_perf_interval_snapshot(graphics_perf_t *p,uint64_t now_us,graphics_perf_interval_t *window,

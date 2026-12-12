@@ -31,6 +31,22 @@ Each `HMI_PERF` line is followed by an `HMI_PERF_DETAIL` line (#114) for the sam
   more; they are not interval samples, so idle periods and page changes do not distort the percentiles.
 - `ihist=bin:count,...` is the sparse histogram (`-` when empty, `na` when unmeasured).
 
+Work counters and spans follow on the same line. All values are deltas of the log window, so the first
+line after boot also holds the startup work:
+
+- `ui_cb` animation timer callbacks (including early returns), `ui_draw` flow draws (one per clip),
+  `ui_phase` distinct pulse phases drawn, `ui_rect` requested invalidation rectangles before LVGL merges
+  them, `ui_area` their summed pixels (an upper bound: overlaps count twice), `ui_full` whole-body
+  invalidations, `ui_chart` chart draw passes. A callback count is work done, never visible FPS.
+  `ui=na` means the build has no counters (`CONFIG_HMI_UI_PERF_COUNTERS`, on in the bench and hwtest
+  variants, off in live and production).
+- `render_us`, `flush_us`, `wait_us` come from public LVGL display events (render start to render ready,
+  flush start to finish, flush wait start to finish). `gmr_us`, `hadd_us`, `hview_us` (history
+  aggregation), `henc_us` (history encoding) and `apply_us` (UI apply) are timed on the LVGL task.
+  Each is `sum_us/count/max_us`; `max_us` is the maximum since boot. `na` means never observed: it is
+  not zero. Elapsed time is not exclusive CPU cost. Whether the LVGL adapter delivers the flush events
+  is unverified on hardware.
+
 Mark each scenario by adding a line `SCENARIO <name>` to the capture (for example `SCENARIO energy_kw`),
 then summarize. Windows of one scenario are combined as histograms before percentiles are computed:
 

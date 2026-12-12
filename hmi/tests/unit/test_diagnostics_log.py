@@ -112,20 +112,34 @@ int main(void)
     memset(&d,0,sizeof d);
     /* Unmeasured: "na", never a zero that looks like a reading. */
     assert(diagnostics_format_detail_line(false,0,&d,text,sizeof text));
-    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=na ivl_n=na ivl_us=na ivl_over=na idle_gaps=na ihist=na"));
+    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=na ivl_n=na ivl_us=na ivl_over=na idle_gaps=na ihist=na ui=na "
+        "render_us=na flush_us=na wait_us=na gmr_us=na hadd_us=na hview_us=na henc_us=na apply_us=na"));
     /* Known but empty window: explicit zeros and an empty histogram marker. */
     d.known=true;
     assert(diagnostics_format_detail_line(true,125999,&d,text,sizeof text));
-    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=125 ivl_n=0 ivl_us=0/0/0/0 ivl_over=0 idle_gaps=0 ihist=-"));
+    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=125 ivl_n=0 ivl_us=0/0/0/0 ivl_over=0 idle_gaps=0 ihist=- ui=na "
+        "render_us=na flush_us=na wait_us=na gmr_us=na hadd_us=na hview_us=na henc_us=na apply_us=na"));
     /* Sparse histogram: only non-empty bins, as bin:count, in ascending order. */
     d.samples=40;d.p50_us=26000;d.p95_us=51300;d.p99_us=51300;d.max_us=51300;d.idle_gaps=2;
     d.bins[25]=20;d.bins[51]=19;d.bins[HMI_DIAG_INTERVAL_BINS]=1;d.overflow=1;
     assert(diagnostics_format_detail_line(true,5000,&d,text,sizeof text));
-    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=5 ivl_n=40 ivl_us=26000/51300/51300/51300 ivl_over=1 idle_gaps=2 ihist=25:20,51:19,100:1"));
+    assert(!strcmp(text,"HMI_PERF_DETAIL up_s=5 ivl_n=40 ivl_us=26000/51300/51300/51300 ivl_over=1 idle_gaps=2 ihist=25:20,51:19,100:1 ui=na "
+        "render_us=na flush_us=na wait_us=na gmr_us=na hadd_us=na hview_us=na henc_us=na apply_us=na"));
     assert(!strchr(text,'\n'));
+    /* Work counters and spans: window deltas, "na" only for what was never observed. */
+    d.ui_known=true;d.ui_cb=10;d.ui_draw=11;d.ui_phase=9;d.ui_rect=40;d.ui_area=123456;d.ui_full=1;d.ui_chart=2;
+    d.span[HMI_DIAG_SPAN_RENDER]=(hmi_diag_span_t){true,10,8000,1200};
+    d.span[HMI_DIAG_SPAN_FLUSH]=(hmi_diag_span_t){true,0,0,0};          /* observed earlier, idle now */
+    d.span[HMI_DIAG_SPAN_GMR_READ]=(hmi_diag_span_t){true,1,300,300};
+    d.span[HMI_DIAG_SPAN_APPLY]=(hmi_diag_span_t){true,1,900,900};
+    assert(diagnostics_format_detail_line(true,5000,&d,text,sizeof text));
+    assert(strstr(text," ihist=25:20,51:19,100:1 ui_cb=10 ui_draw=11 ui_phase=9 ui_rect=40 ui_area=123456 ui_full=1 ui_chart=2 "
+        "render_us=8000/10/1200 flush_us=0/0/0 wait_us=na gmr_us=300/1/300 hadd_us=na hview_us=na henc_us=na apply_us=900/1/900"));
     /* Worst case (every bin, maximum counts) fits the documented capacity. */
     for(unsigned i=0;i<=HMI_DIAG_INTERVAL_BINS;i++)d.bins[i]=UINT32_MAX;
     d.samples=d.overflow=d.idle_gaps=d.p50_us=d.p95_us=d.p99_us=d.max_us=UINT32_MAX;
+    d.ui_cb=d.ui_draw=d.ui_phase=d.ui_rect=d.ui_area=d.ui_full=d.ui_chart=UINT32_MAX;
+    for(unsigned i=0;i<HMI_DIAG_SPAN_COUNT;i++)d.span[i]=(hmi_diag_span_t){true,UINT32_MAX,UINT32_MAX,UINT32_MAX};
     assert(diagnostics_format_detail_line(true,UINT64_MAX,&d,text,sizeof text));
     /* Short buffers and null arguments fail cleanly with an empty string. */
     char small[16];

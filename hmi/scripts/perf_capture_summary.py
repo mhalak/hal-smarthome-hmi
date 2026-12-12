@@ -13,6 +13,8 @@ import statistics
 import sys
 
 BINS = 100
+UI_KEYS = ("ui_cb", "ui_draw", "ui_phase", "ui_rect", "ui_area", "ui_full", "ui_chart")
+SPAN_KEYS = ("render_us", "flush_us", "wait_us", "gmr_us", "hadd_us", "hview_us", "henc_us", "apply_us")
 LINE = re.compile(r"\bHMI_PERF(_DETAIL)?\s+(.*)$")
 MARK = re.compile(r"\bSCENARIO\s+(\S+)")
 
@@ -72,12 +74,20 @@ def parse_detail(fields):
               "overflow": parse_uint(fields["ivl_over"]), "idle_gaps": parse_uint(fields["idle_gaps"])}
     if sum(bins) != detail["samples"] or bins[BINS] != detail["overflow"]:
         raise ValueError("histogram does not match counts")
+    # Work counters and spans are optional (older captures, builds without the counters): "na" or
+    # absent means unavailable and is never read as zero.
+    detail["ui"] = {k: parse_uint(fields[k]) for k in UI_KEYS if k in fields and fields[k] != "na"}
+    detail["spans"] = {}
+    for key in SPAN_KEYS:
+        if key in fields and fields[key] != "na":
+            total, count, peak = (parse_uint(v) for v in fields[key].split("/"))
+            detail["spans"][key] = (total, count, peak)
     return detail
 
 
 def new_scenario():
     return {"windows": 0, "samples": 0, "overflow": 0, "idle_gaps": 0, "max_us": 0,
-            "bins": [0] * (BINS + 1), "fps": [], "unmeasured": 0}
+            "bins": [0] * (BINS + 1), "fps": [], "unmeasured": 0, "ui": {}, "spans": {}}
 
 
 def summarize(lines):
@@ -140,6 +150,11 @@ def summarize(lines):
                 target[key] += detail[key]
             target["max_us"] = max(target["max_us"], detail["max_us"])
             target["bins"] = [a + b for a, b in zip(target["bins"], detail["bins"])]
+            for key, value in detail["ui"].items():
+                target["ui"][key] = target["ui"].get(key, 0) + value
+            for key, (total, count, peak) in detail["spans"].items():
+                old = target["spans"].get(key, (0, 0, 0))
+                target["spans"][key] = (old[0] + total, old[1] + count, max(old[2], peak))
         elif fps is not None:
             if last_frames is not None and frames < last_frames:
                 stats["counter_resets"] += 1
@@ -151,6 +166,9 @@ def summarize(lines):
         row = {"scenario": name, "windows": s["windows"], "unmeasured_windows": s["unmeasured"],
                "samples": s["samples"], "overflow": s["overflow"], "idle_gaps": s["idle_gaps"],
                "max_us": s["max_us"], "fps_median": statistics.median(s["fps"]) if s["fps"] else None}
+        row["ui"] = s["ui"]
+        row["spans"] = {k: {"sum_us": t, "count": c, "mean_us": (t // c if c else None), "max_us": m}
+                        for k, (t, c, m) in s["spans"].items()}
         for pct in (50, 95, 99):
             row[f"p{pct}_us"] = percentile(s["bins"], s["samples"], s["max_us"], pct)
         out.append(row)
@@ -164,6 +182,12 @@ def render(summary):
         fps = "n/a" if s["fps_median"] is None else f"{s['fps_median']:.1f}"
         rows.append(f"| {s['scenario']} | {s['windows']} | {s['samples']} | {s['p50_us']} | {s['p95_us']} | "
                     f"{s['p99_us']} | {s['max_us']} | {s['overflow']} | {s['idle_gaps']} | {fps} |")
+    rows.append("")
+    for s in summary["scenarios"]:
+        if s["ui"] or s["spans"]:
+            ui = " ".join(f"{k}={v}" for k, v in s["ui"].items()) or "n/a"
+            spans = " ".join(f"{k}={v['sum_us']}/{v['count']}/{v['max_us']}" for k, v in s["spans"].items()) or "n/a"
+            rows.append(f"{s['scenario']}: counters {ui}; spans (sum us/count/max us) {spans}")
     rows.append("")
     rows.append("Lines {lines}, malformed {malformed}, reboots {reboots}, gaps {gaps}, "
                 "counter resets {counter_resets}".format(**summary))

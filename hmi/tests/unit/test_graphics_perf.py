@@ -183,3 +183,57 @@ int main(void)
 }
 """
         build_and_run(source)
+
+    def test_pipeline_spans(self):
+        source = r"""
+#include "graphics_perf.h"
+#include <assert.h>
+#include <stddef.h>
+#include <stdint.h>
+
+int main(void)
+{
+    graphics_perf_t p;
+    graphics_perf_span_t s[GRAPHICS_SPAN_COUNT];
+    graphics_perf_reset(&p);
+    /* Unobserved spans stay at zero samples: the caller reports them as unavailable. */
+    graphics_perf_spans(&p,s);
+    for(unsigned i=0;i<GRAPHICS_SPAN_COUNT;i++)assert(s[i].count==0&&s[i].sum_us==0&&s[i].max_us==0);
+    /* begin/end pairs accumulate count, sum and exact max. */
+    graphics_perf_span_begin(&p,GRAPHICS_SPAN_RENDER,1000);
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_RENDER,1400);
+    graphics_perf_span_begin(&p,GRAPHICS_SPAN_RENDER,5000);
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_RENDER,5100);
+    graphics_perf_span_begin(&p,GRAPHICS_SPAN_FLUSH,0);                 /* time zero is valid */
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_FLUSH,0);                   /* zero length is valid */
+    graphics_perf_spans(&p,s);
+    assert(s[GRAPHICS_SPAN_RENDER].count==2&&s[GRAPHICS_SPAN_RENDER].sum_us==500&&s[GRAPHICS_SPAN_RENDER].max_us==400);
+    assert(s[GRAPHICS_SPAN_FLUSH].count==1&&s[GRAPHICS_SPAN_FLUSH].sum_us==0);
+    assert(s[GRAPHICS_SPAN_WAIT].count==0);
+    /* An end without a begin, a repeated end, a clock that stepped back and an unknown id record nothing. */
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_WAIT,10);
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_RENDER,6000);
+    graphics_perf_span_begin(&p,GRAPHICS_SPAN_WAIT,100);
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_WAIT,50);
+    graphics_perf_span_begin(&p,GRAPHICS_SPAN_COUNT,0);
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_COUNT,1);
+    graphics_perf_spans(&p,s);
+    assert(s[GRAPHICS_SPAN_RENDER].count==2&&s[GRAPHICS_SPAN_WAIT].count==0);
+    /* A begin that is never ended is replaced by the next begin. */
+    graphics_perf_span_begin(&p,GRAPHICS_SPAN_WAIT,100);
+    graphics_perf_span_begin(&p,GRAPHICS_SPAN_WAIT,300);
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_WAIT,310);
+    graphics_perf_spans(&p,s);
+    assert(s[GRAPHICS_SPAN_WAIT].count==1&&s[GRAPHICS_SPAN_WAIT].sum_us==10);
+    /* Saturation of one very long span. */
+    graphics_perf_span_begin(&p,GRAPHICS_SPAN_FLUSH,0);
+    graphics_perf_span_end(&p,GRAPHICS_SPAN_FLUSH,UINT64_MAX);
+    graphics_perf_spans(&p,s);
+    assert(s[GRAPHICS_SPAN_FLUSH].max_us==UINT32_MAX);
+    /* Null arguments are ignored. */
+    graphics_perf_span_begin(NULL,GRAPHICS_SPAN_RENDER,0);graphics_perf_span_end(NULL,GRAPHICS_SPAN_RENDER,0);
+    graphics_perf_spans(NULL,s);graphics_perf_spans(&p,NULL);
+    return 0;
+}
+"""
+        build_and_run(source)

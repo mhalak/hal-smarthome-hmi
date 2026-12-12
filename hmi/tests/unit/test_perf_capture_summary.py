@@ -20,6 +20,10 @@ def detail(up, bins, over=0, idle=0, mx=None, p="0/0/0"):
             f"idle_gaps={idle} ihist={hist}")
 
 
+def with_ui(line, extra):
+    return line + " " + extra
+
+
 def perf(up, fps="30.0", frames=100):
     return f"I (1) hmi_perf: HMI_PERF up_s={up} sys=ready fps={fps} frame_ms=8/21/120 slow=0 frames={frames}"
 
@@ -34,6 +38,27 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual((row["p50_us"], row["p95_us"], row["p99_us"], row["max_us"]),
                          (11000, 50500, 50500, 50500))
         self.assertEqual(s["malformed"], 0)
+
+    def test_counters_and_spans_are_summed_and_na_stays_unavailable(self):
+        ui = ("ui_cb=10 ui_draw=11 ui_phase=9 ui_rect=40 ui_area=1000 ui_full=1 ui_chart=2 render_us=800/10/200 "
+              "flush_us=na wait_us=0/0/0 gmr_us=300/1/300 hadd_us=na hview_us=na henc_us=na apply_us=900/1/900")
+        ui2 = ui.replace("ui_cb=10", "ui_cb=5").replace("render_us=800/10/200", "render_us=100/2/500")
+        s = tool.summarize(["SCENARIO a", with_ui(detail(1, {10: 1}), ui), with_ui(detail(2, {10: 1}), ui2),
+                            "SCENARIO old", detail(3, {10: 1}),
+                            "SCENARIO off", with_ui(detail(4, {10: 1}), "ui=na render_us=na")])
+        a, old, off = s["scenarios"]
+        self.assertEqual((a["ui"]["ui_cb"], a["ui"]["ui_area"], a["ui"]["ui_chart"]), (15, 2000, 4))
+        self.assertEqual(a["spans"]["render_us"], {"sum_us": 900, "count": 12, "mean_us": 75, "max_us": 500})
+        self.assertEqual(a["spans"]["wait_us"]["mean_us"], None)           # observed, but no sample yet
+        self.assertNotIn("flush_us", a["spans"])                          # na is not zero
+        self.assertEqual((old["ui"], old["spans"], off["ui"], off["spans"]), ({}, {}, {}, {}))
+        self.assertEqual(s["malformed"], 0)
+        text = tool.render(s)
+        self.assertIn("a: counters ui_cb=15", text)
+        self.assertIn("render_us=900/12/500", text)
+        self.assertNotIn("old: counters", text)
+        bad = tool.summarize([with_ui(detail(1, {10: 1}), "ui_cb=-1"), with_ui(detail(2, {10: 1}), "gmr_us=1/2")])
+        self.assertEqual(bad["malformed"], 2)
 
     def test_scenarios_default_label_and_order(self):
         s = tool.summarize([detail(5, {10: 1}), "SCENARIO a", detail(6, {20: 1}), "SCENARIO b",
@@ -99,7 +124,7 @@ class SummaryTests(unittest.TestCase):
             self.assertIn("| s | 1 | 1 |", out.getvalue())
         self.assertIn("n/a", tool.render({"scenarios": [{"scenario": "x", "windows": 0, "samples": 0,
             "p50_us": 0, "p95_us": 0, "p99_us": 0, "max_us": 0, "overflow": 0, "idle_gaps": 0,
-            "fps_median": None, "unmeasured_windows": 0}], "lines": 0, "malformed": 0, "reboots": 0,
+            "fps_median": None, "unmeasured_windows": 0, "ui": {}, "spans": {}}], "lines": 0, "malformed": 0, "reboots": 0,
             "gaps": 0, "counter_resets": 0}))
 
 

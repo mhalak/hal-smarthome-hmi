@@ -83,3 +83,26 @@ void graphics_perf_snapshot(graphics_perf_t *p,uint64_t now_us,graphics_perf_sna
     out->slow_frames=p->slow_frames;
     out->frames_total=p->frames_total;
 }
+void graphics_perf_span_begin(graphics_perf_t *p,unsigned id,uint64_t now_us)
+{
+    if(!p||id>=GRAPHICS_SPAN_COUNT)return;
+    p->span_start_us[id]=now_us;
+    p->span_open[id]=true;
+}
+void graphics_perf_span_end(graphics_perf_t *p,unsigned id,uint64_t now_us)
+{
+    if(!p||id>=GRAPHICS_SPAN_COUNT||!p->span_open[id])return;
+    p->span_open[id]=false;
+    if(now_us<p->span_start_us[id])return;
+    const uint64_t d=now_us-p->span_start_us[id];
+    const uint32_t us=d>UINT32_MAX?UINT32_MAX:(uint32_t)d;
+    graphics_perf_span_t *s=&p->span[id];
+    s->count++;
+    s->sum_us+=us;
+    if(us>s->max_us)s->max_us=us;
+}
+void graphics_perf_spans(const graphics_perf_t *p,graphics_perf_span_t out[GRAPHICS_SPAN_COUNT])
+{
+    if(!p||!out)return;
+    memcpy(out,p->span,sizeof p->span);
+}

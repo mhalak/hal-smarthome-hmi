@@ -41,6 +41,16 @@ config HMI_DIAG_LOG_INTERVAL_S
         serial console (fps, refresh time, CPU, heap, stack, reset reason,
         communication counters) for debugging without the display.
 
+config HMI_UI_PERF_COUNTERS
+    bool "GUI performance counters (measurement builds)"
+    default n
+    help
+        Counts animation callbacks, drawn pulse phases, requested invalidation
+        rectangles and area, full-body invalidations and chart builds, and times
+        the GMR read, history add/view/encode and UI apply on the LVGL task. The
+        System Manager adds the per-window values to the HMI_PERF_DETAIL line.
+        Off in production; the counters themselves cost a few instructions.
+
 choice HMI_DISPLAY_BUFFERING
     prompt "Display buffering"
     default HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT
