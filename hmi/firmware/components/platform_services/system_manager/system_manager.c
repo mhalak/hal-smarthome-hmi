@@ -350,7 +350,7 @@ static void log_performance(void)
         detail.samples=window.samples;detail.overflow=window.overflow;detail.idle_gaps=window.idle_gaps;
         detail.p50_us=window.p50_us;detail.p95_us=window.p95_us;detail.p99_us=window.p99_us;
         detail.max_us=window.max_us;
-        _Static_assert(HMI_DIAG_INTERVAL_BINS==GRAPHICS_PERF_BINS,"interval bin count mismatch");
+        _Static_assert((int)HMI_DIAG_INTERVAL_BINS==(int)GRAPHICS_PERF_BINS,"interval bin count mismatch");
         memcpy(detail.bins,window.bins,sizeof detail.bins);
     }
     if(diagnostics_format_detail_line(snapshot.status.uptime_known,snapshot.status.uptime_ms,&detail,detail_line,
