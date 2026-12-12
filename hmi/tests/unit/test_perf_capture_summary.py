@@ -40,14 +40,14 @@ class SummaryTests(unittest.TestCase):
         self.assertEqual(s["malformed"], 0)
 
     def test_counters_and_spans_are_summed_and_na_stays_unavailable(self):
-        ui = ("ui_cb=10 ui_draw=11 ui_phase=9 ui_rect=40 ui_area=1000 ui_full=1 ui_chart=2 render_us=800/10/200 "
+        ui = ("ui_cb=10 ui_draw=11 ui_phase=9 ui_rect=40 ui_area=1000 ui_full=1 ui_chart=2 ui_skip=30 render_us=800/10/200 "
               "flush_us=na wait_us=0/0/0 gmr_us=300/1/300 hadd_us=na hview_us=na henc_us=na apply_us=900/1/900")
         ui2 = ui.replace("ui_cb=10", "ui_cb=5").replace("render_us=800/10/200", "render_us=100/2/500")
         s = tool.summarize(["SCENARIO a", with_ui(detail(1, {10: 1}), ui), with_ui(detail(2, {10: 1}), ui2),
                             "SCENARIO old", detail(3, {10: 1}),
                             "SCENARIO off", with_ui(detail(4, {10: 1}), "ui=na render_us=na")])
         a, old, off = s["scenarios"]
-        self.assertEqual((a["ui"]["ui_cb"], a["ui"]["ui_area"], a["ui"]["ui_chart"]), (15, 2000, 4))
+        self.assertEqual((a["ui"]["ui_cb"], a["ui"]["ui_area"], a["ui"]["ui_chart"], a["ui"]["ui_skip"]), (15, 2000, 4, 60))
         self.assertEqual(a["spans"]["render_us"], {"sum_us": 900, "count": 12, "mean_us": 75, "max_us": 500})
         self.assertEqual(a["spans"]["wait_us"]["mean_us"], None)           # observed, but no sample yet
         self.assertNotIn("flush_us", a["spans"])                          # na is not zero

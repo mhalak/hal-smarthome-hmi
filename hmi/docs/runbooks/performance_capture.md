@@ -37,7 +37,8 @@ line after boot also holds the startup work:
 - `ui_cb` animation timer callbacks (including early returns), `ui_draw` flow draws (one per clip),
   `ui_phase` distinct pulse phases drawn, `ui_rect` requested invalidation rectangles before LVGL merges
   them, `ui_area` their summed pixels (an upper bound: overlaps count twice), `ui_full` whole-body
-  invalidations, `ui_chart` chart draw passes. A callback count is work done, never visible FPS.
+  invalidations, `ui_chart` chart draw passes, `ui_skip` drawing primitives skipped because they were
+  off the clip area (#117). A callback count is work done, never visible FPS.
   `ui=na` means the build has no counters (`CONFIG_HMI_UI_PERF_COUNTERS`, on in the bench and hwtest
   variants, off in live and production).
 - `render_us`, `flush_us`, `wait_us` come from public LVGL display events (render start to render ready,
