@@ -320,18 +320,31 @@ static bool flow_active(energy_flows_t f)
     return f.pv||f.grid||f.house||f.battery;
 }
 
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+#include "live_pacing.h"
+static live_pacing_t pacing;
+static uint32_t live_phase;
+#endif
 static void animate_flow(lv_timer_t *timer)
 {
     (void)timer;
     if(!body||!flow_active(state.flows)||lv_obj_get_screen(body)!=lv_screen_active())return;
-    /* Only the pulse tracks move: redraw them at 10 Hz, nothing else (#96). */
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    const uint32_t now=lv_tick_get();
+    if(!live_due(&pacing,now))return;
+    live_phase=now/20u;
+#endif
     invalidate_pulses(&state);
 }
 
 static void draw_flow(lv_layer_t *l)
 {
     const energy_flows_t f=state.flows;
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    const uint32_t phase=live_phase;
+#else
     const uint32_t phase=lv_tick_get()/20u;
+#endif
     if(state.solar){
         const pt_t *pv=PV_PATH,*grid=GRID_PATH;
         /* The common bus exists even when Solar is unbound. */
@@ -1076,5 +1089,11 @@ void energy_overview_create(lv_obj_t *parent)
     d.simulated=true;
 #endif
     energy_overview_render(&d);
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    pacing.last_ms=lv_tick_get();
+    live_phase=pacing.last_ms/20u;
+    (void)lv_timer_create(animate_flow,5,NULL);
+#else
     (void)lv_timer_create(animate_flow,100,NULL);
+#endif
 }

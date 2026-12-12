@@ -1,4 +1,12 @@
 menu "SmartHome HMI"
+config HMI_LIVE_SCAN_TRIAL
+    bool "Experimental live Energy cadence and VSYNC capture"
+    depends on HMI_LIVE_TELEMETRY_ONLY && !HMI_DEVELOPMENT_SIMULATOR
+    default n
+    help
+        Isolated hardware trial for #123. Request 45 updates/s with a
+        5 ms display timer and log completed refresh intervals against PCNT.
+
 config HMI_DEVELOPMENT_SIMULATOR
     bool "Enable bench-only Energy simulator"
     default n
