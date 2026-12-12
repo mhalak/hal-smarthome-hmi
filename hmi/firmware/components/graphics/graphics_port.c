@@ -27,6 +27,34 @@ static portMUX_TYPE perf_lock=portMUX_INITIALIZER_UNLOCKED;
 static volatile bool perf_active;
 static uint64_t refresh_start_us;
 static bool refresh_rendered;
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+#include "driver/pulse_cnt.h"
+#include "live_scans.h"
+static pcnt_unit_handle_t vsync_counter;
+static live_scans_t scans;
+static uint64_t last_report;
+
+/* IDF 5.5 appends input routing to the panel's existing VSYNC output.
+ * No driver callback is replaced. This counter lives for the whole boot. */
+static bool start_counter(void)
+{
+    const pcnt_unit_config_t unit={.low_limit=-1,.high_limit=LIVE_SCAN_LIMIT};
+    const pcnt_chan_config_t input={.edge_gpio_num=EXAMPLE_LCD_IO_RGB_VSYNC,.level_gpio_num=-1};
+    pcnt_channel_handle_t channel=NULL;
+    if(pcnt_new_unit(&unit,&vsync_counter)!=ESP_OK)return false;
+    if(pcnt_new_channel(vsync_counter,&input,&channel)!=ESP_OK)goto fail;
+    if(pcnt_channel_set_edge_action(channel,PCNT_CHANNEL_EDGE_ACTION_INCREASE,
+                                   PCNT_CHANNEL_EDGE_ACTION_HOLD)!=ESP_OK)goto fail;
+    if(pcnt_unit_enable(vsync_counter)!=ESP_OK)goto fail;
+    if(pcnt_unit_start(vsync_counter)==ESP_OK)return true;
+    pcnt_unit_disable(vsync_counter);
+fail:
+    if(channel)pcnt_del_channel(channel);
+    pcnt_del_unit(vsync_counter);
+    vsync_counter=NULL;
+    return false;
+}
+#endif
 static void refresh_event(lv_event_t *e)
 {
     const uint64_t now=(uint64_t)esp_timer_get_time();
@@ -39,7 +67,14 @@ static void refresh_event(lv_event_t *e)
         refresh_rendered=false;
         const uint64_t span=now>=refresh_start_us?now-refresh_start_us:0;
         const uint32_t render_us=span>UINT32_MAX?UINT32_MAX:(uint32_t)span;
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+        int count=-1;
+        if(!vsync_counter||pcnt_unit_get_count(vsync_counter,&count)!=ESP_OK)count=-1;
+#endif
         portENTER_CRITICAL(&perf_lock);
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+        live_sample(&scans,now,count);
+#endif
         graphics_perf_frame(&perf,now,render_us);
         portEXIT_CRITICAL(&perf_lock);
         break;
@@ -53,7 +88,24 @@ bool graphics_perf_read(graphics_perf_snapshot_t *out)
     const uint64_t now=(uint64_t)esp_timer_get_time();
     portENTER_CRITICAL(&perf_lock);
     graphics_perf_snapshot(&perf,now,out);
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    live_scans_t window={0};
+    const bool report=now>last_report && now-last_report>=10000000u;
+    if(report){
+        last_report=now;
+        window=scans;
+        scans=(live_scans_t){.valid=window.valid,.last_count=window.last_count,.last_us=window.last_us};
+    }
+#endif
     portEXIT_CRITICAL(&perf_lock);
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    if(report){
+        ESP_LOGI(TAG,"HMI_SCAN t_us=%llu n=%lu edges=%lu gaps=%lu same=%lu max_us=%lu lost=%lu",
+                 (unsigned long long)now,(unsigned long)window.n,(unsigned long)window.edges,
+                 (unsigned long)window.gaps,(unsigned long)window.same,
+                 (unsigned long)window.max_us,(unsigned long)window.lost);
+    }
+#endif
     return true;
 }
 static bool init(void *context)
@@ -109,6 +161,14 @@ static bool init(void *context)
 #endif
     if(!display){ESP_LOGE(TAG,"LVGL display registration failed");return false;}
     /* Registered before the adapter task starts, so no event can race the setup. */
+#if CONFIG_HMI_LIVE_SCAN_TRIAL
+    lv_timer_t *refresh=lv_display_get_refr_timer(display);
+    if(!refresh){ESP_LOGE(TAG,"Missing display timer");return false;}
+    lv_timer_set_period(refresh,5);
+    const bool counting=start_counter();
+    ESP_LOGI(TAG,"HMI_SCAN target=45 refresh_requested_ms=5 pcnt=%s",
+             counting?"ready":"unavailable");
+#endif
     graphics_perf_reset(&perf);
     lv_display_add_event_cb(display,refresh_event,LV_EVENT_REFR_START,NULL);
     lv_display_add_event_cb(display,refresh_event,LV_EVENT_RENDER_START,NULL);
