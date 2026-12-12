@@ -2,4 +2,4 @@ set(system_sources "system_manager.c" "private/task_load.c" "private/history_wri
 if(CONFIG_HMI_MANIFEST_TEST_MODE)
     list(APPEND system_sources "test_manifest_owner.c")
 endif()
-idf_component_register(SRCS ${system_sources} INCLUDE_DIRS "." PRIV_INCLUDE_DIRS "private" PRIV_REQUIRES application bsp communication configuration graphics diagnostics esp_system esp_app_format freertos heap)
+idf_component_register(SRCS ${system_sources} INCLUDE_DIRS "." PRIV_INCLUDE_DIRS "private" PRIV_REQUIRES application bsp communication configuration graphics diagnostics esp_timer esp_system esp_app_format freertos heap)

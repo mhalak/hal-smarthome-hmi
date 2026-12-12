@@ -31,9 +31,42 @@ static void refresh_event(lv_event_t *e)
 {
     const uint64_t now=(uint64_t)esp_timer_get_time();
     switch(lv_event_get_code(e)){
+    /* Public LVGL display events only; the adapter's driver callbacks are not replaced. The
+     * bookkeeping is a few stores under the same short spinlock; whether the adapter delivers each
+     * event is unverified on hardware, and an unobserved span is reported as unavailable. */
+    case LV_EVENT_RENDER_READY:
+        portENTER_CRITICAL(&perf_lock);
+        graphics_perf_span_end(&perf,GRAPHICS_SPAN_RENDER,now);
+        portEXIT_CRITICAL(&perf_lock);
+        break;
+    case LV_EVENT_FLUSH_START:
+        portENTER_CRITICAL(&perf_lock);
+        graphics_perf_span_begin(&perf,GRAPHICS_SPAN_FLUSH,now);
+        portEXIT_CRITICAL(&perf_lock);
+        break;
+    case LV_EVENT_FLUSH_FINISH:
+        portENTER_CRITICAL(&perf_lock);
+        graphics_perf_span_end(&perf,GRAPHICS_SPAN_FLUSH,now);
+        portEXIT_CRITICAL(&perf_lock);
+        break;
+    case LV_EVENT_FLUSH_WAIT_START:
+        portENTER_CRITICAL(&perf_lock);
+        graphics_perf_span_begin(&perf,GRAPHICS_SPAN_WAIT,now);
+        portEXIT_CRITICAL(&perf_lock);
+        break;
+    case LV_EVENT_FLUSH_WAIT_FINISH:
+        portENTER_CRITICAL(&perf_lock);
+        graphics_perf_span_end(&perf,GRAPHICS_SPAN_WAIT,now);
+        portEXIT_CRITICAL(&perf_lock);
+        break;
     case LV_EVENT_REFR_START:refresh_start_us=now;refresh_rendered=false;break;
     /* A refresh cycle with nothing dirty renders nothing and is not a frame. */
-    case LV_EVENT_RENDER_START:refresh_rendered=true;break;
+    case LV_EVENT_RENDER_START:
+        refresh_rendered=true;
+        portENTER_CRITICAL(&perf_lock);
+        graphics_perf_span_begin(&perf,GRAPHICS_SPAN_RENDER,now);
+        portEXIT_CRITICAL(&perf_lock);
+        break;
     case LV_EVENT_REFR_READY:{
         if(!refresh_rendered)break;
         refresh_rendered=false;
@@ -53,6 +86,23 @@ bool graphics_perf_read(graphics_perf_snapshot_t *out)
     const uint64_t now=(uint64_t)esp_timer_get_time();
     portENTER_CRITICAL(&perf_lock);
     graphics_perf_snapshot(&perf,now,out);
+    portEXIT_CRITICAL(&perf_lock);
+    return true;
+}
+bool graphics_perf_spans_read(graphics_perf_span_t out[GRAPHICS_SPAN_COUNT])
+{
+    if(!out||!perf_active)return false;
+    portENTER_CRITICAL(&perf_lock);
+    graphics_perf_spans(&perf,out);
+    portEXIT_CRITICAL(&perf_lock);
+    return true;
+}
+bool graphics_perf_interval_read(graphics_perf_interval_t *window,graphics_perf_interval_t *total)
+{
+    if(!perf_active)return false;
+    const uint64_t now=(uint64_t)esp_timer_get_time();
+    portENTER_CRITICAL(&perf_lock);
+    graphics_perf_interval_snapshot(&perf,now,window,total);
     portEXIT_CRITICAL(&perf_lock);
     return true;
 }
@@ -113,6 +163,11 @@ static bool init(void *context)
     lv_display_add_event_cb(display,refresh_event,LV_EVENT_REFR_START,NULL);
     lv_display_add_event_cb(display,refresh_event,LV_EVENT_RENDER_START,NULL);
     lv_display_add_event_cb(display,refresh_event,LV_EVENT_REFR_READY,NULL);
+    lv_display_add_event_cb(display,refresh_event,LV_EVENT_RENDER_READY,NULL);
+    lv_display_add_event_cb(display,refresh_event,LV_EVENT_FLUSH_START,NULL);
+    lv_display_add_event_cb(display,refresh_event,LV_EVENT_FLUSH_FINISH,NULL);
+    lv_display_add_event_cb(display,refresh_event,LV_EVENT_FLUSH_WAIT_START,NULL);
+    lv_display_add_event_cb(display,refresh_event,LV_EVENT_FLUSH_WAIT_FINISH,NULL);
     perf_active=true;
     hmi_startup_trace(HMI_TRACE_GFX_DISPLAY_READY);
     ESP_LOGI(TAG,"LVGL display registered");

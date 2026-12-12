@@ -109,11 +109,20 @@
         "application/gui_framework/product_ui.h",
         "application/gui_framework/hmi_view_header.h",
         "application/gui_framework/hmi_page_scope.h",
-        "application/gui_framework/hmi_split_keyboard.h"
+        "application/gui_framework/hmi_split_keyboard.h",
+        "application/gui_framework/gui_perf.h"
       ],
       "operations": [
         {
           "name": "product_ui_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gui_perf_read",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gui_perf_delta",
           "state": "IMPLEMENTED"
         },
         {
@@ -154,6 +163,7 @@
         }
       ],
       "tests": [
+        "hmi/tests/unit/test_gui_perf.py",
         "hmi/tests/unit/test_product_page_scope.py",
         "hmi/tests/unit/test_live_editor.py",
         "hmi/tests/unit/test_energy_history_record.py"
@@ -1205,6 +1215,14 @@
         },
         {
           "name": "graphics_perf_read",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "graphics_perf_interval_read",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "graphics_perf_spans_read",
           "state": "IMPLEMENTED"
         }
       ],

@@ -3,3 +3,5 @@
 CONFIG_HMI_COMM_ENABLE=y
 CONFIG_HMI_MANIFEST_TEST_MODE=y
 CONFIG_HMI_MANIFEST_TEST_BASE=-1
+# Measurement counters (#114); build-only here, so both code paths compile in CI.
+CONFIG_HMI_UI_PERF_COUNTERS=y

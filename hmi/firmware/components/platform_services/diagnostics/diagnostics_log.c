@@ -133,3 +133,46 @@ fail:
     text[0]=0;
     return false;
 }
+bool diagnostics_format_detail_line(bool uptime_known,uint64_t uptime_ms,const hmi_diag_interval_detail_t *detail,
+    char *text,size_t cap)
+{
+    static const char *const span_names[HMI_DIAG_SPAN_COUNT]={"render_us","flush_us","wait_us","gmr_us",
+        "hadd_us","hview_us","henc_us","apply_us"};
+    if(!text||!cap)return false;
+    text[0]=0;
+    if(!detail)return false;
+    char *out=text;
+    size_t left=cap;
+    if(!append(&out,&left,"HMI_PERF_DETAIL"))goto fail;
+    if(uptime_known){if(!append(&out,&left," up_s=%" PRIu64,uptime_ms/1000))goto fail;}
+    else if(!append(&out,&left," up_s=na"))goto fail;
+    if(!detail->known){
+        if(!append(&out,&left," ivl_n=na ivl_us=na ivl_over=na idle_gaps=na ihist=na"))goto fail;
+    }else{
+        if(!append(&out,&left," ivl_n=%" PRIu32 " ivl_us=%" PRIu32 "/%" PRIu32 "/%" PRIu32 "/%" PRIu32
+            " ivl_over=%" PRIu32 " idle_gaps=%" PRIu32 " ihist=",detail->samples,detail->p50_us,detail->p95_us,
+            detail->p99_us,detail->max_us,detail->overflow,detail->idle_gaps))goto fail;
+        bool any=false;
+        for(unsigned i=0;i<=HMI_DIAG_INTERVAL_BINS;i++){
+            if(!detail->bins[i])continue;
+            if(!append(&out,&left,"%s%u:%" PRIu32,any?",":"",i,detail->bins[i]))goto fail;
+            any=true;
+        }
+        if(!any&&!append(&out,&left,"-"))goto fail;
+    }
+    if(detail->ui_known){
+        if(!append(&out,&left," ui_cb=%" PRIu32 " ui_draw=%" PRIu32 " ui_phase=%" PRIu32 " ui_rect=%" PRIu32
+            " ui_area=%" PRIu32 " ui_full=%" PRIu32 " ui_chart=%" PRIu32,detail->ui_cb,detail->ui_draw,
+            detail->ui_phase,detail->ui_rect,detail->ui_area,detail->ui_full,detail->ui_chart))goto fail;
+    }else if(!append(&out,&left," ui=na"))goto fail;
+    for(unsigned i=0;i<HMI_DIAG_SPAN_COUNT;i++){
+        const hmi_diag_span_t *s=&detail->span[i];
+        if(s->known){
+            if(!append(&out,&left," %s=%" PRIu32 "/%" PRIu32 "/%" PRIu32,span_names[i],s->sum_us,s->count,s->max_us))goto fail;
+        }else if(!append(&out,&left," %s=na",span_names[i]))goto fail;
+    }
+    return true;
+fail:
+    text[0]=0;
+    return false;
+}

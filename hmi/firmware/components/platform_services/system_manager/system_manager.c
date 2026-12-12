@@ -70,6 +70,8 @@ static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t
 #include "diagnostic_legacy.h"
 #include "diagnostics_log.h"
 #include "graphics_perf.h"
+#include "gui_perf.h"
+#include "esp_timer.h"
 #include "task_load.h"
 #include "history_writer.h"
 #include "esp_system.h"
@@ -340,6 +342,62 @@ static void log_performance(void)
     if(diagnostics_snapshot(diag,&snapshot)==HMI_DIAG_OK&&diagnostics_format_log_line(&snapshot,line,sizeof line))
         ESP_LOGI("hmi_perf","%s",line);
     else ESP_LOGW("hmi_perf","performance line unavailable");
+    /* Optional interval detail (#114); the original HMI_PERF line above stays unchanged. Counters and
+     * spans are cumulative and wrap, so each window is the difference to the previous log call. */
+    static EXT_RAM_BSS_ATTR char detail_line[HMI_DIAG_DETAIL_LINE_CAP];
+    static EXT_RAM_BSS_ATTR graphics_perf_interval_t window;
+    static hmi_diag_interval_detail_t detail;
+    static gui_perf_snapshot_t gui_prev;
+    static graphics_perf_span_t gfx_prev[GRAPHICS_SPAN_COUNT];
+    memset(&detail,0,sizeof detail);
+    if(graphics_perf_interval_read(&window,NULL)&&window.valid){
+        detail.known=true;
+        detail.samples=window.samples;detail.overflow=window.overflow;detail.idle_gaps=window.idle_gaps;
+        detail.p50_us=window.p50_us;detail.p95_us=window.p95_us;detail.p99_us=window.p99_us;
+        detail.max_us=window.max_us;
+        _Static_assert((int)HMI_DIAG_INTERVAL_BINS==(int)GRAPHICS_PERF_BINS,"interval bin count mismatch");
+        memcpy(detail.bins,window.bins,sizeof detail.bins);
+    }
+    graphics_perf_span_t gfx[GRAPHICS_SPAN_COUNT];
+    if(graphics_perf_spans_read(gfx)){
+        static const unsigned map[GRAPHICS_SPAN_COUNT]={HMI_DIAG_SPAN_RENDER,HMI_DIAG_SPAN_FLUSH,HMI_DIAG_SPAN_WAIT};
+        for(unsigned i=0;i<GRAPHICS_SPAN_COUNT;i++){
+            hmi_diag_span_t *o=&detail.span[map[i]];
+            o->known=gfx[i].count>0;                     /* never observed: unavailable, not zero */
+            o->count=gfx[i].count-gfx_prev[i].count;
+            o->sum_us=gfx[i].sum_us-gfx_prev[i].sum_us;
+            o->max_us=gfx[i].max_us;
+            gfx_prev[i]=gfx[i];
+        }
+    }
+#if CONFIG_HMI_UI_PERF_COUNTERS
+    gui_perf_snapshot_t gui_now,gui_delta;
+    gui_perf_read(&gui_now);
+    gui_perf_delta(&gui_now,&gui_prev,&gui_delta);
+    gui_prev=gui_now;
+    detail.ui_known=true;
+    detail.ui_cb=gui_delta.counter[GUI_PERF_ANIM_CALLBACKS];
+    detail.ui_draw=gui_delta.counter[GUI_PERF_ANIM_DRAWS];
+    detail.ui_phase=gui_delta.counter[GUI_PERF_ANIM_PHASES];
+    detail.ui_rect=gui_delta.counter[GUI_PERF_RECTS];
+    detail.ui_area=gui_delta.area_px;
+    detail.ui_full=gui_delta.counter[GUI_PERF_FULL_BODY];
+    detail.ui_chart=gui_delta.counter[GUI_PERF_CHART_BUILDS];
+    static const struct { unsigned from,to; } ui_map[]={
+        {GUI_PERF_SPAN_GMR_READ,HMI_DIAG_SPAN_GMR_READ},{GUI_PERF_SPAN_HISTORY_ADD,HMI_DIAG_SPAN_HISTORY_ADD},
+        {GUI_PERF_SPAN_HISTORY_VIEW,HMI_DIAG_SPAN_HISTORY_VIEW},{GUI_PERF_SPAN_HISTORY_ENCODE,HMI_DIAG_SPAN_HISTORY_ENCODE},
+        {GUI_PERF_SPAN_UI_APPLY,HMI_DIAG_SPAN_APPLY}};
+    for(size_t i=0;i<sizeof ui_map/sizeof *ui_map;i++){
+        hmi_diag_span_t *o=&detail.span[ui_map[i].to];
+        const gui_perf_span_t *c=&gui_now.span[ui_map[i].from];
+        o->known=c->count>0;
+        o->count=gui_delta.span[ui_map[i].from].count;
+        o->sum_us=gui_delta.span[ui_map[i].from].sum_us;
+        o->max_us=c->max_us;
+    }
+#endif
+    if(diagnostics_format_detail_line(snapshot.status.uptime_known,snapshot.status.uptime_ms,&detail,detail_line,
+        sizeof detail_line))ESP_LOGI("hmi_perf","%s",detail_line);
 }
 static void diagnostics_task(void *context)
 {
@@ -389,8 +447,10 @@ static bool create_ui(void *context)
     else ESP_LOGE("hmi","Product UI creation failed");
     return created;
 }
+static uint64_t perf_clock_us(void){return (uint64_t)esp_timer_get_time();}
 void system_manager_start(void)
 {
+    gui_perf_set_clock(perf_clock_us);
     ESP_LOGI("hmi","System startup: reset reason=%d (esp_reset_reason_t)",(int)esp_reset_reason());
     diag=diagnostics_global();
     core=diagnostic_core_global();

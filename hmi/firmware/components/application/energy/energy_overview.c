@@ -7,6 +7,7 @@
 #include "energy_overview_model.h"
 #include "energy_phase.h"
 #include "sdkconfig.h"
+#include "gui_perf.h"   /* after sdkconfig.h: the macros depend on CONFIG_HMI_UI_PERF_COUNTERS */
 #include <string.h>
 
 #ifdef ESP_PLATFORM
@@ -282,6 +283,7 @@ static void invalidate_design(int32_t x1,int32_t y1,int32_t x2,int32_t y2)
     lv_obj_get_coords(body,&a);
     const int32_t ox=a.x1,oy=a.y1-HEADER_H;
     a=(lv_area_t){ox+x1,oy+y1,ox+x2,oy+y2};
+    GUI_PERF_RECT(a.x1,a.y1,a.x2,a.y2);
     lv_obj_invalidate_area(body,&a);
 }
 
@@ -323,6 +325,7 @@ static bool flow_active(energy_flows_t f)
 static void animate_flow(lv_timer_t *timer)
 {
     (void)timer;
+    GUI_PERF_COUNT(GUI_PERF_ANIM_CALLBACKS);
     if(!body||!flow_active(state.flows)||lv_obj_get_screen(body)!=lv_screen_active())return;
     /* Only the pulse tracks move: redraw them at 10 Hz, nothing else (#96). */
     invalidate_pulses(&state);
@@ -332,6 +335,7 @@ static void draw_flow(lv_layer_t *l)
 {
     const energy_flows_t f=state.flows;
     const uint32_t phase=lv_tick_get()/20u;
+    GUI_PERF_PHASE(phase);
     if(state.solar){
         const pt_t *pv=PV_PATH,*grid=GRID_PATH;
         /* The common bus exists even when Solar is unbound. */
@@ -467,6 +471,7 @@ static void draw_current_chart(lv_layer_t *l)
 
 static void draw_chart(lv_layer_t *l)
 {
+    GUI_PERF_COUNT(GUI_PERF_CHART_BUILDS);
     if(state.unit==ENERGY_UNIT_A){
         draw_current_chart(l);
         return;
@@ -765,6 +770,7 @@ static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
     memset(a.history,0,sizeof a.history);
     memset(b.history,0,sizeof b.history);
     if(memcmp(&a,&b,sizeof a)){
+        GUI_PERF_FULL((uint32_t)lv_obj_get_width(body)*(uint32_t)lv_obj_get_height(body));
         lv_obj_invalidate(body);
         return;
     }

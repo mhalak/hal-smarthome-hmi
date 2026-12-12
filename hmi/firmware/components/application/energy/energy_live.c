@@ -5,6 +5,7 @@
 #include "energy_overview.h"
 #include "energy_overview_model.h"
 #include "sdkconfig.h"
+#include "gui_perf.h"   /* after sdkconfig.h: the macros depend on CONFIG_HMI_UI_PERF_COUNTERS */
 #include "lvgl.h"
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "energy_gmr_bench.h"
@@ -54,7 +55,8 @@ static void history_save(uint64_t now)
 {
     const product_energy_history_port_t *port=history_port;
     if(!port||!port->save||!energy_history_save_due(&history_clock,now))return;
-    const size_t size=energy_history_encode(&chart->samples,chart->record,sizeof chart->record);
+    size_t size=0;
+    GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ENCODE,size=energy_history_encode(&chart->samples,chart->record,sizeof chart->record));
     if(size)port->save(port->context,chart->record,size);
 }
 #endif
@@ -71,23 +73,23 @@ static void refresh(lv_timer_t *t)
     const bool time_ok=clock_ms&&clock_ms(&now);
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(!time_ok||!simulator_ready||energy_gmr_bench_case(registry,scenario,now,&d)!=GMR_OK){
-        energy_gmr_read(NULL,0,&d);
+        GUI_PERF_TIMED(GUI_PERF_SPAN_GMR_READ,energy_gmr_read(NULL,0,&d));
         d.simulated=true;
     }
 #else
-    energy_gmr_read(time_ok?registry:NULL,now,&d);
+    GUI_PERF_TIMED(GUI_PERF_SPAN_GMR_READ,energy_gmr_read(time_ok?registry:NULL,now,&d));
     if(chart){
         if(time_ok){
             history_use_utc(now);
-            energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d);
+            GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
             history_save(now);
         }
-        d.history_count=energy_history_view(&chart->samples,history_span,chart->view);
+        GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_VIEW,d.history_count=energy_history_view(&chart->samples,history_span,chart->view));
         d.history=d.history_count?chart->view:NULL;
     }
     d.history_span=history_span;
 #endif
-    energy_overview_render(&d);
+    GUI_PERF_TIMED(GUI_PERF_SPAN_UI_APPLY,energy_overview_render(&d));
 }
 bool energy_live_prepare_bench(void)
 {
