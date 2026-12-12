@@ -10,7 +10,7 @@ SYSTEM = Path(__file__).resolve().parents[2] / "firmware/components/platform_ser
 
 SOURCE = r"""
 #include <assert.h>
-#include "sampling_cost.h"
+#include "task_load.h"
 int main(void){
     sampling_cost_t cost={0};
     assert(!cost.count);

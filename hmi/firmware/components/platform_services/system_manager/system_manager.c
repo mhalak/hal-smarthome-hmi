@@ -163,7 +163,6 @@ static hmi_diag_reset_t reset_reason(void)
     }
 }
 #if CONFIG_HMI_UI_PERF_COUNTERS
-#include "private/sampling_cost.h"
 enum { SAMPLE_TASKS, SAMPLE_STATE, SAMPLE_INTERNAL, SAMPLE_PSRAM, SAMPLE_COUNT };
 static sampling_cost_t costs[SAMPLE_COUNT];
 #define SAMPLE_TIMED(id,operation) do { \
