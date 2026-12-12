@@ -162,8 +162,9 @@ bool diagnostics_format_detail_line(bool uptime_known,uint64_t uptime_ms,const h
     }
     if(detail->ui_known){
         if(!append(&out,&left," ui_cb=%" PRIu32 " ui_draw=%" PRIu32 " ui_phase=%" PRIu32 " ui_rect=%" PRIu32
-            " ui_area=%" PRIu32 " ui_full=%" PRIu32 " ui_chart=%" PRIu32,detail->ui_cb,detail->ui_draw,
-            detail->ui_phase,detail->ui_rect,detail->ui_area,detail->ui_full,detail->ui_chart))goto fail;
+            " ui_area=%" PRIu32 " ui_full=%" PRIu32 " ui_chart=%" PRIu32 " ui_skip=%" PRIu32,detail->ui_cb,
+            detail->ui_draw,detail->ui_phase,detail->ui_rect,detail->ui_area,detail->ui_full,detail->ui_chart,
+            detail->ui_skip))goto fail;
     }else if(!append(&out,&left," ui=na"))goto fail;
     for(unsigned i=0;i<HMI_DIAG_SPAN_COUNT;i++){
         const hmi_diag_span_t *s=&detail->span[i];

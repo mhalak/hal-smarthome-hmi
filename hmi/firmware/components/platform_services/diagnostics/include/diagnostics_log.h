@@ -26,7 +26,7 @@ typedef struct {
     uint32_t bins[HMI_DIAG_INTERVAL_BINS+1];    /* last bin = overflow */
     /* Opt-in GUI work counters (window deltas); ui_known false when not compiled in. */
     bool ui_known;
-    uint32_t ui_cb,ui_draw,ui_phase,ui_rect,ui_area,ui_full,ui_chart;
+    uint32_t ui_cb,ui_draw,ui_phase,ui_rect,ui_area,ui_full,ui_chart,ui_skip;
     hmi_diag_span_t span[HMI_DIAG_SPAN_COUNT];
 } hmi_diag_interval_detail_t;
 bool diagnostics_format_detail_line(bool uptime_known,uint64_t uptime_ms,const hmi_diag_interval_detail_t *detail,

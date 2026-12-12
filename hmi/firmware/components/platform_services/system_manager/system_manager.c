@@ -383,6 +383,7 @@ static void log_performance(void)
     detail.ui_area=gui_delta.area_px;
     detail.ui_full=gui_delta.counter[GUI_PERF_FULL_BODY];
     detail.ui_chart=gui_delta.counter[GUI_PERF_CHART_BUILDS];
+    detail.ui_skip=gui_delta.counter[GUI_PERF_CULLED];
     static const struct { unsigned from,to; } ui_map[]={
         {GUI_PERF_SPAN_GMR_READ,HMI_DIAG_SPAN_GMR_READ},{GUI_PERF_SPAN_HISTORY_ADD,HMI_DIAG_SPAN_HISTORY_ADD},
         {GUI_PERF_SPAN_HISTORY_VIEW,HMI_DIAG_SPAN_HISTORY_VIEW},{GUI_PERF_SPAN_HISTORY_ENCODE,HMI_DIAG_SPAN_HISTORY_ENCODE},

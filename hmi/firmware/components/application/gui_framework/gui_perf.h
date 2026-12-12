@@ -17,6 +17,7 @@ enum {
     GUI_PERF_RECTS,             /* requested invalidation rectangles, before LVGL merges them */
     GUI_PERF_FULL_BODY,         /* whole-body invalidations */
     GUI_PERF_CHART_BUILDS,      /* chart draw passes */
+    GUI_PERF_CULLED,            /* drawing primitives skipped because they were off the clip area */
     GUI_PERF_COUNTER_COUNT
 };
 enum {

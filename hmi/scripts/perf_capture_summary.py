@@ -13,7 +13,7 @@ import statistics
 import sys
 
 BINS = 100
-UI_KEYS = ("ui_cb", "ui_draw", "ui_phase", "ui_rect", "ui_area", "ui_full", "ui_chart")
+UI_KEYS = ("ui_cb", "ui_draw", "ui_phase", "ui_rect", "ui_area", "ui_full", "ui_chart", "ui_skip")
 SPAN_KEYS = ("render_us", "flush_us", "wait_us", "gmr_us", "hadd_us", "hview_us", "henc_us", "apply_us")
 LINE = re.compile(r"\bHMI_PERF(_DETAIL)?\s+(.*)$")
 MARK = re.compile(r"\bSCENARIO\s+(\S+)")

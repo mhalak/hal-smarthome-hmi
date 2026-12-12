@@ -7,6 +7,7 @@
 #include "energy_overview_model.h"
 #include "energy_phase.h"
 #include "energy_flow_phase.h"
+#include "energy_cull.h"
 #include "sdkconfig.h"
 #include "gui_perf.h"   /* after sdkconfig.h: the macros depend on CONFIG_HMI_UI_PERF_COUNTERS */
 #include <string.h>
@@ -88,8 +89,19 @@ static lv_obj_t *foot_pv,*foot_house,*foot_tariff;
 
 static lv_area_t origin;   /* body coordinates; y shifted by the header */
 
+/* True when the box meets the area being drawn; otherwise the primitive is skipped and counted (#117). */
+static bool visible(const lv_layer_t *l,energy_box_t box)
+{
+    const lv_area_t *c=&l->_clip_area;
+    const energy_box_t clip={c->x1,c->y1,c->x2,c->y2};
+    if(energy_box_hits(&clip,box.x1,box.y1,box.x2,box.y2))return true;
+    GUI_PERF_COUNT(GUI_PERF_CULLED);
+    return false;
+}
+
 static void line(lv_layer_t *l,pt_t a,pt_t b,uint32_t color,int32_t width)
 {
+    if(!visible(l,energy_line_box(origin.x1+a.x,origin.y1+a.y,origin.x1+b.x,origin.y1+b.y,width)))return;
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
     d.color=lv_color_hex(color);
@@ -110,11 +122,12 @@ static void polyline(lv_layer_t *l,const pt_t *p,size_t n,uint32_t color,int32_t
 /* Filled arrowhead with its tip on `tip`, pointing along (dx,dy). */
 static void arrow(lv_layer_t *l,pt_t tip,int dx,int dy,uint32_t color)
 {
+    const int32_t len=13,half=8,x=origin.x1+tip.x,y=origin.y1+tip.y;
+    if(!visible(l,energy_triangle_box(x,y,x-dx*len-dy*half,y-dy*len-dx*half,x-dx*len+dy*half,y-dy*len+dx*half)))return;
     lv_draw_triangle_dsc_t d;
     lv_draw_triangle_dsc_init(&d);
     d.color=lv_color_hex(color);
     d.opa=LV_OPA_COVER;
-    const int32_t len=13,half=8,x=origin.x1+tip.x,y=origin.y1+tip.y;
     d.p[0].x=x; d.p[0].y=y;
     d.p[1].x=x-dx*len-dy*half; d.p[1].y=y-dy*len-dx*half;
     d.p[2].x=x-dx*len+dy*half; d.p[2].y=y-dy*len+dx*half;
@@ -124,6 +137,8 @@ static void arrow(lv_layer_t *l,pt_t tip,int dx,int dy,uint32_t color)
 static void rect(lv_layer_t *l,int32_t x,int32_t y,int32_t w,int32_t h,int32_t radius,
                  uint32_t fill,lv_opa_t fill_opa,uint32_t border,int32_t border_w)
 {
+    const lv_area_t a={origin.x1+x,origin.y1+y,origin.x1+x+w-1,origin.y1+y+h-1};
+    if(!visible(l,energy_rect_box(a.x1,a.y1,a.x2,a.y2,border_w)))return;
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
     d.radius=radius;
@@ -132,7 +147,6 @@ static void rect(lv_layer_t *l,int32_t x,int32_t y,int32_t w,int32_t h,int32_t r
     d.border_color=lv_color_hex(border);
     d.border_width=border_w;
     d.border_opa=border_w?LV_OPA_COVER:LV_OPA_TRANSP;
-    const lv_area_t a={origin.x1+x,origin.y1+y,origin.x1+x+w-1,origin.y1+y+h-1};
     lv_draw_rect(l,&d,&a);
 }
 
@@ -179,6 +193,7 @@ static void status_ring(lv_layer_t *l,pt_t c,int32_t r,int32_t width,uint8_t sta
 static void arc(lv_layer_t *l,pt_t c,int32_t radius,int32_t width,
                 int32_t from,int32_t to,uint32_t color)
 {
+    if(!visible(l,energy_arc_box(origin.x1+c.x,origin.y1+c.y,radius)))return;
     lv_draw_arc_dsc_t d;
     lv_draw_arc_dsc_init(&d);
     d.color=lv_color_hex(color);
