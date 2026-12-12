@@ -137,7 +137,7 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
         .data_width = EXAMPLE_RGB_DATA_WIDTH,
         .bits_per_pixel = EXAMPLE_RGB_BIT_PER_PIXEL,
         .num_fbs = num_fbs,
-        .bounce_buffer_size_px = EXAMPLE_RGB_BOUNCE_BUFFER_SIZE,
+        .bounce_buffer_size_px = EXAMPLE_RGB_BOUNCE_BUFFER_SIZE_PX,
         .sram_trans_align = 4,
         .psram_trans_align = 64,
         .hsync_gpio_num = EXAMPLE_LCD_IO_RGB_HSYNC,

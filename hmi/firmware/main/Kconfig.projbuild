@@ -71,8 +71,21 @@ config HMI_DISPLAY_BUFFERING_DOUBLE_DIRECT
     help
         Two framebuffers rendered directly; only the redrawn areas are
         synced between them, and each refresh waits for the panel's
-        vertical sync (about 26 ms per panel frame at 16 MHz).
+        vertical sync (about 32 ms per panel frame at 13 MHz).
 endchoice
+
+config HMI_LCD_PIXEL_CLOCK_MHZ
+    int "RGB panel pixel clock (MHz)"
+    range 10 16
+    default 13
+    help
+        Pixel clock of the 800x480 RGB panel. Every other panel timing is
+        fixed. 16 MHz (about 39 panel frames/s) was the vendor value; it
+        showed horizontal tearing and whole-screen vertical shifts on the
+        board. A lower clock reads PSRAM more slowly and gives the vertical
+        blank more time for the DMA restart: 13 MHz is about 32 frames/s,
+        12 MHz about 29 and 10 MHz about 24. Change only for a hardware
+        A/B test.
 
 config HMI_TIME_NTP_SERVER
     string "Time server (SNTP) for the wall clock, empty disables"
