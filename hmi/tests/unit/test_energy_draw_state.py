@@ -108,12 +108,16 @@ int main(void)
     memcpy(&b.history[3].pv.watts,&other,sizeof other);
     assert(energy_draw_state_diff(&a,&b).mask==0);
     memset(&b,0,sizeof b);memset(&a,0,sizeof a);
-    /* Topology, status, flow, SOC, unit, fuse and validity changes redraw the whole layout. */
+    /* Only topology changes require the entire layout. */
+    const uint32_t expected[]={ENERGY_DIFF_FULL,ENERGY_DIFF_FULL,
+        ENERGY_DIFF_RING|ENERGY_DIFF_LEGEND,ENERGY_DIFF_BATTERY,ENERGY_DIFF_LOAD_PATH,
+        ENERGY_DIFF_BATTERY,ENERGY_DIFF_CARD|ENERGY_DIFF_CHART_ALL,
+        ENERGY_DIFF_CARD|ENERGY_DIFF_CHART_ALL};
     for(unsigned id=0;id<=7;id++){
         memset(&b,0,sizeof b);
         apply(id,&b);
         const energy_state_diff_t d=energy_draw_state_diff(&a,&b);
-        assert((d.mask&ENERGY_DIFF_FULL)!=0);
+        assert(d.mask==expected[id]);
     }
     /* Pulse spacing, ring segments and chart changes stay partial. */
     memset(&b,0,sizeof b);apply(8,&b);
@@ -145,8 +149,7 @@ int main(void)
     /* Null arguments: nothing to compare. */
     assert(energy_draw_state_diff(NULL,&b).mask==0&&energy_draw_state_diff(&a,NULL).mask==0);
 
-    /* Random transition replay: the decision equals the previous byte-comparison implementation on
-     * every step (NaN gaps are always the same quiet NaN here, so the two must agree exactly). */
+    /* Replay transitions against the previous classifier, checking each narrowed damage group. */
     memset(&a,0,sizeof a);
     for(size_t i=0;i<ENERGY_CHART_POINTS;i++)
         a.history[i].pv=a.history[i].house=a.history[i].grid=(energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
@@ -158,7 +161,18 @@ int main(void)
         const legacy_t want=legacy(&a,&b);
         const energy_state_diff_t got=energy_draw_state_diff(&a,&b);
         if(want.none)assert(got.mask==0);
-        else if(want.full)assert((got.mask&ENERGY_DIFF_FULL)!=0);
+        else if(want.full){
+            if(a.solar!=b.solar||a.battery!=b.battery)assert(got.mask==ENERGY_DIFF_FULL);
+            else{
+                assert(got.mask && !(got.mask&ENERGY_DIFF_FULL));
+                if(a.valid_pv!=b.valid_pv)assert((got.mask&ENERGY_DIFF_PV)&&(got.mask&ENERGY_DIFF_LEGEND));
+                if(a.status_grid!=b.status_grid)assert(got.mask&ENERGY_DIFF_GRID);
+                if(a.soc!=b.soc)assert(got.mask&ENERGY_DIFF_BATTERY);
+                if(a.flows.grid!=b.flows.grid)assert(got.mask&ENERGY_DIFF_GRID_PATH);
+                if(a.unit!=b.unit||a.fuse_a!=b.fuse_a)
+                    assert((got.mask&ENERGY_DIFF_CARD)&&(got.mask&ENERGY_DIFF_CHART_ALL));
+            }
+        }
         else{
             assert((got.mask&ENERGY_DIFF_FULL)==0);
             assert(((got.mask&ENERGY_DIFF_PULSES)!=0)==want.pulses);
@@ -183,7 +197,7 @@ class EnergyDrawStateTests(unittest.TestCase):
             test.write_text(SOURCE)
             exe = path / ("test.exe" if os.name == "nt" else "test")
             cc = shlex.split(os.environ.get("CC", "cc"))
-            subprocess.run(cc + ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1",
+            subprocess.run(cc + ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1", "-UNDEBUG",
                 "-I", str(ENERGY), str(test), "-lm", "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 

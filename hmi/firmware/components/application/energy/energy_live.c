@@ -1,4 +1,5 @@
 #include "energy_live.h"
+#include "energy_visibility.h"
 #include "energy_gmr.h"
 #include "energy_history.h"
 #include "energy_history_record.h"
@@ -66,9 +67,12 @@ static unsigned scenario;
 static bool simulator_ready,simulator_prepared;
 #endif
 
-static void refresh(lv_timer_t *t)
+static bool selected;
+
+static void update(bool periodic)
 {
-    (void)t;
+    const energy_update_t plan=energy_update_plan(periodic,selected,energy_overview_on_screen());
+    if(!plan.sample&&!plan.present)return;
     energy_display_data_t d;
     uint64_t now=0;
     const bool time_ok=clock_ms&&clock_ms(&now);
@@ -80,18 +84,33 @@ static void refresh(lv_timer_t *t)
 #else
     GUI_PERF_TIMED(GUI_PERF_SPAN_GMR_READ,energy_gmr_read(time_ok?registry:NULL,now,&d));
     if(chart){
-        if(time_ok){
+        if(plan.sample&&time_ok){
             history_use_utc(now);
             GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
             history_save(now);
         }
+        if(!plan.present)return;
         GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_VIEW,d.history_count=energy_history_view_cached(&chart->samples,&chart->view_cache,history_span,chart->view));
         d.history=d.history_count?chart->view:NULL;
     }
     d.history_span=history_span;
 #endif
+    if(!plan.present)return;
     GUI_PERF_TIMED(GUI_PERF_SPAN_UI_APPLY,energy_overview_render(&d));
 }
+static void refresh(lv_timer_t *t)
+{
+    (void)t;
+    update(true);
+}
+
+void energy_live_select(bool visible)
+{
+    selected=visible;
+    energy_overview_animate(visible);
+    if(timer&&visible)update(false);
+}
+
 bool energy_live_prepare_bench(void)
 {
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
@@ -107,6 +126,7 @@ bool energy_live_prepare_bench(void)
 void energy_live_start(energy_clock_fn clock)
 {
     if(timer)return;
+    energy_overview_animate(false);
     clock_ms=clock;
     registry=gmr_global();
     timer=lv_timer_create(refresh,ENERGY_LIVE_PERIOD_MS,NULL);
@@ -130,17 +150,17 @@ void energy_live_next_case(void)
 {
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     scenario=(scenario+1)%4;
-    refresh(timer);
+    energy_live_refresh();
 #endif
 }
 void energy_live_refresh(void)
 {
-    if(timer)refresh(timer);
+    if(timer)update(false);
 }
 void energy_live_next_span(void)
 {
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     history_span=energy_span_next(history_span);
-    if(timer)refresh(timer);
+    if(timer)update(false);
 #endif
 }

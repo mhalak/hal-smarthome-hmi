@@ -28,11 +28,20 @@ typedef struct {
 } draw_state_t;
 
 enum {
-    ENERGY_DIFF_FULL=1u<<0,         /* topology, status, SOC, flow, unit, fuse or validity: redraw the body */
+    ENERGY_DIFF_FULL=1u<<0,         /* topology changes move multiple nodes */
     ENERGY_DIFF_PULSES=1u<<1,       /* pulse spacing of some link changed */
     ENERGY_DIFF_RING=1u<<2,         /* consumer ring segments changed */
     ENERGY_DIFF_CHART_ALL=1u<<3,    /* chart scale or point count changed */
-    ENERGY_DIFF_CHART_TAIL=1u<<4    /* history changed from first_point on */
+    ENERGY_DIFF_CHART_TAIL=1u<<4,   /* history changed from first_point on */
+    ENERGY_DIFF_PV=1u<<5,
+    ENERGY_DIFF_GRID=1u<<6,
+    ENERGY_DIFF_BATTERY=1u<<7,
+    ENERGY_DIFF_LEGEND=1u<<8,
+    ENERGY_DIFF_CARD=1u<<9,
+    ENERGY_DIFF_PV_PATH=1u<<10,
+    ENERGY_DIFF_GRID_PATH=1u<<11,
+    ENERGY_DIFF_BATTERY_PATH=1u<<12,
+    ENERGY_DIFF_LOAD_PATH=1u<<13
 };
 typedef struct { uint32_t mask; size_t first_point; } energy_state_diff_t;
 
@@ -55,17 +64,22 @@ static inline energy_state_diff_t energy_draw_state_diff(const draw_state_t *old
 {
     energy_state_diff_t d={0,0};
     if(!old||!now)return d;
-    if(old->battery!=now->battery||old->solar!=now->solar||old->valid_pv!=now->valid_pv||
-       old->valid_grid!=now->valid_grid||old->valid_battery!=now->valid_battery||
-       old->valid_house!=now->valid_house||old->status_pv!=now->status_pv||
-       old->status_grid!=now->status_grid||old->status_battery!=now->status_battery||
-       old->status_house!=now->status_house||old->flows.pv!=now->flows.pv||
-       old->flows.grid!=now->flows.grid||old->flows.battery!=now->flows.battery||
-       old->flows.house!=now->flows.house||old->soc!=now->soc||old->unit!=now->unit||
-       old->fuse_a!=now->fuse_a){
+    if(old->battery!=now->battery||old->solar!=now->solar){
         d.mask=ENERGY_DIFF_FULL;
         return d;
     }
+    if(old->valid_pv!=now->valid_pv||old->status_pv!=now->status_pv)d.mask|=ENERGY_DIFF_PV;
+    if(old->valid_grid!=now->valid_grid||old->status_grid!=now->status_grid)d.mask|=ENERGY_DIFF_GRID;
+    if(old->valid_battery!=now->valid_battery||old->status_battery!=now->status_battery||
+       old->soc!=now->soc)d.mask|=ENERGY_DIFF_BATTERY;
+    if(old->valid_house!=now->valid_house||old->status_house!=now->status_house)d.mask|=ENERGY_DIFF_RING;
+    if(old->valid_pv!=now->valid_pv||old->valid_grid!=now->valid_grid||
+       old->valid_house!=now->valid_house)d.mask|=ENERGY_DIFF_LEGEND;
+    if(old->flows.pv!=now->flows.pv)d.mask|=ENERGY_DIFF_PV_PATH;
+    if(old->flows.grid!=now->flows.grid)d.mask|=ENERGY_DIFF_GRID_PATH;
+    if(old->flows.battery!=now->flows.battery)d.mask|=ENERGY_DIFF_BATTERY_PATH;
+    if(old->flows.house!=now->flows.house)d.mask|=ENERGY_DIFF_LOAD_PATH;
+    if(old->unit!=now->unit||old->fuse_a!=now->fuse_a)d.mask|=ENERGY_DIFF_CARD|ENERGY_DIFF_CHART_ALL;
     if(old->spacing_pv!=now->spacing_pv||old->spacing_grid!=now->spacing_grid||
        old->spacing_battery!=now->spacing_battery||old->spacing_house!=now->spacing_house)
         d.mask|=ENERGY_DIFF_PULSES;

@@ -7,6 +7,7 @@
 #include "energy_overview_model.h"
 #include "energy_phase.h"
 #include "energy_flow_phase.h"
+#include "energy_damage.h"
 #include "energy_cull.h"
 #include "energy_draw_state.h"
 #include "sdkconfig.h"
@@ -50,6 +51,7 @@ enum { TOGGLE_X=682, TOGGLE_Y=58, TOGGLE_W=96, TOGGLE_H=26 };
 typedef energy_flow_point_t pt_t;
 _Static_assert((int)ENERGY_DRAW_ROWS==(int)ROWS,"draw state rows must match the consumer rows");
 static draw_state_t state;
+static bool state_valid;
 static bool bound_pv=true,bound_grid=true,bound_house=true;
 static bool battery_enabled,solar_enabled=true;
 static double grid_limit_w=ENERGY_GRID_LIMIT_DEFAULT_W;
@@ -252,29 +254,34 @@ static const pt_t GRID_TO_BUS[]={{125,161},{224,161}};
 static const pt_t BAT_PATH[]={{299,105},{224,105},{224,161}};
 static const pt_t LOAD_BAT[]={{290,220},{224,220},{224,161}};
 static const pt_t LOAD_SOLAR[]={{275,161},{224,161}};
-#define PATH(p) {p,sizeof p/sizeof *p}
-typedef struct { const pt_t *p; size_t n; } path_t;
+#define PATH(p,link,offset) {p,sizeof p/sizeof *p,s->flows.link,s->spacing_##link,offset}
+typedef struct { const pt_t *p; size_t n; energy_flow_t flow; uint32_t spacing,offset; } path_t;
 
 /* The links that carry pulses for the topology in `s`, as draw_flow draws them. */
 static size_t pulse_paths(const draw_state_t *s,path_t out[4])
 {
     size_t n=0;
     if(s->solar){
-        if(s->spacing_pv)out[n++]=(path_t)PATH(PV_PATH);
-        if(s->spacing_grid)out[n++]=(path_t)PATH(GRID_PATH);
+        if(s->spacing_pv)out[n++]=(path_t)PATH(PV_PATH,pv,0);
+        if(s->spacing_grid)out[n++]=(path_t)PATH(GRID_PATH,grid,28);
     }else if(s->spacing_grid){
-        out[n++]=s->battery?(path_t)PATH(GRID_TO_BUS):(path_t)PATH(GRID_DIRECT);
+        out[n++]=s->battery?(path_t)PATH(GRID_TO_BUS,grid,28):(path_t)PATH(GRID_DIRECT,grid,28);
     }
     if(s->battery){
-        if(s->spacing_battery)out[n++]=(path_t)PATH(BAT_PATH);
-        if(s->spacing_house)out[n++]=(path_t)PATH(LOAD_BAT);
+        if(s->spacing_battery)out[n++]=(path_t)PATH(BAT_PATH,battery,56);
+        if(s->spacing_house)out[n++]=(path_t)PATH(LOAD_BAT,house,12);
     }else if(s->solar&&s->spacing_house){
-        out[n++]=(path_t)PATH(LOAD_SOLAR);
+        out[n++]=(path_t)PATH(LOAD_SOLAR,house,12);
     }
     return n;
 }
 
 static lv_obj_t *body;
+
+bool energy_overview_on_screen(void)
+{
+    return body&&lv_obj_get_screen(body)==lv_screen_active();
+}
 
 /* Invalidate a design-coordinate rectangle (inclusive) of the body. */
 static void invalidate_design(int32_t x1,int32_t y1,int32_t x2,int32_t y2)
@@ -288,7 +295,7 @@ static void invalidate_design(int32_t x1,int32_t y1,int32_t x2,int32_t y2)
 }
 
 /* Pulse dots have a 4 px radius and a 1 px border; keep a margin for anti-aliasing. */
-enum { PULSE_PAD=7 };
+
 static void invalidate_pulses(const draw_state_t *s)
 {
     path_t paths[4];
@@ -325,20 +332,75 @@ static bool flow_active(energy_flows_t f)
 /* Advanced once per animation update; every clip and pulse of the update draws this snapshot (#115). */
 static energy_flow_phase_t flow_phase;
 
+/* LVGL retains all submitted rectangles through refresh. A second tick before
+ * paint uses whole tracks so queued rectangles cannot grow with every tick. */
+static uint32_t painted_phase;
+static bool pulse_pending,tracks_pending,flow_drawn;
+static lv_timer_t *animation_timer;
+
+void energy_overview_animate(bool enable)
+{
+    if(!animation_timer)return;
+    if(enable){
+        lv_timer_resume(animation_timer);
+    }else{
+        lv_timer_pause(animation_timer);
+        pulse_pending=tracks_pending=flow_drawn=false;
+        flow_phase.started=false;
+    }
+}
+
+static void finish_refresh(lv_event_t *event)
+{
+    (void)event;
+    if(flow_drawn){
+        painted_phase=flow_phase.phase;
+        pulse_pending=tracks_pending=false;
+        flow_drawn=false;
+    }
+}
+
+static bool invalidate_dots(uint32_t next)
+{
+    if(pulse_pending)return false;
+    energy_damage_t damage={0};
+    path_t paths[4];
+    const size_t count=pulse_paths(&state,paths);
+    uint32_t area=0;
+    for(size_t i=0;i<count;i++){
+        const path_t a=paths[i];
+        area+=(2*PULSE_PAD+1)*energy_flow_path_length(a.p,a.n);
+        if(!energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,painted_phase+a.offset)||
+           !energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,next+a.offset))return false;
+    }
+    if(!energy_damage_worthwhile(&damage,area))return false;
+    for(size_t i=0;i<damage.count;i++){
+        const energy_box_t b=damage.box[i];
+        invalidate_design(b.x1,b.y1,b.x2,b.y2);
+    }
+    return true;
+}
+
 static void animate_flow(lv_timer_t *timer)
 {
     (void)timer;
     GUI_PERF_COUNT(GUI_PERF_ANIM_CALLBACKS);
-    if(!body||!flow_active(state.flows)||lv_obj_get_screen(body)!=lv_screen_active())return;
-    /* Only the pulse tracks move: redraw them at 10 Hz, nothing else (#96). */
-    (void)energy_flow_phase_advance(&flow_phase,lv_tick_get());
-    invalidate_pulses(&state);
+    if(!energy_overview_on_screen()||!flow_active(state.flows))return;
+    const uint32_t before=flow_phase.phase;
+    const uint32_t next=energy_flow_phase_advance(&flow_phase,lv_tick_get());
+    if(next==before||tracks_pending)return;
+    if(!invalidate_dots(next)){
+        invalidate_pulses(&state);
+        tracks_pending=true;
+    }
+    pulse_pending=true;
 }
 
 static void draw_flow(lv_layer_t *l)
 {
     const energy_flows_t f=state.flows;
     const uint32_t phase=flow_phase.phase;
+    flow_drawn=true;
     GUI_PERF_PHASE(phase);
     if(state.solar){
         const pt_t *pv=PV_PATH,*grid=GRID_PATH;
@@ -755,18 +817,52 @@ static void render_history(const energy_display_data_t *d,draw_state_t *n)
     }
 }
 
-/* Redraw only the parts of the custom drawing that changed (#96): readings
- * every second move the pulses and the house ring, the history moves the right
- * end of the chart. Anything else (topology, status, unit) redraws the body. */
+/* Topology changes take the full fallback. With fixed topology a path has
+ * identical bounds in both directions, including endpoints, arrows and bus. */
+static void invalidate_link(const pt_t *points,size_t count)
+{
+    for(size_t i=1;i<count;i++){
+        const pt_t a=points[i-1],b=points[i];
+        const energy_box_t box=energy_box_pad(a.x,a.y,b.x,b.y,15);
+        invalidate_design(box.x1,box.y1,box.x2,box.y2);
+    }
+}
+
+static void invalidate_node(pt_t c)
+{
+    invalidate_design(c.x-47,c.y-47,c.x+47,c.y+47);
+}
+
 static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
 {
-    const energy_state_diff_t diff=energy_draw_state_diff(old,now);
+    const energy_state_diff_t diff=state_valid?energy_draw_state_diff(old,now):
+        (energy_state_diff_t){.mask=ENERGY_DIFF_FULL};
     if(!diff.mask)return;
     if(diff.mask&ENERGY_DIFF_FULL){
         GUI_PERF_FULL((uint32_t)lv_obj_get_width(body)*(uint32_t)lv_obj_get_height(body));
         lv_obj_invalidate(body);
         return;
     }
+    if((diff.mask&ENERGY_DIFF_PV)&&now->solar)invalidate_node(PV_C);
+    if(diff.mask&ENERGY_DIFF_GRID)invalidate_node(now->solar?GRID_C:GRID_SOLO_C);
+    if((diff.mask&ENERGY_DIFF_BATTERY)&&now->battery)invalidate_node(BAT_C);
+    if((diff.mask&ENERGY_DIFF_PV_PATH)&&now->solar)invalidate_link(PV_PATH,4);
+    if(diff.mask&ENERGY_DIFF_GRID_PATH){
+        if(now->solar)invalidate_link(GRID_PATH,4);
+        else invalidate_link(now->battery?GRID_TO_BUS:GRID_DIRECT,2);
+    }
+    if((diff.mask&ENERGY_DIFF_BATTERY_PATH)&&now->battery)invalidate_link(BAT_PATH,3);
+    if(diff.mask&ENERGY_DIFF_LOAD_PATH){
+        if(now->battery)invalidate_link(LOAD_BAT,3);
+        else if(now->solar)invalidate_link(LOAD_SOLAR,2);
+    }
+    if(flow_active(old->flows)!=flow_active(now->flows)&&(now->solar||now->battery))
+        invalidate_design(JUNCTION.x-7,JUNCTION.y-7,JUNCTION.x+7,JUNCTION.y+7);
+    /* Consumer rows are LVGL children. Their labels, visibility, color and
+     * dimensions already invalidate the changed and removed rows. */
+    if(diff.mask&ENERGY_DIFF_CARD)invalidate_design(441,51,789,274);
+    if((diff.mask&ENERGY_DIFF_LEGEND)&&!(diff.mask&ENERGY_DIFF_CHART_ALL))
+        invalidate_design(340,295,658,307);
     if(diff.mask&ENERGY_DIFF_PULSES){
         invalidate_pulses(old);
         invalidate_pulses(now);
@@ -779,7 +875,7 @@ static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
     /* Chart card interior; series may be drawn past the plot edges by their width. */
     enum { CHART_Y1=284, CHART_Y2=414, CHART_X2=PLOT_R+6 };
     if(diff.mask&ENERGY_DIFF_CHART_ALL){
-        invalidate_design(PLOT_L-6,CHART_Y1,CHART_X2,CHART_Y2);
+        invalidate_design(10,CHART_Y1,789,CHART_Y2);
     }else if(diff.mask&ENERGY_DIFF_CHART_TAIL){
         /* The segment into the first changed point changes too. */
         const size_t from=diff.first_point?diff.first_point-1:0;
@@ -811,7 +907,7 @@ void energy_overview_render(const energy_display_data_t *d)
     masked.consumer_count=consumers;
     d=&masked;
     static EXT_RAM_BSS_ATTR draw_state_t n;
-    memset(&n,0,sizeof n);   /* padding too: the state is compared bytewise */
+    memset(&n,0,sizeof n);
     n.battery=d->battery_installed;
     n.solar=solar_enabled;
     n.flows=energy_flows(d);
@@ -888,6 +984,7 @@ void energy_overview_render(const energy_display_data_t *d)
 
     invalidate_changes(&state,&n);
     state=n;
+    state_valid=true;
 }
 
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
@@ -948,6 +1045,7 @@ void energy_overview_configure_power(bool pv,bool grid,bool house)
 void energy_overview_create(lv_obj_t *parent)
 {
     body=plain(parent,0,0,BODY_W,BODY_H);
+    lv_display_add_event_cb(lv_obj_get_display(body),finish_refresh,LV_EVENT_REFR_READY,NULL);
     lv_obj_add_event_cb(body,draw_body,LV_EVENT_DRAW_MAIN,NULL);
 
     const lv_font_t *f8=&lv_font_montserrat_8,*f10=&lv_font_montserrat_10;
@@ -1062,11 +1160,11 @@ void energy_overview_create(lv_obj_t *parent)
     lv_obj_add_event_cb(base,cycle_span,LV_EVENT_CLICKED,NULL);
 #endif
 
-    memset(&state,0xFF,sizeof state);   /* force the first invalidation */
+    state_valid=false;
     energy_display_data_t d={0};
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     d.simulated=true;
 #endif
     energy_overview_render(&d);
-    (void)lv_timer_create(animate_flow,CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS,NULL);
+    animation_timer=lv_timer_create(animate_flow,CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS,NULL);
 }
