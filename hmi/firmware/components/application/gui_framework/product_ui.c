@@ -926,6 +926,7 @@ static void dashboard_activate(void *context)
 {
     const dashboard_context_t *d=context;
     if(lv_screen_active()!=views[d->page])lv_screen_load(views[d->page]);
+    if(d->page==ENERGY_PAGE)energy_live_select(true);
 }
 static void dashboard_update(void *context,uint32_t tick)
 {
@@ -935,6 +936,7 @@ static void dashboard_update(void *context,uint32_t tick)
 static void dashboard_deactivate(void *context)
 {
     const dashboard_context_t *d=context;
+    if(d->page==ENERGY_PAGE)energy_live_select(false);
     if(d->page==DIAGNOSTICS_PAGE)gmr_explorer_view_close_details();
 }
 static void dashboard_dismiss(void *context)

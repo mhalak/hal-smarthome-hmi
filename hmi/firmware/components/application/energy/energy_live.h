@@ -10,6 +10,7 @@ extern "C" {
 typedef bool (*energy_clock_fn)(uint64_t *now_ms);
 /* Before GUI/producers, on the serialized boot owner only. */
 bool energy_live_prepare_bench(void);
+void energy_live_select(bool visible);
 void energy_live_start(energy_clock_fn clock);
 /* Before start; see product_ui_bind_energy_history. No-op on the bench. */
 void energy_live_bind_history(const product_energy_history_port_t *port);

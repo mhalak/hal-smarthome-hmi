@@ -23,16 +23,17 @@ void energy_live_refresh(void) {}
 
 /* What each refresh actually redraws: pixels flushed, and whether any flushed
  * area touched the chart plot. */
-static uint32_t flushed_px;
+static uint32_t flushed_px,flush_count;
 static bool flushed_plot;
 static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
 {
     (void)pixels;
+    flush_count++;
     flushed_px+=lv_area_get_size(area);
     if(area->x1<=700&&area->x2>=60&&area->y1<=400&&area->y2>=335)flushed_plot=true;
     lv_display_flush_ready(display);
 }
-static void reset_flushed(void){flushed_px=0;flushed_plot=false;}
+static void reset_flushed(void){flushed_px=0;flush_count=0;flushed_plot=false;}
 
 /* The offline view must actually draw all three mandatory nodes, not just
  * a blank card. Sample rendered pixels rather than the input view model. */
@@ -175,6 +176,7 @@ static bool incremental_frames(lv_display_t *display,lv_obj_t *view,bool battery
     lv_tick_inc(100);
     lv_timer_handler();
     lv_refr_now(display);
+    printf("Pulse flushes %lu (battery=%d solar=%d)\n",(unsigned long)flush_count,battery,solar);
     ok=within("Pulse step",flushed_px,PULSE_STEP_BUDGET)&&ok;
     ok=matches_full_redraw(display,view,"pulse step")&&ok;
 
@@ -462,6 +464,35 @@ static bool phases_over_frame(const char *prefix,lv_display_t *display,lv_obj_t 
     return written;
 }
 
+/* Replay mixed updates against a full redraw at the same tick (#118, #122).
+ * Seeded for the same topology, disconnects and reversals on every CI run. */
+static bool replay_damage(lv_display_t *display,lv_obj_t *view)
+{
+    uint32_t seed=1234567;
+    for(unsigned i=0;i<120;i++){
+        seed=1664525u*seed+1013904223u;
+        energy_display_data_t d;
+        energy_bench_scenario(0,&d);
+        energy_overview_configure_solar((i/30)%2);
+        energy_overview_configure_battery((i/60)%2);
+        energy_overview_select_unit((i/15)%2);
+        energy_overview_configure_phase_fuse((i/7)%2?16:25);
+        d.grid.watts=(int32_t)(seed%6001)-3000;
+        d.grid.state=i%9==0?ENERGY_DISPLAY_STALE:ENERGY_DISPLAY_VALID;
+        d.battery_soc.value=seed%101;
+        if(i%11==0)d.consumer_count=0;
+        energy_overview_render(&d);
+        lv_tick_inc(100);
+        (void)lv_timer_handler();
+        lv_refr_now(display);
+        if(!matches_full_redraw(display,view,"mixed Energy transitions")){
+            fprintf(stderr,"Transition %u failed\n",i);
+            return false;
+        }
+    }
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     const char *prefix = argc > 1 ? argv[1] : "energy";
@@ -532,5 +563,6 @@ int main(int argc, char **argv)
     if(!status_frame(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
+    if(!replay_damage(display,view))return 1;
     return 0;
 }

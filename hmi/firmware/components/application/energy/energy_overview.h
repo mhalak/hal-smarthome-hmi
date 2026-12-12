@@ -8,6 +8,8 @@ extern "C" {
 /* Single instance, called with the LVGL adapter lock held. The caller retains
  * ownership of all data; render copies values into widgets synchronously.
  */
+bool energy_overview_on_screen(void);
+void energy_overview_animate(bool enable);
 void energy_overview_create(lv_obj_t *parent);
 /* Configure power bindings, not topology visibility, before creating the view. */
 void energy_overview_configure_power(bool pv,bool grid,bool house);
