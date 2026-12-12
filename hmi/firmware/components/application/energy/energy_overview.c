@@ -8,6 +8,7 @@
 #include "energy_phase.h"
 #include "energy_flow_phase.h"
 #include "energy_cull.h"
+#include "energy_draw_state.h"
 #include "sdkconfig.h"
 #include "gui_perf.h"   /* after sdkconfig.h: the macros depend on CONFIG_HMI_UI_PERF_COUNTERS */
 #include <string.h>
@@ -47,24 +48,7 @@ enum { TOGGLE_X=682, TOGGLE_Y=58, TOGGLE_W=96, TOGGLE_H=26 };
 #define RING_GAP_DEG 3.6
 
 typedef energy_flow_point_t pt_t;
-typedef struct { int32_t a,b; uint32_t color; } segment_t;
-/* Everything the custom draw needs, copied: input arrays are borrowed. */
-typedef struct {
-    bool battery,solar,valid_pv,valid_grid,valid_battery,valid_house;
-    uint8_t status_pv,status_grid,status_battery,status_house; /* energy_source_status_t */
-    energy_flows_t flows;
-    /* Pulse spacing per link in px (energy_pulse_spacing): density shows power. */
-    uint32_t spacing_pv,spacing_grid,spacing_battery,spacing_house;
-    int soc;
-    size_t segments;
-    segment_t segment[ROWS];
-    int32_t step;
-    size_t history_points;              /* chart points, right-aligned at Now */
-    energy_display_hour_t history[ENERGY_CHART_POINTS];
-    uint8_t unit;                       /* energy_unit_mode_t: kW powers or A phase currents */
-    int32_t amp_step;                   /* current chart step in A */
-    uint32_t fuse_a;
-} draw_state_t;
+_Static_assert((int)ENERGY_DRAW_ROWS==(int)ROWS,"draw state rows must match the consumer rows");
 static draw_state_t state;
 static bool bound_pv=true,bound_grid=true,bound_house=true;
 static bool battery_enabled,solar_enabled=true;
@@ -776,49 +760,31 @@ static void render_history(const energy_display_data_t *d,draw_state_t *n)
  * end of the chart. Anything else (topology, status, unit) redraws the body. */
 static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
 {
-    if(!memcmp(old,now,sizeof *now))return;
-    static EXT_RAM_BSS_ATTR draw_state_t a,b;
-    a=*old;
-    b=*now;
-    a.spacing_pv=b.spacing_pv=a.spacing_grid=b.spacing_grid=0;
-    a.spacing_battery=b.spacing_battery=a.spacing_house=b.spacing_house=0;
-    a.segments=b.segments=0;
-    memset(a.segment,0,sizeof a.segment);
-    memset(b.segment,0,sizeof b.segment);
-    a.step=b.step=a.amp_step=b.amp_step=0;
-    a.history_points=b.history_points=0;
-    memset(a.history,0,sizeof a.history);
-    memset(b.history,0,sizeof b.history);
-    if(memcmp(&a,&b,sizeof a)){
+    const energy_state_diff_t diff=energy_draw_state_diff(old,now);
+    if(!diff.mask)return;
+    if(diff.mask&ENERGY_DIFF_FULL){
         GUI_PERF_FULL((uint32_t)lv_obj_get_width(body)*(uint32_t)lv_obj_get_height(body));
         lv_obj_invalidate(body);
         return;
     }
-    if(old->spacing_pv!=now->spacing_pv||old->spacing_grid!=now->spacing_grid||
-       old->spacing_battery!=now->spacing_battery||old->spacing_house!=now->spacing_house){
+    if(diff.mask&ENERGY_DIFF_PULSES){
         invalidate_pulses(old);
         invalidate_pulses(now);
     }
-    if(old->segments!=now->segments||memcmp(old->segment,now->segment,sizeof now->segment)){
+    if(diff.mask&ENERGY_DIFF_RING){
         const pt_t c=now->battery?HOUSE_BAT_C:HOUSE_C;
         const int32_t r=(now->battery?47:59)+5+2;
         invalidate_design(c.x-r,c.y-r,c.x+r,c.y+r);
     }
     /* Chart card interior; series may be drawn past the plot edges by their width. */
     enum { CHART_Y1=284, CHART_Y2=414, CHART_X2=PLOT_R+6 };
-    if(old->step!=now->step||old->amp_step!=now->amp_step||
-       old->history_points!=now->history_points){
+    if(diff.mask&ENERGY_DIFF_CHART_ALL){
         invalidate_design(PLOT_L-6,CHART_Y1,CHART_X2,CHART_Y2);
-    }else{
-        size_t first=0;
-        while(first<now->history_points&&
-              !memcmp(&old->history[first],&now->history[first],sizeof now->history[first]))first++;
-        if(first<now->history_points){
-            /* The segment into the first changed point changes too. */
-            const size_t from=first?first-1:0;
-            invalidate_design(energy_chart_x(from,now->history_points,PLOT_L,PLOT_R-PLOT_L)-6,
-                              CHART_Y1,CHART_X2,CHART_Y2);
-        }
+    }else if(diff.mask&ENERGY_DIFF_CHART_TAIL){
+        /* The segment into the first changed point changes too. */
+        const size_t from=diff.first_point?diff.first_point-1:0;
+        invalidate_design(energy_chart_x(from,now->history_points,PLOT_L,PLOT_R-PLOT_L)-6,
+                          CHART_Y1,CHART_X2,CHART_Y2);
     }
 }
 
