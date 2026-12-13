@@ -5,6 +5,22 @@ config HMI_DEVELOPMENT_SIMULATOR
     help
         Display deterministic synthetic energy scenarios with a prominent
         SIMULATION - NOT LIVE label. Never enable for a production rollout.
+config HMI_STATIC_RGB_PROBE
+    bool "Replace bench UI with an immutable RGB test pattern"
+    depends on HMI_DEVELOPMENT_SIMULATOR && !HMI_COMM_ENABLE
+    default n
+    help
+        Isolate scanout without running the GUI or starting transport.
+
+config HMI_STATIC_RGB_ROWS
+    int "Rows per RGB bounce buffer (10, 20 or 30)"
+    depends on HMI_STATIC_RGB_PROBE
+    range 10 30
+    default 20
+    help
+        The baseline is 16000 pixels per buffer. The probe checks the
+        selected row count at compile time. Keep all other timing fixed.
+
 config HMI_AUTO_INTERVAL_S
     int "AUTO page interval (seconds)"
     range 1 3600

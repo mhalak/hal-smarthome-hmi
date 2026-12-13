@@ -1248,6 +1248,10 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "waveshare_static_rgb_probe",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "waveshare_rgb_lcd_backlight_on",
           "state": "IMPLEMENTED"
         },
@@ -1260,7 +1264,7 @@
           "state": "IMPLEMENTED"
         }
       ],
-      "tests": []
+      "tests": ["hmi/tests/unit/test_static_rgb_probe.py"]
     },
     {
       "id": "I-TOUCH",

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: CC0-1.0
  */
 
+#include "sdkconfig.h"
 #include "waveshare_rgb_lcd_port.h"
 #include "hmi_startup_trace.h"
 
@@ -11,6 +12,37 @@
 #include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
+
+#if CONFIG_HMI_STATIC_RGB_PROBE
+#include "../private/rgb_probe_pattern.h"
+#include "esp_attr.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+
+#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR || CONFIG_HMI_COMM_ENABLE
+#error "RGB probe must be isolated"
+#endif
+_Static_assert(EXAMPLE_LCD_H_RES==800 && EXAMPLE_LCD_V_RES==480 &&
+               EXAMPLE_RGB_BIT_PER_PIXEL==16,"Check test image geometry");
+_Static_assert(CONFIG_HMI_STATIC_RGB_ROWS==10 || CONFIG_HMI_STATIC_RGB_ROWS==20 ||
+               CONFIG_HMI_STATIC_RGB_ROWS==30,"Use a whole-frame divisor");
+_Static_assert(EXAMPLE_RGB_BOUNCE_BUFFER_SIZE==20*EXAMPLE_LCD_H_RES,
+               "Recheck the baseline before comparing different buffers");
+#define PROBE_PIXELS (EXAMPLE_LCD_H_RES * CONFIG_HMI_STATIC_RGB_ROWS)
+
+/* A single interrupt writer and a task reading one aligned word. */
+static DRAM_ATTR volatile uint32_t vsync_count;
+static bool IRAM_ATTR probe_vsync(esp_lcd_panel_handle_t panel,
+                                  const esp_lcd_rgb_panel_event_data_t *event,void *ctx)
+{
+    (void)panel;
+    (void)event;
+    (void)ctx;
+    vsync_count++;
+    return false;
+}
+#endif
 
 static const char *TAG = "lcd_port";
 static bool s_i2c_ready = false;
@@ -114,7 +146,13 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
     *panel_handle = NULL;
     *touch_handle = NULL;
 
+#if CONFIG_HMI_STATIC_RGB_PROBE
+    (void)tear_mode;
+    (void)rotation;
+    const uint8_t num_fbs = 2;
+#else
     const uint8_t num_fbs = esp_lv_adapter_get_required_frame_buffer_count(tear_mode, rotation);
+#endif
 
     hmi_startup_trace(HMI_TRACE_BSP_PANEL_DRIVER_INSTALL);
     ESP_LOGI(TAG, "Install RGB LCD panel driver");
@@ -137,7 +175,11 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
         .data_width = EXAMPLE_RGB_DATA_WIDTH,
         .bits_per_pixel = EXAMPLE_RGB_BIT_PER_PIXEL,
         .num_fbs = num_fbs,
+#if CONFIG_HMI_STATIC_RGB_PROBE
+        .bounce_buffer_size_px = PROBE_PIXELS,
+#else
         .bounce_buffer_size_px = EXAMPLE_RGB_BOUNCE_BUFFER_SIZE,
+#endif
         .sram_trans_align = 4,
         .psram_trans_align = 64,
         .hsync_gpio_num = EXAMPLE_LCD_IO_RGB_HSYNC,
@@ -169,6 +211,15 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
     };
 
     ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&panel_config, panel_handle));
+#if CONFIG_HMI_STATIC_RGB_PROBE
+    /* Both buffers are complete before the first scan. No swaps or further writes. */
+    void *first=NULL,*second=NULL;
+    ESP_ERROR_CHECK(esp_lcd_rgb_panel_get_frame_buffer(*panel_handle,2,&first,&second));
+    if(!first || !second || first==second)return ESP_ERR_INVALID_STATE;
+    rgb_probe_fill(first,second);
+    const esp_lcd_rgb_panel_event_callbacks_t callbacks={.on_vsync=probe_vsync};
+    ESP_ERROR_CHECK(esp_lcd_rgb_panel_register_event_callbacks(*panel_handle,&callbacks,NULL));
+#endif
     hmi_startup_trace(HMI_TRACE_BSP_PANEL_INIT);
     ESP_LOGI(TAG, "Initialize RGB LCD panel");
     ESP_ERROR_CHECK(esp_lcd_panel_init(*panel_handle));
@@ -214,3 +265,28 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
 
     return ESP_OK;
 }
+
+#if CONFIG_HMI_STATIC_RGB_PROBE
+void waveshare_static_rgb_probe(void)
+{
+    esp_lcd_panel_handle_t panel=NULL;
+    esp_lcd_touch_handle_t touch=NULL;
+    /* Retain the normal board reset, expander, touch init and backlight sequence. */
+    ESP_ERROR_CHECK(waveshare_esp32_s3_rgb_lcd_init(ESP_LV_ADAPTER_TEAR_AVOID_MODE_DOUBLE_DIRECT,
+                                                   ESP_LV_ADAPTER_ROTATE_0,&panel,&touch));
+    ESP_ERROR_CHECK(waveshare_rgb_lcd_backlight_on());
+    ESP_LOGI(TAG,"RGB_STATIC ready pclk=%d rows=%d pixels=%d fbs=2 lvgl=off",
+             EXAMPLE_LCD_PIXEL_CLOCK_HZ,CONFIG_HMI_STATIC_RGB_ROWS,PROBE_PIXELS);
+    uint32_t prev=vsync_count;
+    int64_t start=esp_timer_get_time();
+    for(;;){
+        vTaskDelay(pdMS_TO_TICKS(10000));
+        const int64_t now=esp_timer_get_time();
+        const uint32_t count=vsync_count;
+        ESP_LOGI(TAG,"RGB_STATIC t_us=%lld dt_us=%lld vsync=%lu total=%lu",
+                 (long long)now,(long long)(now-start),(unsigned long)(count-prev),(unsigned long)count);
+        start=now;
+        prev=count;
+    }
+}
+#endif

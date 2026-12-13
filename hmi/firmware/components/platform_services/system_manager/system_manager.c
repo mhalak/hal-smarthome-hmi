@@ -6,6 +6,9 @@
 #include "gmr_data.h"
 #include "hmi_time_port.h"
 #include "sdkconfig.h"
+#if CONFIG_HMI_STATIC_RGB_PROBE
+#include "waveshare_rgb_lcd_port.h"
+#endif
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
 #include "hmi_live_config.h"
 #include "hmi_live_editor.h"
@@ -479,6 +482,10 @@ static bool create_ui(void *context)
 static uint64_t perf_clock_us(void){return (uint64_t)esp_timer_get_time();}
 void system_manager_start(void)
 {
+#if CONFIG_HMI_STATIC_RGB_PROBE
+    waveshare_static_rgb_probe();
+    return;
+#endif
     gui_perf_set_clock(perf_clock_us);
     ESP_LOGI("hmi","System startup: reset reason=%d (esp_reset_reason_t)",(int)esp_reset_reason());
     diag=diagnostics_global();
