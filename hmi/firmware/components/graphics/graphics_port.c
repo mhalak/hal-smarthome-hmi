@@ -159,6 +159,13 @@ static bool init(void *context)
 #endif
     if(!display){ESP_LOGE(TAG,"LVGL display registration failed");return false;}
     /* Registered before the adapter task starts, so no event can race the setup. */
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS == 25
+    /* The default 33 ms refresh caps the 25 ms Energy flow at 30 FPS.
+     * Leave input polling and LVGL's global animation timer unchanged. */
+    lv_timer_t *refresh=lv_display_get_refr_timer(display);
+    if(!refresh){ESP_LOGE(TAG,"Missing display refresh timer");return false;}
+    lv_timer_set_period(refresh,5);
+#endif
     graphics_perf_reset(&perf);
     lv_display_add_event_cb(display,refresh_event,LV_EVENT_REFR_START,NULL);
     lv_display_add_event_cb(display,refresh_event,LV_EVENT_RENDER_START,NULL);

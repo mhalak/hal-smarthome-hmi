@@ -64,7 +64,13 @@ For every build, record:
    `CONFIG_COMPILER_OPTIMIZATION_*`, `CONFIG_LV_DEF_REFR_PERIOD`,
    `CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT`, `CONFIG_LV_DRAW_SW_ASM_*`,
    `CONFIG_SPIRAM_SPEED_*`, `CONFIG_ESP32S3_DATA_CACHE_*`, `CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS`
-   (100 = 10 Hz default; try 50, 40, 33 and 26 one at a time, then restore 100).
+   (100 ms base, 25 ms live). Record the effective display timer separately.
+   Only live at 25 ms sets it to 5 ms before the adapter starts. The LVGL
+   default stays at 33 ms for input and other timers. This affects display
+   refresh on all live pages, so check idle CPU, touch and static pages too.
+   Use a fresh sdkconfig for live builds. For rollback set
+   CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS=100 in the resolved configuration
+   and rebuild to restore 10 Hz and the default display timer.
 2. Let it run 60 s after boot without touching it, then 60 s on each page:
    - Energy in kW, then Energy in A;
    - Diagnostics;

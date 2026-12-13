@@ -32,8 +32,21 @@ class EnergyAnimationRateTests(unittest.TestCase):
         live = (FW / "components/application/energy/energy_live.c").read_text(encoding="utf-8")
         self.assertIn("ENERGY_LIVE_PERIOD_MS=1000", live)
 
-    def test_variants_keep_the_default_and_capture_records_it(self):
+    def test_only_live_opts_into_the_measured_pair(self):
         for path in FW.glob("sdkconfig*.defaults"):
-            self.assertNotIn("HMI_ENERGY_ANIMATION_PERIOD_MS", path.read_text(),
-                             f"{path.name}: only matched hardware evidence may change the default")
+            text = path.read_text()
+            if path.name == "sdkconfig.live.defaults":
+                self.assertEqual(re.findall(r"^CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS=(.*)$", text, re.M), ["25"])
+            else:
+                self.assertNotIn("HMI_ENERGY_ANIMATION_PERIOD_MS", text, path.name)
+            self.assertNotIn("CONFIG_LV_DEF_REFR_PERIOD=", text, path.name)
         self.assertIn("CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS", RUNBOOK.read_text(encoding="utf-8"))
+
+    def test_only_the_display_timer_changes_before_adapter_start(self):
+        port = (FW / "components/graphics/graphics_port.c").read_text()
+        guard = "#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS == 25"
+        block = port.split(guard)[-1].split("#endif")[0]
+        self.assertIn(guard, port)
+        self.assertIn("lv_display_get_refr_timer(display)", block)
+        self.assertIn("lv_timer_set_period(refresh,5)", block)
+        self.assertLess(port.index(guard), port.index("esp_lv_adapter_start()"))

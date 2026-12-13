@@ -46,14 +46,14 @@ config HMI_ENERGY_ANIMATION_PERIOD_MS
     range 20 1000
     default 100
     help
-        Period of the Energy pulse animation timer. 100 ms is 10 Hz, the
-        default until matched hardware evidence supports a faster rate
-        (#116). Pulse travel stays at 50 design px/s whatever the period.
+        Period of the Energy pulse animation timer. The base default is
+        100 ms (10 Hz). Live defaults select 25 ms and a 5 ms display
+        refresh timer (#116). Pulse travel stays at 50 design px/s.
         The LVGL timer period is a whole number of milliseconds; 40 ms is
         25 Hz, 33 ms about 30 Hz and 26 ms about 38 Hz (the 16 MHz panel
         scans at 39.02 Hz). The lower bound keeps the timer from becoming a
-        busy loop. Rollback: set 100. Changing this alone does not change
-        the display refresh schedule; measure both separately.
+        busy loop. Rollback: set 100. Only live at 25 ms overrides the
+        display timer. Other periods use the LVGL default.
 
 config HMI_UI_PERF_COUNTERS
     bool "GUI performance counters (measurement builds)"
