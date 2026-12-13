@@ -1,3 +1,4 @@
+#include <inttypes.h>
 #include "system_manager.h"
 #include "product_ui.h"
 
@@ -64,6 +65,7 @@ static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t
 #include "graphics_port.h"
 #include "hmi_startup_trace.h"
 #include "hmi_board_pins.h"
+#include "hmi_rgb_scan.h"
 #include "diagnostics_manager.h"
 #include "diagnostic_core_esp.h"
 #include "diagnostic_ids.h"
@@ -189,7 +191,7 @@ static void log_sampling_costs(void)
 /* Per-task CPU and stack figures need FreeRTOS run-time statistics and the trace facility
  * (sdkconfig.defaults). Without them, or with more tasks than the table holds, the
  * metrics stay unknown instead of being guessed. Sampling suspends the scheduler for the
- * duration of one copy, so it runs once per status period from the low-priority task. */
+ * duration of one copy. Only sample while the user is inspecting System health. */
 #if (configGENERATE_RUN_TIME_STATS==1)&&(configUSE_TRACE_FACILITY==1)
 enum { MAX_TASKS=40 };
 static TaskStatus_t raw_tasks[MAX_TASKS];
@@ -253,20 +255,26 @@ static void publish_performance(bool periodic)
         perf->frames_total=frames.frames_total;
     }
     /* Free before minimum: the minimum only falls, so it can never exceed a free size read earlier. */
+    const bool details=periodic&&diagnostics_details_requested(diag);
+    perf->largest_known=details;
     perf->memory_known=true;
     perf->internal_free=heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     perf->internal_min=heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
-    SAMPLE_TIMED(SAMPLE_INTERNAL,perf->internal_largest=heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    if(details)SAMPLE_TIMED(SAMPLE_INTERNAL,perf->internal_largest=heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
     perf->psram_known=heap_caps_get_total_size(MALLOC_CAP_SPIRAM)>0;
     if(perf->psram_known){
         perf->psram_free=heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
         perf->psram_min=heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
-        SAMPLE_TIMED(SAMPLE_PSRAM,perf->psram_largest=heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
+        if(details)SAMPLE_TIMED(SAMPLE_PSRAM,perf->psram_largest=heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM));
     }
     hmi_task_load_t load;
     uint32_t task_count=0;
     bool tasks_ok=false;
-    if(periodic)SAMPLE_TIMED(SAMPLE_TASKS,tasks_ok=sample_tasks(&load,&task_count));
+    if(details)SAMPLE_TIMED(SAMPLE_TASKS,tasks_ok=sample_tasks(&load,&task_count));
+#if (configGENERATE_RUN_TIME_STATS==1)&&(configUSE_TRACE_FACILITY==1)
+    /* CPU deltas need adjacent samples, never span a closed view or failed read. */
+    if(!tasks_ok)task_have_previous=false;
+#endif
     if(tasks_ok){
         perf->cpu_known=load.cpu_known;
         if(load.cpu_known){
@@ -364,6 +372,11 @@ static void publish_status(bool periodic)
 /* Serial console line with every metric, for debugging without the display. */
 static void log_performance(void)
 {
+#if CONFIG_IDF_TARGET_ESP32S3 && CONFIG_LCD_RGB_RESTART_IN_VSYNC
+    ESP_LOGI("hmi_perf","HMI_RGB seq=%" PRIu32 " bad=%" PRIu32 " longest=%" PRIu32,
+             hmi_rgb_read(&hmi_rgb_scan.seq),hmi_rgb_read(&hmi_rgb_scan.bad),
+             hmi_rgb_read(&hmi_rgb_scan.longest));
+#endif
     static EXT_RAM_BSS_ATTR hmi_diag_snapshot_t snapshot;
     static EXT_RAM_BSS_ATTR char line[HMI_DIAG_LOG_LINE_CAP];
     if(diagnostics_snapshot(diag,&snapshot)==HMI_DIAG_OK&&diagnostics_format_log_line(&snapshot,line,sizeof line))

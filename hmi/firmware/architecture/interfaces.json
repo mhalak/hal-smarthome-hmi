@@ -1073,6 +1073,14 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "diagnostics_request_details",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "diagnostics_details_requested",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "diagnostics_snapshot",
           "state": "IMPLEMENTED"
         },
@@ -1240,7 +1248,8 @@
       "issue": "unresolved",
       "headers": [
         "bsp/display_touch/waveshare_rgb_lcd_port.h",
-        "bsp/display_touch/hmi_board_pins.h"
+        "bsp/display_touch/hmi_board_pins.h",
+        "bsp/display_touch/hmi_rgb_scan.h"
       ],
       "operations": [
         {
@@ -1256,11 +1265,19 @@
           "state": "PLANNED"
         },
         {
+          "name": "hmi_rgb_scan_note",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_rgb_read",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "hmi_board_reserved_gpios",
           "state": "IMPLEMENTED"
         }
       ],
-      "tests": []
+      "tests": ["hmi/tests/unit/test_rgb_restart.py"]
     },
     {
       "id": "I-TOUCH",

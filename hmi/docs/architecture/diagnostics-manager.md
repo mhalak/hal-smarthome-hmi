@@ -1,4 +1,4 @@
-# Bounded central diagnostics — #73
+# Bounded central diagnostics â€” #73
 
 Diagnostics is a portable platform service, with a fixed maximum of 16
 active errors keyed by source/code. Reports retain first/last monotonic
@@ -43,10 +43,27 @@ average above its maximum, a minimum above the free size, a load above 100 %).
 | Status period max | System Manager | Longest gap between two periodic publications; a blocked or starved diagnostics task shows here. |
 | Update rate, age of newest signal, RTU frames/bad frames, MQTT messages/sessions/dropped | communication counters | Part of the communication group: unknown when the service is not running. |
 
-Sampling the task table suspends the scheduler for one copy of at most 40
-entries once per second from the low-priority diagnostics task. Measure the
-overhead on the bench before enabling it in production (the options are in
-`sdkconfig.defaults`; without them the CPU and stack groups stay unavailable).
+Opening Diagnostics → System health requests detailed sampling from the
+diagnostics task once per second. Leaving this view stops the request. CPU
+requires two adjacent samples after opening. The internal RAM and PSRAM
+largest-block walks and FreeRTOS task enumeration are skipped in normal
+background updates. Free bytes, minimum free bytes and rendering counters
+remain available. This avoids periodic heap walks and scheduler suspension
+while the user is watching other pages. Startup heap logging is separate.
+
+### RGB restart on ESP32-S3
+
+The ESP-IDF 5.5.6 forced VSYNC restart starts DMA at the first bounce
+buffer. An odd EOF count would otherwise leave the refill selector on the
+other buffer. The firmware CMake step generates a build-local driver copy
+that resets the count under the driver's spinlock. The SDK installation
+stays unchanged. Review this workaround when upgrading ESP-IDF, including
+the forced restart branch and buffer selection in the EOF handler.
+
+`HMI_RGB` reports cumulative VSYNC restarts (`seq`), unexpected EOF counts
+(`bad`, ignoring the first two scans) and the longest consecutive run
+(`longest`). These are driver observations. Verify flicker and displacement
+separately on the physical panel.
 
 ### Serial console
 
@@ -60,7 +77,7 @@ I (125000) hmi_perf: HMI_PERF up_s=120 sys=ready gfx=ready comm=ready transport=
 
 Fields are `key=value` without spaces inside values, `na` marks an unmeasured
 value, `frame_ms` is average/maximum/worst-since-boot, memory is
-free/minimum/largest bytes. The line is built from the same copied snapshot as
+free/minimum/largest bytes (e.g. `int_b=120000/90000/na` outside System health). The line is built from the same copied snapshot as
 the display, so the two can never disagree. Capture it with any serial logger
 and split on spaces to plot a run.
 

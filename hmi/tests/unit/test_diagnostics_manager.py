@@ -37,6 +37,11 @@ class DiagnosticsTests(unittest.TestCase):
 int main()
 {
     auto *d=diagnostics_create();assert(d);
+    assert(!diagnostics_details_requested(d));
+    diagnostics_request_details(d,true);
+    assert(diagnostics_details_requested(d));
+    diagnostics_request_details(d,false);
+    assert(!diagnostics_details_requested(d));
     hmi_diag_snapshot_t s{};
     assert(diagnostics_snapshot(d,&s)==HMI_DIAG_OK&&s.active_count==0&&s.status.system==HMI_COMPONENT_OFF);
     assert(diagnostics_report(d,HMI_DIAG_CONFIGURATION,1,HMI_DIAG_WARNING,10)==HMI_DIAG_OK);
@@ -147,7 +152,7 @@ int main()
     auto s=base();
     s.perf.graphics_known=true;s.perf.fps_x10=301;s.perf.render_avg_us=8000;
     s.perf.render_max_us=21000;s.perf.render_worst_us=120000;s.perf.slow_frames=4;s.perf.frames_total=999;
-    s.perf.memory_known=true;s.perf.internal_free=1000;s.perf.internal_min=800;s.perf.internal_largest=500;
+    s.perf.memory_known=true;s.perf.internal_free=1000;s.perf.internal_min=800;s.perf.internal_largest=500;s.perf.largest_known=true;
     s.perf.psram_known=false;s.perf.psram_free=77;s.perf.psram_min=7;
     s.perf.cpu_known=false;s.perf.cpu_load_pct[0]=250;s.perf.busiest_pct=250;
     s.perf.stack_known=true;s.perf.stack_min_free_bytes=412;s.perf.task_count=17;
@@ -171,6 +176,11 @@ int main()
     /* Rate and update age belong to the communication group. */
     assert(!p.rate_known&&p.updates_per_s_x10==0&&!p.update_age_known&&p.update_age_ms==0);
     assert(snap.status.rtu_frames_ok==0&&snap.status.mqtt_sessions==0);
+    /* Disabling details must clear the previous largest block, even with a nonzero input. */
+    s.perf.largest_known=false;
+    assert(diagnostics_publish_status(d,&s)==HMI_DIAG_OK);
+    assert(diagnostics_snapshot(d,&snap)==HMI_DIAG_OK);
+    assert(!p.largest_known&&p.internal_largest==0&&p.internal_free==1000);
     /* With communication known they pass through. */
     s.comm_known=true;s.uptime_ms=11;
     assert(diagnostics_publish_status(d,&s)==HMI_DIAG_OK);

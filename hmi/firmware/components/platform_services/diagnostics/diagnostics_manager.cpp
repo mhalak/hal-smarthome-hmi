@@ -5,6 +5,7 @@
 
 struct hmi_diagnostics {
     std::mutex mutex;
+    bool details_requested=false;
     hmi_diag_snapshot_t value{};
 };
 namespace {
@@ -31,13 +32,14 @@ bool perf_ok(const hmi_diag_perf_t &p)
 void scrub_perf(hmi_diag_perf_t &p,bool comm_known)
 {
     hmi_diag_perf_t clean{};
+    clean.largest_known=p.largest_known&&(p.memory_known||p.psram_known);
     if(p.graphics_known){clean.graphics_known=true;clean.fps_x10=p.fps_x10;clean.render_avg_us=p.render_avg_us;
         clean.render_max_us=p.render_max_us;clean.render_worst_us=p.render_worst_us;
         clean.slow_frames=p.slow_frames;clean.frames_total=p.frames_total;}
     if(p.memory_known){clean.memory_known=true;clean.internal_free=p.internal_free;
-        clean.internal_min=p.internal_min;clean.internal_largest=p.internal_largest;}
+        clean.internal_min=p.internal_min;if(p.largest_known)clean.internal_largest=p.internal_largest;}
     if(p.psram_known){clean.psram_known=true;clean.psram_free=p.psram_free;
-        clean.psram_min=p.psram_min;clean.psram_largest=p.psram_largest;}
+        clean.psram_min=p.psram_min;if(p.largest_known)clean.psram_largest=p.psram_largest;}
     if(p.cpu_known){clean.cpu_known=true;for(unsigned c=0;c<HMI_DIAG_CORES;c++)clean.cpu_load_pct[c]=p.cpu_load_pct[c];
         clean.busiest_pct=p.busiest_pct;std::memcpy(clean.busiest_task,p.busiest_task,sizeof clean.busiest_task);}
     if(p.stack_known){clean.stack_known=true;clean.stack_min_free_bytes=p.stack_min_free_bytes;
@@ -53,6 +55,18 @@ extern "C" {
 hmi_diagnostics_t *diagnostics_global(void){static hmi_diagnostics_t instance;return &instance;}
 hmi_diagnostics_t *diagnostics_create(void){return new(std::nothrow) hmi_diagnostics;}
 void diagnostics_destroy(hmi_diagnostics_t *d){delete d;}
+void diagnostics_request_details(hmi_diagnostics_t *d,bool enabled)
+{
+    if(!d)return;
+    std::lock_guard<std::mutex> lock(d->mutex);
+    d->details_requested=enabled;
+}
+bool diagnostics_details_requested(hmi_diagnostics_t *d)
+{
+    if(!d)return false;
+    std::lock_guard<std::mutex> lock(d->mutex);
+    return d->details_requested;
+}
 hmi_diag_result_t diagnostics_report(hmi_diagnostics_t *d,hmi_diag_source_t source,
     uint32_t code,hmi_diag_severity_t severity,uint64_t now)
 {
