@@ -40,7 +40,7 @@ int main(void)
     hmi_diag_perf_t *p=&s->perf;
     p->graphics_known=true;p->fps_x10=300;p->render_avg_us=8200;p->render_max_us=21000;
     p->render_worst_us=120000;p->slow_frames=2;p->frames_total=12345;
-    p->memory_known=true;p->internal_free=120000;p->internal_min=90000;p->internal_largest=64000;
+    p->memory_known=true;p->internal_free=120000;p->internal_min=90000;p->internal_largest=64000;p->largest_known=true;
     p->psram_known=true;p->psram_free=5000000;p->psram_min=4000000;p->psram_largest=3000000;
     p->cpu_known=true;p->cpu_load_pct[0]=34;p->cpu_load_pct[1]=12;p->busiest_pct=22;
     strcpy(p->busiest_task,"task lvgl=x:y");        /* characters that would split a token */
@@ -60,6 +60,13 @@ int main(void)
     assert(strstr(text," reset=task_wdt period_max_ms=1003"));
     assert(strstr(text," acc=7 rej=1 hb=3 rtu_ok=11 rtu_crc=2 rtu_bad=1 mqtt_msg=9 mqtt_bad=4 mqtt_sess=2 mqtt_drop=5 gmr_fail=6"));
     assert(strstr(text," rate=2.5 age_ms=0 errs=2 drop=1"));
+    p->largest_known=false;
+    assert(diagnostics_format_log_line(&snapshot,text,sizeof text));
+    assert(strstr(text," int_b=120000/90000/na psram_b=5000000/4000000/na"));
+    p->largest_known=true;
+    p->internal_largest=0;
+    assert(diagnostics_format_log_line(&snapshot,text,sizeof text));
+    assert(strstr(text," int_b=120000/90000/0 "));
     /* Every value is a single "key=value" token. */
     for(const char *c=text+9;*c;c++)if(*c==' ')assert(c[1]>='a'&&c[1]<='z');
     assert(fields(text)>=20);

@@ -99,11 +99,12 @@ bool diagnostics_format_log_line(const hmi_diag_snapshot_t *snapshot,char *text,
             (unsigned)p->cpu_load_pct[1],name[0]?name:"-",(unsigned)p->busiest_pct))goto fail;
     }else if(!append(&out,&left," cpu=na top=na"))goto fail;
     if(p->memory_known){
-        if(!append(&out,&left," int_b=%zu/%zu/%zu",p->internal_free,p->internal_min,
-            p->internal_largest))goto fail;
+        if(!append(&out,&left," int_b=%zu/%zu/",p->internal_free,p->internal_min))goto fail;
+        if(!append(&out,&left,p->largest_known?"%zu":"na",p->internal_largest))goto fail;
     }else if(!append(&out,&left," int_b=na"))goto fail;
     if(p->psram_known){
-        if(!append(&out,&left," psram_b=%zu/%zu/%zu",p->psram_free,p->psram_min,p->psram_largest))goto fail;
+        if(!append(&out,&left," psram_b=%zu/%zu/",p->psram_free,p->psram_min))goto fail;
+        if(!append(&out,&left,p->largest_known?"%zu":"na",p->psram_largest))goto fail;
     }else if(!append(&out,&left," psram_b=na"))goto fail;
     if(p->stack_known){
         char name[HMI_DIAG_TASK_NAME_CAP];

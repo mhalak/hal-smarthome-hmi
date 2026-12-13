@@ -140,6 +140,7 @@ static void render(void)
 }
 static void refresh(int direction)
 {
+    diagnostics_request_details(diagnostics_global(),show_health&&lv_obj_is_visible(root));
     health_known=diagnostics_snapshot(diagnostics_global(),&health_snapshot)==HMI_DIAG_OK;
     if(show_health){
         const bool formatted=health_known&&
@@ -212,6 +213,7 @@ static void touch_test(lv_event_t *event)
 void gmr_explorer_view_close_details(void)
 {
     if(!root)return;
+    diagnostics_request_details(diagnostics_global(),false);
     hide_keyboard();selected=0;dirty=true;render();
 }
 void gmr_explorer_view_update(uint32_t tick)

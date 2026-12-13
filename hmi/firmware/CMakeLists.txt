@@ -8,3 +8,4 @@ set(EXTRA_COMPONENT_DIRS
 )
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(smarthome_hmi_demo)
+include(rgb_restart.cmake)

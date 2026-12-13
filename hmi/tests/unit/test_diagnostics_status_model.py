@@ -96,7 +96,7 @@ int main(void)
     p->graphics_known = true;
     p->fps_x10 = 301; p->render_avg_us = 8200; p->render_max_us = 21050; p->render_worst_us = 120000;
     p->slow_frames = 4; p->frames_total = 9876543210ULL;
-    p->memory_known = true; p->internal_free = 120000; p->internal_min = 90000; p->internal_largest = 64000;
+    p->memory_known = true; p->internal_free = 120000; p->internal_min = 90000; p->internal_largest = 64000; p->largest_known = true;
     p->psram_known = true; p->psram_free = 5000000; p->psram_min = 4000000; p->psram_largest = 3000000;
     p->cpu_known = true; p->cpu_load_pct[0] = 34; p->cpu_load_pct[1] = 0; p->busiest_pct = 22;
     strcpy(p->busiest_task, "lvgl");
@@ -116,6 +116,10 @@ int main(void)
     assert(strstr(text,"Last reset: Brownout") && strstr(text,"Status period max: 1003 ms"));
     assert(strstr(text,"Updates: 2.5 / s") && strstr(text,"Last update 0 ms ago"));
     assert(strstr(text,"RTU frames OK: 11") && strstr(text,"sessions: 2"));
+    p->largest_known=false;
+    assert(hmi_diag_format_status(&snapshot,text,sizeof text));
+    assert(strstr(text,"120000 B free / 90000 B minimum") && !strstr(text,"largest block"));
+    p->largest_known=true;
     /* Valid zero is shown as a measurement, and the busiest task may be absent. */
     p->fps_x10 = 0; p->render_avg_us = 0; p->render_max_us = 0; p->busiest_task[0] = 0; p->busiest_pct = 0;
     assert(hmi_diag_format_status(&snapshot,text,sizeof text));

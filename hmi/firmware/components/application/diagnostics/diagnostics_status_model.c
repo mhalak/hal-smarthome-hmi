@@ -132,12 +132,14 @@ bool hmi_diag_format_status(const hmi_diag_snapshot_t *snapshot,char *text,size_
             p->busiest_task[0]?p->busiest_task:"none",(unsigned)p->busiest_pct))goto fail;
     }else if(!append(&out,&remaining,"CPU: unavailable\n"))goto fail;
     if(p->memory_known){
-        if(!append(&out,&remaining,"Internal RAM: %zu B free / %zu B minimum / %zu B largest block\n",
-            p->internal_free,p->internal_min,p->internal_largest))goto fail;
+        if(!append(&out,&remaining,"Internal RAM: %zu B free / %zu B minimum",p->internal_free,p->internal_min))goto fail;
+        if(p->largest_known&&!append(&out,&remaining," / %zu B largest block",p->internal_largest))goto fail;
+        if(!append(&out,&remaining,"\n"))goto fail;
     }else if(!append(&out,&remaining,"Internal RAM: unavailable\n"))goto fail;
     if(p->psram_known){
-        if(!append(&out,&remaining,"PSRAM: %zu B free / %zu B minimum / %zu B largest block\n",
-            p->psram_free,p->psram_min,p->psram_largest))goto fail;
+        if(!append(&out,&remaining,"PSRAM: %zu B free / %zu B minimum",p->psram_free,p->psram_min))goto fail;
+        if(p->largest_known&&!append(&out,&remaining," / %zu B largest block",p->psram_largest))goto fail;
+        if(!append(&out,&remaining,"\n"))goto fail;
     }else if(!append(&out,&remaining,"PSRAM: unavailable\n"))goto fail;
     if(p->stack_known){
         if(!append(&out,&remaining,"Lowest stack: %zu B free (%.*s)   |   Tasks: %" PRIu32 "\n",

@@ -36,6 +36,7 @@ typedef struct {
     uint32_t render_worst_us;       /* longest refresh since boot */
     uint32_t slow_frames;           /* refreshes slower than 33 ms since boot (saturating) */
     uint64_t frames_total;          /* refresh cycles since boot */
+    bool largest_known;             /* largest-block walks only while System health is open */
     bool memory_known;              /* internal RAM */
     size_t internal_free,internal_min,internal_largest;
     bool psram_known;               /* false when no external RAM is mapped */
@@ -85,6 +86,9 @@ typedef struct hmi_diagnostics hmi_diagnostics_t;
 hmi_diagnostics_t *diagnostics_global(void);
 hmi_diagnostics_t *diagnostics_create(void);
 void diagnostics_destroy(hmi_diagnostics_t *d);
+/* UI demand only. The diagnostics task owns all sampling. */
+void diagnostics_request_details(hmi_diagnostics_t *d,bool enabled);
+bool diagnostics_details_requested(hmi_diagnostics_t *d);
 hmi_diag_result_t diagnostics_report(hmi_diagnostics_t *d,hmi_diag_source_t source,
     uint32_t code,hmi_diag_severity_t severity,uint64_t now_ms);
 hmi_diag_result_t diagnostics_clear(hmi_diagnostics_t *d,hmi_diag_source_t source,uint32_t code);
