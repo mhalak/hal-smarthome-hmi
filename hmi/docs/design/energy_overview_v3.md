@@ -25,3 +25,19 @@ Dark high-contrast industrial dashboard inspired by the previously discussed [En
 ## Requirements and open points
 
 See [Energy Overview requirements](../requirements/energy_overview_requirements.md) (including HMI-ENG-010, 013–017) and [shared GUI requirements](../requirements/gui_requirements.md). The accepted visual direction does not resolve telemetry availability, final color/typography tokens, exact settings layout, transport or tariff-counter semantics. Reference artwork is a static reconstruction of the prior interactive concept; it does not execute the simulation.
+
+### Signal quality on the live chart
+
+The one-second sampler records up to 192 intervals across Solar, House, Grid and
+L1–L3. Missing or unbound sources do not trigger outages. Valid zero remains a
+measurement. Amber OFFLINE and red INVALID shade affected intervals and break
+only the affected trace. Green ONLINE or VALID marks observed recovery.
+Edges within 32 logical pixels share a marker, prioritizing faults. Tap the
+marker or shading to inspect an event snapshot and cycle through nearby events.
+Times use UTC when synchronized and uptime otherwise. Stale quality alone
+cannot distinguish transport loss from a timeout. Events between samples can
+be missed.
+
+The existing 15-minute UTC checkpoint includes a separate checksummed trailer.
+Older charts load without events. Open intervals are capped at checkpoint time
+on restore, with recovery unconfirmed. Recent unsaved changes can be lost.

@@ -2,7 +2,7 @@
 #include "energy_visibility.h"
 #include "energy_gmr.h"
 #include "energy_history.h"
-#include "energy_history_record.h"
+#include "energy_events.h"
 #include "energy_overview.h"
 #include "energy_overview_model.h"
 #include "sdkconfig.h"
@@ -24,7 +24,8 @@ typedef struct {
     energy_history_t samples;
     energy_display_hour_t view[ENERGY_CHART_POINTS];
     energy_history_view_cache_t view_cache;     /* describes what `view` holds (#121) */
-    uint8_t record[ENERGY_HISTORY_RECORD_BYTES];
+    energy_events_t events;
+    uint8_t record[ENERGY_HISTORY_RECORD_BYTES+EVENT_BYTES];
 } energy_chart_storage_t;
 
 static energy_chart_storage_t *chart;
@@ -47,8 +48,13 @@ static void history_use_utc(uint64_t now)
     if(loaded==PRODUCT_HISTORY_PENDING)return;
     if(!energy_history_clock_use_utc(&history_clock,now,utc))return;
     energy_history_rebase(&chart->samples,energy_history_clock_now(&history_clock,now)/ENERGY_HISTORY_SLOT_MS);
+    energy_events_shift(&chart->events,history_clock.offset_ms/1000);
+    const bool trailer=size==sizeof chart->record;
     const bool restored=loaded==PRODUCT_HISTORY_LOADED&&
-        energy_history_restore(&chart->samples,chart->record,size);
+        energy_history_restore(&chart->samples,chart->record,trailer?ENERGY_HISTORY_RECORD_BYTES:size);
+    if(restored&&trailer)
+        energy_events_load(&chart->events,energy_history_clock_now(&history_clock,now)/1000,
+                           chart->record+ENERGY_HISTORY_RECORD_BYTES);
     ESP_LOGI("energy_live","Chart history on UTC; saved record %s",
              restored?"restored":loaded==PRODUCT_HISTORY_LOADED?"refused":"absent");
 }
@@ -59,7 +65,10 @@ static void history_save(uint64_t now)
     if(!port||!port->save||!energy_history_save_due(&history_clock,now))return;
     size_t size=0;
     GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ENCODE,size=energy_history_encode(&chart->samples,chart->record,sizeof chart->record));
-    if(size)port->save(port->context,chart->record,size);
+    if(size){
+        energy_events_save(&chart->events,energy_history_clock_now(&history_clock,now)/1000,chart->record+size);
+        port->save(port->context,chart->record,size+EVENT_BYTES);
+    }
 }
 #endif
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
@@ -87,10 +96,14 @@ static void update(bool periodic)
         if(plan.sample&&time_ok){
             history_use_utc(now);
             GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
+            energy_events_sample(&chart->events,energy_history_clock_now(&history_clock,now)/1000,&d);
             history_save(now);
         }
         if(!plan.present)return;
         GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_VIEW,d.history_count=energy_history_view_cached(&chart->samples,&chart->view_cache,history_span,chart->view));
+        d.events=&chart->events;
+        d.event_now=energy_history_clock_now(&history_clock,now)/1000;
+        d.event_utc=history_clock.utc;
         d.history=d.history_count?chart->view:NULL;
     }
     d.history_span=history_span;
