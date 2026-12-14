@@ -9,6 +9,7 @@
 #include "hmi_view_header.h"
 #include "sdkconfig.h"
 #include "hmi_page_scope.h"
+#include "energy_events.h"
 #include "energy_overview.h"
 #include "energy_bench_scenarios.h"
 
@@ -364,6 +365,24 @@ static bool first_hour_frame(const char *prefix,lv_display_t *display,lv_obj_t *
     return write_frame(prefix,"history_first_hour");
 }
 
+static lv_point_t touch_point;
+static bool pressed;
+static void read_touch(lv_indev_t *device,lv_indev_data_t *data)
+{
+    (void)device;
+    data->point=touch_point;
+    data->state=pressed?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+}
+
+static void tap_at(lv_indev_t *device,int x,int y)
+{
+    touch_point=(lv_point_t){x,y};
+    pressed=true;
+    lv_indev_read(device);
+    pressed=false;
+    lv_indev_read(device);
+}
+
 /* Live 1 h time base: 48 points span the whole axis, one per 1.25 min. */
 static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
 {
@@ -386,7 +405,29 @@ static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *v
         fprintf(stderr,"1 h time base does not span the chart\n");
         return false;
     }
-    return write_frame(prefix,"history_1h");
+    if(!write_frame(prefix,"history_1h"))return false;
+    static const energy_events_t events={.rows={
+        {600,1070,1,ENERGY_DISPLAY_STALE,1},
+        {1700,1747,1,ENERGY_DISPLAY_STALE,1},
+        {2500,3030,1,ENERGY_DISPLAY_INVALID,1}
+    },.count=3};
+    d.events=&events;
+    d.event_now=3600;
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    if(!write_frame(prefix,"history_events"))return false;
+    lv_indev_t *pointer=lv_indev_create();
+    lv_indev_set_type(pointer,LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(pointer,read_touch);
+    const size_t before=color_count(220,140,570,285,0x1D2835);
+    tap_at(pointer,392,360);
+    redraw(display,view,100);
+    ok=color_count(220,140,570,285,0x1D2835)>before+20000 &&
+       write_frame(prefix,"history_detail");
+    tap_at(pointer,300,270);
+    redraw(display,view,100);
+    lv_indev_delete(pointer);
+    return ok&&color_count(220,140,570,285,0x1D2835)==before;
 }
 
 /* kW: the card lists consumers largest first, whatever the input order,

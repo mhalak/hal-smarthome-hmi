@@ -60,6 +60,9 @@ typedef struct {
     energy_display_reading_t phase_current[3],phase_power[3];
     /* Footer day counters and tariff import registers in kWh; "--" unless valid. */
     energy_display_quantity_t pv_today,house_today,tariff_high,tariff_low;
+    const struct energy_events *events;
+    unsigned event_now;
+    bool event_utc;
 } energy_display_data_t;
 
 static inline bool energy_quantity_valid(energy_display_quantity_t q)

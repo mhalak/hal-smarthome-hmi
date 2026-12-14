@@ -4,6 +4,8 @@
  * 43 px shared header. Presentation rules live in energy_overview_model.h.
  */
 #include "energy_overview.h"
+#include "energy_events.h"
+#include <stdlib.h>
 #include "energy_overview_model.h"
 #include "energy_phase.h"
 #include "energy_flow_phase.h"
@@ -495,6 +497,51 @@ static int32_t series_y(size_t which,double value)
                    energy_current_y(value,state.amp_step,PLOT_T,PLOT_B-PLOT_T);
 }
 
+static EXT_RAM_BSS_ATTR energy_overlay_t overlay;
+static EXT_RAM_BSS_ATTR energy_events_t displayed,details;
+static uint32_t chart_now,chart_span;
+static unsigned chart_sources;
+static bool chart_utc;
+static lv_obj_t *markers[EVENT_MARKS],*popup,*info;
+static size_t detail_index;
+static uint32_t detail_now;
+static bool detail_utc;
+
+static uint32_t event_color(unsigned status)
+{
+    return status==ENERGY_DISPLAY_STALE?C_OFFLINE:C_INVALID;
+}
+
+static void draw_events(lv_layer_t *l)
+{
+    for(int x=0;x<=EVENT_WIDTH;){
+        int end=x+1;
+        while(end<=EVENT_WIDTH&&overlay.shade[end]==overlay.shade[x])end++;
+        if(overlay.shade[x])rect(l,PLOT_L+x,PLOT_T,end-x,PLOT_B-PLOT_T,0,
+                                 event_color(overlay.shade[x]),LV_OPA_10,0,0);
+        x=end;
+    }
+    for(size_t i=0;i<overlay.count;i++){
+        const energy_mark_t m=overlay.marks[i];
+        const int x=PLOT_L+m.x;
+        for(int y=PLOT_T;y<PLOT_B;y+=8)
+            line(l,(pt_t){x,y},(pt_t){x,y+3},m.recovery?C_GRID:event_color(m.status),1);
+    }
+}
+
+/* Clip the affected series only. Keep the averages on both sides of the gap. */
+static void event_segment(lv_layer_t *l,pt_t a,pt_t b,unsigned source,uint32_t color)
+{
+    for(int x=a.x;x<=b.x;){
+        if(overlay.mask[x-PLOT_L]&(1u<<source)){x++;continue;}
+        int last=x;
+        while(last<b.x&&!(overlay.mask[last+1-PLOT_L]&(1u<<source)))last++;
+        const int dx=b.x-a.x,dy=b.y-a.y;
+        if(last>x)line(l,(pt_t){x,a.y+(x-a.x)*dy/dx},(pt_t){last,a.y+(last-a.x)*dy/dx},color,2);
+        x=last+1;
+    }
+}
+
 static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
 {
     size_t run=0;                       /* valid points in the current segment */
@@ -504,12 +551,12 @@ static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
         const energy_display_reading_t r=series_value(i<points?&state.history[i]:NULL,which);
         if(!energy_display_valid(r)){
             /* A lone point (e.g. the first minutes after boot) is a dot, not nothing. */
-            if(run==1)circle(l,previous,3,color,color,0);
+            if(run==1&&!(overlay.mask[previous.x-PLOT_L]&(1u<<which)))circle(l,previous,3,color,color,0);
             run=0;
             continue;
         }
         const pt_t p={energy_chart_x(i,points,PLOT_L,PLOT_R-PLOT_L),series_y(which,r.watts)};
-        if(run)line(l,previous,p,color,2);
+        if(run)event_segment(l,previous,p,which,color);
         previous=p;
         run++;
     }
@@ -581,6 +628,7 @@ static void draw_body(lv_event_t *e)
     if(drawn(l,10,282,780,135)){
         rect(l,10,282,780,135,6,C_CARD,LV_OPA_COVER,C_RIM,1);
         draw_chart(l);
+        draw_events(l);
     }
     if(drawn(l,0,423,800,25))rect(l,0,423,800,25,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
 }
@@ -778,6 +826,95 @@ static void render_phases(const energy_display_data_t *d)
     set_pos(unit_knob,amps?48:2,lv_obj_get_style_y(unit_knob,0));
     set_text(unit_kw,"kW",amps?C_UNIT:C_WHITE);
     set_text(unit_a,"A",amps?C_WHITE:C_UNIT);
+}
+
+static void render_events(const energy_display_data_t *d)
+{
+    static EXT_RAM_BSS_ATTR energy_overlay_t next;
+    chart_sources=unit_mode==ENERGY_UNIT_A?56u:
+        ((solar_enabled&&bound_pv?1u:0u)|(bound_house?2u:0u)|(bound_grid?4u:0u));
+    chart_span=d->history_span==ENERGY_SPAN_1H?3600:d->history_span==ENERGY_SPAN_6H?21600:86400;
+    chart_now=d->event_now;
+    chart_utc=d->event_utc;
+    if(d->events)displayed=*d->events;
+    else displayed.count=0;
+    energy_overlay_build(&next,&displayed,chart_now,chart_span,chart_sources);
+    if(!memcmp(&next,&overlay,sizeof next))return;
+    overlay=next;
+    invalidate_design(PLOT_L-2,PLOT_T-2,PLOT_R+2,PLOT_B+2);
+    for(size_t i=0;i<EVENT_MARKS;i++){
+        show(markers[i],i<overlay.count);
+        if(i>=overlay.count)continue;
+        const energy_mark_t m=overlay.marks[i];
+        const bool stale=m.status==ENERGY_DISPLAY_STALE;
+        set_text(markers[i],m.recovery?(stale?"ONLINE":"VALID"):(stale?"OFFLINE":"INVALID"),
+                 m.recovery?C_GRID:event_color(m.status));
+        set_pos(markers[i],PLOT_L+m.x+(m.x>EVENT_WIDTH-18?-16:4),PLOT_B-HEADER_H-2);
+    }
+}
+
+static void event_time(char *s,uint32_t t)
+{
+    snprintf(s,20,"%02u:%02u:%02u",(unsigned)(t/3600%24),(unsigned)(t/60%60),(unsigned)(t%60));
+}
+
+static void show_detail(void)
+{
+    static const char *names[]={"Solar","House","Grid","L1","L2","L3"};
+    const energy_event_t r=details.rows[detail_index];
+    char a[20],b[20],s[256];
+    event_time(a,r.start);
+    event_time(b,r.end);
+    const bool stale=r.status==ENERGY_DISPLAY_STALE;
+    snprintf(s,sizeof s,"%s    %s    %u / %u\n%s - %s   (%s)     %us\n%s\n%s",
+        names[r.source],stale?"OFFLINE":"INVALID",(unsigned)detail_index+1,(unsigned)details.count,
+        a,r.end?b:"ongoing",detail_utc?"UTC":"uptime",(unsigned)((r.end?r.end:detail_now)-r.start),
+        stale?"Stale data or connection lost":"Invalid reading",
+        r.recovered?(stale?"Recovered - ONLINE":"Recovered - VALID"):
+        r.end?"Recovery unconfirmed":"Open at time of tap");
+    lv_label_set_text(info,s);
+    show(popup,true);
+}
+
+static void popup_click(lv_event_t *event)
+{
+    product_ui_note_input();
+    if(lv_event_get_user_data(event)&&details.count){
+        detail_index=(detail_index+1)%details.count;
+        show_detail();
+    }else show(popup,false);
+}
+
+static void chart_click(lv_event_t *event)
+{
+    (void)event;
+    product_ui_note_input();
+    lv_indev_t *input=lv_indev_active();
+    if(!input)return;
+    lv_point_t p;
+    lv_area_t area;
+    lv_indev_get_point(input,&p);
+    lv_obj_get_coords(body,&area);
+    int x=p.x-area.x1-PLOT_L,best=21,anchor=-1;
+    for(size_t i=0;i<overlay.count;i++){
+        int dx=abs(x-overlay.marks[i].x);
+        if(dx<best){best=dx;anchor=overlay.marks[i].x;}
+    }
+    details.count=0;
+    for(size_t i=0;i<displayed.count;i++){
+        const energy_event_t r=displayed.rows[i];
+        if(!(chart_sources&(1u<<r.source)))continue;
+        const int a=energy_event_x(r.start,chart_now,chart_span);
+        const int b=energy_event_x(r.end?r.end:chart_now,chart_now,chart_span);
+        if((anchor>=0&&((a>=0&&abs(a-anchor)<EVENT_GROUP)||
+           (b>=0&&r.recovered&&abs(b-anchor)<EVENT_GROUP)))||(x>=a&&x<=b))
+            energy_events_append(&details,r);
+    }
+    if(!details.count)return;
+    detail_index=0;
+    detail_now=chart_now;
+    detail_utc=chart_utc;
+    show_detail();
 }
 
 static void render_history(const energy_display_data_t *d,draw_state_t *n)
@@ -979,6 +1116,7 @@ void energy_overview_render(const energy_display_data_t *d)
     set_text(foot_pv,footer.pv,energy_quantity_valid(d->pv_today)?C_PV:C_MUTED);
     set_text(foot_house,footer.house,energy_quantity_valid(d->house_today)?C_HOUSE:C_MUTED);
     render_history(d,&n);
+    render_events(d);
     set_text(foot_tariff,footer.tariff,C_FOOTER);
     show(sim_label,d->simulated);
 
@@ -1159,6 +1297,36 @@ void energy_overview_create(lv_obj_t *parent)
     lv_obj_add_flag(base,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(base,cycle_span,LV_EVENT_CLICKED,NULL);
 #endif
+
+    memset(&overlay,0,sizeof overlay);
+    for(size_t i=0;i<EVENT_MARKS;i++){
+        lv_obj_t *label=text(body,"",C_TEXT,f10,0,0,mid,72);
+        lv_obj_set_style_transform_pivot_x(label,0,0);
+        lv_obj_set_style_transform_pivot_y(label,0,0);
+        lv_obj_set_style_transform_rotation(label,2700,0);
+        lv_obj_set_style_bg_color(label,lv_color_hex(C_CARD),0);
+        lv_obj_set_style_bg_opa(label,LV_OPA_70,0);
+        markers[i]=label;
+        show(label,false);
+    }
+    lv_obj_t *hit=plain(body,PLOT_L,PLOT_T-HEADER_H,EVENT_WIDTH+1,PLOT_B-PLOT_T+1);
+    lv_obj_add_flag(hit,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(hit,chart_click,LV_EVENT_CLICKED,NULL);
+    popup=plain(body,210,90,380,164);
+    lv_obj_set_style_bg_color(popup,lv_color_hex(C_NODE),0);
+    lv_obj_set_style_bg_opa(popup,LV_OPA_COVER,0);
+    lv_obj_set_style_radius(popup,12,0);
+    lv_obj_set_style_border_width(popup,1,0);
+    lv_obj_set_style_border_color(popup,lv_color_hex(C_RIM),0);
+    info=text(popup,"",C_TEXT,f14,190,28,mid,370);
+    lv_obj_set_style_text_line_space(info,6,0);
+    for(int i=0;i<2;i++){
+        lv_obj_t *button=plain(popup,i*190,113,190,50);
+        text(button,i?"Next event":"Close",C_HOUSE,f14,95,30,mid,170);
+        lv_obj_add_flag(button,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(button,popup_click,LV_EVENT_CLICKED,i?popup:NULL);
+    }
+    show(popup,false);
 
     state_valid=false;
     energy_display_data_t d={0};
