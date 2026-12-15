@@ -5,12 +5,189 @@
 
 enum { BG=0x10171F,CARD=0x151E28,HEADER=0x202B37,BORDER=0x344251,
        TEXT=0xEDF3F7,MUTED=0xA9BCCB,BLUE=0x49BDE9,GREEN=0x65D2A7,
-       YELLOW=0xEDC35B,RED=0xF07878,NODES=7 };
-static const char *const names[NODES]={"Valve","Meter","Filter 1","Filter 2","Filter 3","Softener","House"};
+       YELLOW=0xEDC35B,RED=0xF07878 };
+enum { REGULATOR, VALVE, METER, FILTER_1, FILTER_2, FILTER_3, SOFTENER, HOUSE, NODES };
+#define WATER_STRING_INNER(v) #v
+#define WATER_STRING(v) WATER_STRING_INNER(v)
+#ifdef HMI_WATER_SETPOINT_BAR
+#define SETTING_TEXT "SET " WATER_STRING(HMI_WATER_SETPOINT_BAR) " bar"
+#define SETTING_DETAIL "Manual setting: " WATER_STRING(HMI_WATER_SETPOINT_BAR) " bar"
+#else
+#define SETTING_TEXT "MANUAL"
+#define SETTING_DETAIL "Manual setting unknown"
+#endif
+static const char *const names[NODES]={"Regulator","Valve","Meter","Filter 1","Filter 2","Filter 3","Softener","House"};
 static unsigned selected;
-static lv_obj_t *overview,*details,*node_states[NODES],*detail_title,*detail_labels[NODES],*flow_links[NODES-1];
-static lv_obj_t *metric[3],*alarm,*leak_list,*filter_state[3],*filter_bar[3],*log_list,*banner;
-static unsigned node_ids[NODES]={0,1,2,3,4,5,6};
+static lv_obj_t *overview,*details,*node_states[NODES],*detail_title,*detail_labels[NODES];
+static lv_obj_t *metric[5],*alarm,*leak_list,*filter_state[3],*filter_bar[3],*log_list,*banner;
+static unsigned node_ids[NODES]={REGULATOR,VALVE,METER,FILTER_1,FILTER_2,FILTER_3,SOFTENER,HOUSE};
+
+/* All coordinates are relative to the pipe centre at one touch target.
+ * The illustrated hardware is static. Only measured flow enables arrows. */
+enum { PIPE=0x538BA8, EDGE=0x91D8F5, STEEL=0x355D75, INK=0x122334,
+       PIPELINE_HEIGHT=144 };
+static lv_obj_t *pipeline;
+static bool flow_active;
+
+typedef struct {
+    lv_layer_t *layer;
+    int32_t x,y;
+} drawing_t;
+
+static void part(drawing_t p,int x,int y,int w,int h,int radius,uint32_t fill)
+{
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color=lv_color_hex(fill);
+    d.bg_opa=LV_OPA_COVER;
+    d.radius=radius;
+    lv_area_t a={p.x+x,p.y+y,p.x+x+w-1,p.y+y+h-1};
+    lv_draw_rect(p.layer,&d,&a);
+}
+
+static void stroke(drawing_t p,int x,int y,int u,int v,int width,uint32_t rgb)
+{
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color=lv_color_hex(rgb);
+    d.width=width;
+    d.round_start=d.round_end=1;
+    d.p1.x=p.x+x; d.p1.y=p.y+y;
+    d.p2.x=p.x+u; d.p2.y=p.y+v;
+    lv_draw_line(p.layer,&d);
+}
+
+static void coupling(drawing_t p,int x)
+{
+    part(p,x-3,-10,7,21,2,STEEL);
+    part(p,x-2,-9,4,18,1,EDGE);
+    part(p,x-2,4,4,4,0,PIPE);
+}
+
+static void regulator_icon(drawing_t p)
+{
+    /* Knurled adjuster, spring chamber and inspection bowl. */
+    part(p,-13,-37,27,10,3,BLUE);
+    for(int x=-8;x<=8;x+=4)part(p,x,-35,2,6,1,EDGE);
+    part(p,-6,-27,13,5,1,PIPE);
+    part(p,-16,-23,33,21,5,EDGE);
+    part(p,-13,-21,27,16,3,INK);
+    for(int y=-18;y<=-10;y+=4)stroke(p,-7,y,7,y-2,2,EDGE);
+    part(p,-22,-6,45,15,4,EDGE);
+    part(p,-20,-4,41,10,2,STEEL);
+    coupling(p,-25);
+    coupling(p,25);
+    part(p,-12,9,25,24,7,PIPE);
+    part(p,-9,10,19,19,5,INK);
+    part(p,-5,13,3,12,1,EDGE);
+    part(p,-4,33,9,5,1,EDGE);
+}
+
+static void valve_icon(drawing_t p)
+{
+    part(p,-5,-26,11,26,2,PIPE);
+    part(p,-21,-32,43,9,4,BLUE);
+    part(p,-18,-30,37,2,1,EDGE);
+    part(p,-22,-12,45,25,5,EDGE);
+    part(p,-20,-10,41,21,4,STEEL);
+    for(int side=-1;side<=1;side+=2){
+        coupling(p,side*26);
+        stroke(p,side*14,-7,0,0,3,TEXT);
+        stroke(p,side*14,7,0,0,3,TEXT);
+        stroke(p,side*14,-7,side*14,7,3,TEXT);
+    }
+    part(p,-5,13,11,5,1,PIPE);
+}
+
+static void meter_icon(drawing_t p)
+{
+    part(p,-29,-31,59,63,30,PIPE);
+    part(p,-26,-28,53,57,27,EDGE);
+    part(p,-24,-26,49,53,25,INK);
+    for(int i=-2;i<=2;i++){
+        int y=-20+3*i*i;
+        stroke(p,i*9,y,i*7,y+4,2,EDGE);
+    }
+    /* An uncalibrated dial pictogram, never a numeric meter reading. */
+    stroke(p,0,2,11,-10,3,BLUE);
+    part(p,-4,-2,9,9,5,TEXT);
+    part(p,-13,10,27,8,2,STEEL);
+    for(int i=-2;i<=2;i++)part(p,i*5-1,12,3,4,1,EDGE);
+}
+
+static void cartridge_icon(drawing_t p,unsigned index)
+{
+    part(p,-18,-3,37,50,9,PIPE);
+    part(p,-16,-2,33,46,8,INK);
+    part(p,-11,5,23,34,4,STEEL);
+    /* Distinguish the three positions without implying cartridge type. */
+    for(int x=-8;x<=8;x+=4)part(p,x-1,8,2,28,1,EDGE);
+    part(p,-23,-10,47,15,3,BLUE);
+    part(p,-21,-9,43,3,1,EDGE);
+    part(p,-19,3,39,4,1,PIPE);
+    for(int i=0;i<=(int)index;i++)
+        part(p,8*i-4*(int)index-2,-19,5,5,2,EDGE);
+}
+
+static void softener_icon(drawing_t p)
+{
+    part(p,-20,-17,41,62,12,PIPE);
+    part(p,-17,-15,35,57,10,STEEL);
+    part(p,-12,-12,4,49,2,EDGE);
+    part(p,-8,-24,17,9,2,STEEL);
+    part(p,-19,-37,39,15,4,EDGE);
+    part(p,-15,-34,19,9,2,INK);
+    part(p,9,-32,6,6,3,STEEL);
+    for(int i=0;i<3;i++)
+        stroke(p,-3,14+i*6,11,14+i*6,2,EDGE);
+}
+
+static void house_icon(drawing_t p)
+{
+    part(p,-23,-9,47,38,2,EDGE);
+    part(p,-20,-10,41,36,1,INK);
+    part(p,-25,-14,51,7,0,INK);
+    stroke(p,-31,-6,0,-33,4,EDGE);
+    stroke(p,0,-33,31,-6,4,EDGE);
+    part(p,-5,-4,11,14,6,BLUE);
+    stroke(p,0,-10,-4,1,3,BLUE);
+    stroke(p,0,-10,4,1,3,BLUE);
+    part(p,-8,15,17,13,1,EDGE);
+    part(p,-5,18,11,11,0,INK);
+}
+
+static void draw_pipeline(lv_event_t *e)
+{
+    lv_obj_t *row=lv_event_get_target(e);
+    lv_area_t bounds;
+    lv_obj_get_coords(row,&bounds);
+    int w=lv_area_get_width(&bounds);
+    drawing_t p={lv_event_get_layer(e),bounds.x1,bounds.y1+64};
+    int end=w-w/(2*NODES);
+    part(p,8,-6,end-8,13,6,STEEL);
+    part(p,8,-5,end-8,9,4,PIPE);
+    part(p,10,-4,end-10,2,1,EDGE);
+    if(flow_active)part(p,9,-2,end-9,6,2,BLUE);
+    for(unsigned i=0;i<NODES;i++){
+        p.x=bounds.x1+(int)(2*i+1)*w/(2*NODES);
+        switch(i){
+        case REGULATOR:regulator_icon(p);break;
+        case VALVE:valve_icon(p);break;
+        case METER:meter_icon(p);break;
+        case FILTER_1:case FILTER_2:case FILTER_3:cartridge_icon(p,i-FILTER_1);break;
+        case SOFTENER:softener_icon(p);break;
+        case HOUSE:house_icon(p);break;
+        }
+        if(i+1<NODES){
+            p.x=bounds.x1+(int)(i+1)*w/NODES;
+            if(flow_active){
+                stroke(p,-3,-5,3,0,3,TEXT);
+                stroke(p,-3,5,3,0,3,TEXT);
+            }else coupling(p,0);
+        }
+    }
+}
+
 
 static lv_obj_t *box(lv_obj_t *p,uint32_t color,lv_flex_flow_t flow,int pad,int gap)
 {
@@ -46,7 +223,7 @@ static lv_obj_t *line(lv_obj_t *p,const char *s,uint32_t c)
 }
 static void number(char *out,size_t size,water_reading_t r,const char *unit)
 {
-    if(water_reading_valid(r))snprintf(out,size,"%.2f %s",r.value,unit);
+    if(water_reading_valid(r))snprintf(out,size,"%.3f %s",r.value,unit);
     else snprintf(out,size,"-- %s",unit);
 }
 static const char *valve_text(water_valve_t v)
@@ -128,6 +305,37 @@ static lv_obj_t *scroll_list(lv_obj_t *parent)
     lv_obj_set_scroll_dir(o,LV_DIR_VER);
     return o;
 }
+static water_reading_t reading(const gmr_water_t *w,unsigned bit,double value)
+{
+    return (water_reading_t){w->state==GMR_WATER_LIVE && (w->valid&bit)?WATER_VALID:WATER_MISSING,value};
+}
+
+void water_overview_snapshot(const gmr_water_t *w)
+{
+    if(!overview||!w)return;
+    const bool live=w->state==GMR_WATER_LIVE;
+    const water_leak_t leak={"Mechanical room",!live?WATER_LEAK_UNKNOWN:
+        w->leak==GMR_WATER_WET?WATER_WET:w->leak==GMR_WATER_DRY?WATER_DRY:WATER_LEAK_UNKNOWN};
+    const water_display_data_t data={
+        .flow_lpm=reading(w,GMR_WATER_FLOW,w->flow_lpm),
+        .total_m3=reading(w,GMR_WATER_TOTAL,w->total_m3),
+        .today_m3=reading(w,GMR_WATER_DAY,w->today_m3),
+        .month_m3=reading(w,GMR_WATER_MONTH,w->month_m3),
+        .year_m3=reading(w,GMR_WATER_YEAR,w->year_m3),
+        .leaks=&leak,.leak_count=1};
+    water_overview_render(&data);
+    const char *relay=!live?"UNKNOWN":w->relay==GMR_RELAY_ON?"RELAY ON":
+        w->relay==GMR_RELAY_OFF?"RELAY OFF":"UNKNOWN";
+    lv_label_set_text(node_states[VALVE],relay);
+    color(node_states[VALVE],live && w->relay!=GMR_RELAY_UNKNOWN?BLUE:YELLOW);
+    lv_label_set_text_fmt(detail_labels[VALVE],
+        "Main valve relay: %s\nPhysical position: UNKNOWN\nNo position feedback available. Read only.",relay);
+    lv_label_set_text(banner,live?"Water supply  /  Live MQTT     -     Tap a component for details":
+        w->state==GMR_WATER_STALE?"Water supply  /  STALE - no update for 30 s":
+        w->state==GMR_WATER_INVALID?"Water supply  /  Data unavailable":"Water supply  /  Waiting for data");
+    color(banner,live?MUTED:YELLOW);
+}
+
 void water_overview_render(const water_display_data_t *d)
 {
     if(!overview)return;
@@ -136,37 +344,45 @@ void water_overview_render(const water_display_data_t *d)
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->simulated)d=&empty;
 #endif
-    char flow[40],total[40],month[40];
+    char flow[40],total[40],month[40],today[40],year[40];
+    number(today,sizeof today,d->today_m3,"m3");
+    number(year,sizeof year,d->year_m3,"m3");
     number(flow,sizeof flow,d->flow_lpm,"L/min");
     number(total,sizeof total,d->total_m3,"m3");
     number(month,sizeof month,d->month_m3,"m3");
     lv_label_set_text(banner,d->simulated?"SIMULATION - NOT LIVE":
-        "Water telemetry - read only");
+        "Water supply  /  Read only     -     Tap a component for details");
     color(banner,d->simulated?YELLOW:MUTED);
     const bool flowing=water_reading_valid(d->flow_lpm)&&d->flow_lpm.value>0;
-    for(unsigned i=0;i<NODES-1;i++){
-        lv_label_set_text(flow_links[i],flowing?LV_SYMBOL_RIGHT:"-");
-        color(flow_links[i],flowing?BLUE:BORDER);
+    if(flow_active!=flowing){
+        flow_active=flowing;
+        lv_obj_invalidate(pipeline);
     }
     lv_label_set_text(metric[0],flow);
     lv_label_set_text(metric[1],total);
-    lv_label_set_text(metric[2],month);
-    lv_label_set_text(node_states[0],water_valve_feedback(d->valve)?
+    lv_label_set_text(metric[2],today);
+    lv_label_set_text(metric[3],month);
+    lv_label_set_text(metric[4],year);
+    lv_label_set_text(node_states[REGULATOR],SETTING_TEXT);
+    color(node_states[REGULATOR],EDGE);
+    lv_label_set_text(detail_labels[REGULATOR],"Pressure regulator\n" SETTING_DETAIL
+        "\n\nAdjusted by hand before the main valve.\nLive pressure is unavailable.");
+    lv_label_set_text(node_states[VALVE],water_valve_feedback(d->valve)?
         (d->valve==WATER_VALVE_OPEN?"OPEN":"CLOSED"):
         d->valve==WATER_VALVE_COMMAND_OPEN||d->valve==WATER_VALVE_COMMAND_CLOSED?"CMD ONLY":"UNKNOWN");
-    color(node_states[0],water_valve_feedback(d->valve)?BLUE:YELLOW);
-    lv_label_set_text(node_states[1],water_reading_valid(d->flow_lpm)?
+    color(node_states[VALVE],water_valve_feedback(d->valve)?BLUE:YELLOW);
+    lv_label_set_text(node_states[METER],water_reading_valid(d->flow_lpm)?
         (d->flow_lpm.value>0?"FLOW >":"NO FLOW"):"UNKNOWN");
-    color(node_states[1],water_reading_valid(d->flow_lpm)?BLUE:YELLOW);
-    lv_label_set_text(node_states[5],d->softener_status?d->softener_status:"UNKNOWN");
-    lv_label_set_text(node_states[6],water_reading_valid(d->flow_lpm)?
+    color(node_states[METER],water_reading_valid(d->flow_lpm)?BLUE:YELLOW);
+    lv_label_set_text(node_states[SOFTENER],d->softener_status?d->softener_status:"UNKNOWN");
+    lv_label_set_text(node_states[HOUSE],water_reading_valid(d->flow_lpm)?
         (d->flow_lpm.value>0?"FLOW >":"NO FLOW"):"UNKNOWN");
-    lv_label_set_text_fmt(detail_labels[0],"Main valve: %s\nPhysical feedback: %s\nNo valve control from this view.",
+    lv_label_set_text_fmt(detail_labels[VALVE],"Main valve: %s\nPhysical feedback: %s\nNo valve control from this view.",
         valve_text(d->valve),water_valve_feedback(d->valve)?"Available":"Not available");
-    lv_label_set_text_fmt(detail_labels[1],"Current flow: %s\nCumulative meter: %s\nMonth: %s",flow,total,month);
-    lv_label_set_text_fmt(detail_labels[5],"Softener: %s\nNo salt measurement or refill recording configured.",
+    lv_label_set_text_fmt(detail_labels[METER],"Current flow: %s\nCumulative meter: %s\nToday: %s\nMonth: %s\nYear: %s\nInitial periods may be partial.",flow,total,today,month,year);
+    lv_label_set_text_fmt(detail_labels[SOFTENER],"Softener: %s\nNo salt measurement or refill recording configured.",
         d->softener_status?d->softener_status:"UNKNOWN");
-    lv_label_set_text_fmt(detail_labels[6],"Flow: %s\nMonth: %s",flow,month);
+    lv_label_set_text_fmt(detail_labels[HOUSE],"Flow: %s\nMonth: %s",flow,month);
 
     const water_leak_state_t ls=water_leak_summary(d->leaks,d->leak_count);
     size_t wet=0,unknown=0;
@@ -174,7 +390,8 @@ void water_overview_render(const water_display_data_t *d)
         if(d->leaks[i].state==WATER_WET)wet++;
         else if(d->leaks[i].state!=WATER_DRY)unknown++;
     }
-    lv_label_set_text_fmt(alarm,"LEAKS: %s  |  Wet %u  Unknown %u",leak_text(ls),(unsigned)wet,(unsigned)unknown);
+    if(!d->leaks||!d->leak_count)lv_label_set_text(alarm,"LEAKS: UNKNOWN");
+    else lv_label_set_text_fmt(alarm,"LEAKS: %s  |  Wet %u  Unknown %u",leak_text(ls),(unsigned)wet,(unsigned)unknown);
     color(alarm,leak_color(ls));
     lv_obj_clean(leak_list);
     if(!d->leaks||!d->leak_count)line(leak_list,"No sensor data",MUTED);
@@ -187,8 +404,8 @@ void water_overview_render(const water_display_data_t *d)
         const water_filter_t *f=&d->filters[i];
         const water_filter_state_t s=water_filter_state(f);
         const double percent=water_filter_percent(f);
-        lv_label_set_text(node_states[i+2],life_text(s));
-        color(node_states[i+2],life_color(s));
+        lv_label_set_text(node_states[FILTER_1+i],life_text(s));
+        color(node_states[FILTER_1+i],life_color(s));
         if(percent>=0){
             char text[64];
             snprintf(text,sizeof text,"F%u  %.1f%% %s%s",i+1,percent,life_text(s),
@@ -203,7 +420,7 @@ void water_overview_render(const water_display_data_t *d)
         number(vlimit,sizeof vlimit,f->volume_limit_l,"L");
         number(age,sizeof age,f->age_days,"days");
         number(alimit,sizeof alimit,f->age_limit_days,"days");
-        lv_label_set_text_fmt(detail_labels[i+2],
+        lv_label_set_text_fmt(detail_labels[FILTER_1+i],
             "Cartridge: %s\nLast replacement: %s\nLife estimate: %s%s\nVolume: %s / %s\nAge: %s / %s\nService recording not configured.",
             f->cartridge?f->cartridge:"Unknown",f->last_service?f->last_service:"Unknown",
             life_text(s),water_filter_incomplete(f)?" (incomplete)":"",
@@ -272,37 +489,48 @@ void water_overview_create(lv_obj_t *parent)
     overview=box(parent,BG,LV_FLEX_FLOW_COLUMN,0,4);
     lv_obj_set_width(overview,lv_pct(100));
     lv_obj_set_flex_grow(overview,1);
-    lv_obj_t *top=box(overview,CARD,LV_FLEX_FLOW_ROW,4,4);
-    lv_obj_set_size(top,lv_pct(100),32);
+    lv_obj_t *top=box(overview,BG,LV_FLEX_FLOW_ROW,1,4);
+    lv_obj_set_size(top,lv_pct(100),28);
     banner=label(top,"",MUTED);
     lv_obj_set_flex_grow(banner,1);
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     lv_obj_t *next=button(top,"Next case",cycle,NULL);
     lv_obj_set_size(next,115,26);
 #endif
-    lv_obj_t *pipeline=box(overview,BG,LV_FLEX_FLOW_ROW,0,4);
-    lv_obj_set_size(pipeline,lv_pct(100),64);
-    lv_obj_set_flex_align(pipeline,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    pipeline=box(overview,CARD,LV_FLEX_FLOW_ROW,0,0);
+    lv_obj_set_size(pipeline,lv_pct(100),PIPELINE_HEIGHT);
+    lv_obj_add_event_cb(pipeline,draw_pipeline,LV_EVENT_DRAW_MAIN,NULL);
     for(unsigned i=0;i<NODES;i++){
-        lv_obj_t *b=box(pipeline,CARD,LV_FLEX_FLOW_COLUMN,3,3);
+        lv_obj_t *b=box(pipeline,CARD,LV_FLEX_FLOW_COLUMN,5,0);
+        lv_obj_set_style_bg_opa(b,LV_OPA_TRANSP,0);
         lv_obj_set_width(b,0);
         lv_obj_set_flex_grow(b,1);
         lv_obj_set_height(b,lv_pct(100));
+        lv_obj_set_flex_align(b,LV_FLEX_ALIGN_SPACE_BETWEEN,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
         lv_obj_add_flag(b,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(b,select_node,LV_EVENT_CLICKED,&node_ids[i]);
-        line(b,names[i],TEXT);
-        node_states[i]=line(b,"UNKNOWN",MUTED);
-        if(i<NODES-1)flow_links[i]=label(pipeline,"-",BORDER);
+        lv_obj_t *title=line(b,names[i],TEXT);
+        lv_obj_set_style_text_align(title,LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_style_text_font(title,&lv_font_montserrat_14,0);
+        node_states[i]=label(b,"",MUTED);
+        lv_obj_set_width(node_states[i],lv_pct(100));
+        lv_label_set_long_mode(node_states[i],LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_align(node_states[i],LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_style_text_font(node_states[i],&lv_font_montserrat_12,0);
+        lv_obj_set_height(node_states[i],18);
     }
     lv_obj_t *metrics=box(overview,HEADER,LV_FLEX_FLOW_ROW,5,4);
     lv_obj_set_size(metrics,lv_pct(100),52);
-    static const char *const metric_names[]={"Flow","Meter total","This month"};
-    for(unsigned i=0;i<3;i++){
+    static const char *const metric_names[]={"Flow","Meter total","Today","This month","This year"};
+    for(unsigned i=0;i<5;i++){
         lv_obj_t *item=box(metrics,HEADER,LV_FLEX_FLOW_COLUMN,0,1);
         lv_obj_set_width(item,0);lv_obj_set_flex_grow(item,1);
         lv_obj_set_height(item,lv_pct(100));
         label(item,metric_names[i],MUTED);
-        metric[i]=line(item,"--",BLUE);
+        metric[i]=label(item,"--",BLUE);
+        lv_obj_set_width(metric[i],lv_pct(100));
+        lv_label_set_long_mode(metric[i],LV_LABEL_LONG_CLIP);
+        lv_obj_set_style_text_font(metric[i],&lv_font_montserrat_14,0);
     }
     alarm=line(overview,"LEAKS: UNKNOWN",YELLOW);
     lv_obj_t *lower=box(overview,BG,LV_FLEX_FLOW_ROW,0,4);
@@ -318,12 +546,16 @@ void water_overview_create(lv_obj_t *parent)
     for(unsigned i=0;i<3;i++){
         lv_obj_t *item=box(panels[1],CARD,LV_FLEX_FLOW_COLUMN,0,1);
         lv_obj_set_width(item,lv_pct(100));
-        lv_obj_set_height(item,34);
+        lv_obj_set_height(item,32);
         lv_obj_add_flag(item,LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_event_cb(item,select_node,LV_EVENT_CLICKED,&node_ids[i+2]);
-        filter_state[i]=line(item,"UNKNOWN",MUTED);
+        lv_obj_add_event_cb(item,select_node,LV_EVENT_CLICKED,&node_ids[FILTER_1+i]);
+        filter_state[i]=label(item,"",MUTED);
+        lv_obj_set_width(filter_state[i],lv_pct(100));
+        lv_label_set_long_mode(filter_state[i],LV_LABEL_LONG_CLIP);
         filter_bar[i]=lv_bar_create(item);
         lv_obj_set_size(filter_bar[i],lv_pct(100),5);
+        lv_obj_set_style_bg_color(filter_bar[i],lv_color_hex(BORDER),LV_PART_MAIN);
+        lv_obj_set_style_bg_opa(filter_bar[i],LV_OPA_COVER,LV_PART_MAIN);
         lv_bar_set_range(filter_bar[i],0,100);
     }
     line(panels[2],"Maintenance log",TEXT);log_list=scroll_list(panels[2]);

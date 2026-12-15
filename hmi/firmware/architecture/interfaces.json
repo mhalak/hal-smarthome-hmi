@@ -108,6 +108,7 @@
       "headers": [
         "application/gui_framework/product_ui.h",
         "application/gui_framework/hmi_view_header.h",
+        "application/gui_framework/hmi_panel_geometry.h",
         "application/gui_framework/hmi_page_scope.h",
         "application/gui_framework/hmi_split_keyboard.h",
         "application/gui_framework/gui_perf.h"
@@ -281,9 +282,18 @@
       "owner": "maintainers",
       "issue": "#51",
       "headers": [
-        "gmr/include/gmr_data.h"
+        "gmr/include/gmr_data.h",
+        "gmr/include/gmr_water.h"
       ],
       "operations": [
+        {
+          "name": "gmr_water_store",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_water_read",
+          "state": "IMPLEMENTED"
+        },
         {
           "name": "gmr_global",
           "state": "IMPLEMENTED"
@@ -327,7 +337,8 @@
       ],
       "tests": [
         "hmi/tests/unit/test_gmr.py",
-        "hmi/tests/unit/test_gmr_interfaces.py"
+        "hmi/tests/unit/test_gmr_interfaces.py",
+        "hmi/tests/unit/test_water_mqtt.py"
       ],
       "integration": "PARTIAL"
     },

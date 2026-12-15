@@ -6,6 +6,8 @@
 // and the Python reference consumer tools/energy_update.py.
 #include "communication_energy_update.h"
 
+#include "communication_water.h"
+#include <cstdlib>
 #include <cmath>
 #include <cstring>
 
@@ -99,6 +101,59 @@ public:
         return p_ == end_;
     }
 
+#if HMI_WATER_LIVE
+    // Same bounded JSON lexer and duplicate-key guard, separate Water v1 schema.
+    bool water(gmr_water_t &out)
+    {
+        unsigned seen=0;
+        const bool ok=object(1,[&](const char *key,size_t len) {
+            ws();
+            if(equal(key,len,"v")){
+                seen|=32;
+                return literal("1");
+            }
+            if(equal(key,len,"mechroom_leak")){
+                seen|=64;
+                if(literal("true"))out.leak=GMR_WATER_WET;
+                else if(literal("false"))out.leak=GMR_WATER_DRY;
+                else if(!literal("null"))return false;
+                return true;
+            }
+            if(equal(key,len,"main_valve_relay")){
+                if(literal("\"on\""))out.relay=GMR_RELAY_ON;
+                else if(literal("\"off\""))out.relay=GMR_RELAY_OFF;
+                else return !peek('{') && !peek('[') && capture(2,nullptr);
+                return true;
+            }
+            struct Field {const char *key; unsigned bit; double *value;};
+            const Field fields[]={
+                {"flow_lpm",GMR_WATER_FLOW,&out.flow_lpm},{"total_m3",GMR_WATER_TOTAL,&out.total_m3},
+                {"today_m3",GMR_WATER_DAY,&out.today_m3},{"month_m3",GMR_WATER_MONTH,&out.month_m3},
+                {"year_m3",GMR_WATER_YEAR,&out.year_m3}};
+            for(const auto &f:fields){
+                if(!equal(key,len,f.key))continue;
+                seen|=f.bit;
+                if(literal("null"))return true;
+                Scalar n;
+                char buf[48];
+                if(!number(&n)||n.length>=sizeof buf)return false;
+                std::memcpy(buf,n.text,n.length);
+                buf[n.length]=0;
+                char *end=nullptr;
+                *f.value=std::strtod(buf,&end);
+                if(end!=buf+n.length||!std::isfinite(*f.value)||*f.value<0)return false;
+                out.valid|=f.bit;
+                return true;
+            }
+            // Additive scalar metadata is not a measurement. In particular,
+            // relay command state never becomes valve position or leak feedback.
+            if(peek('{')||peek('['))return false;
+            return capture(2,nullptr);
+        });
+        ws();
+        return ok && seen==127 && p_==end_;
+    }
+#endif
 private:
     static bool equal(const char *key, size_t len, const char *name)
     {
@@ -383,6 +438,19 @@ void fill(energy_update_t *out, energy_update_state_t state)
 }
 
 }  // namespace
+
+#if HMI_WATER_LIVE
+bool water_parse(const uint8_t *p,size_t n,energy_update_scratch_t *scratch,gmr_water_t *out)
+{
+    if(!out)return false;
+    *out={};
+    if(!p||!scratch||!n||n>ENERGY_UPDATE_MAX_PAYLOAD||!utf8_valid(p,n))return false;
+    gmr_water_t decoded{};
+    if(!Parser(p,n,scratch).water(decoded))return false;
+    *out=decoded;
+    return true;
+}
+#endif
 
 extern "C" {
 

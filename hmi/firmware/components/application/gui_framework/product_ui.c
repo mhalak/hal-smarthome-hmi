@@ -16,6 +16,10 @@
 #include "hmi_live_editor.h"
 #endif
 #include "hmi_page_scope.h"
+#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+#include "gmr_water.h"
+static void refresh_water(bool force);
+#endif
 #include "energy_live.h"
 #include "gmr_explorer_view.h"
 #include "climate_gmr.h"
@@ -740,7 +744,7 @@ static void open_communication(lv_event_t *event)
 static void create_settings(void)
 {
     settings_screen=container(NULL,BACKGROUND,LV_FLEX_FLOW_COLUMN);
-    /* Navigation plus Energy rows exceed the 448 px canvas: scroll, keep Apply reachable. */
+    /* Navigation plus Energy rows exceed the available height: scroll, keep Apply reachable. */
     lv_obj_add_flag(settings_screen,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(settings_screen,LV_DIR_VER);
     lv_obj_t *header=container(settings_screen,HEADER,LV_FLEX_FLOW_ROW);
@@ -914,24 +918,43 @@ static bool dashboard_create(void *context)
     lv_obj_set_style_pad_all(views[d->page],0,0);
     lv_obj_set_style_pad_gap(views[d->page],0,0);
     lv_obj_t *canvas = container(views[d->page], BACKGROUND, LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_size(canvas, 800, 448);
+    lv_obj_set_size(canvas, lv_pct(100), lv_pct(100));
     lv_obj_set_style_pad_all(canvas, 0, 0);
     lv_obj_set_style_pad_gap(canvas, 0, 0);
-    /* 448 logical rows mapped to 480 native rows, in LVGL 8.8 units. */
-    lv_obj_set_style_transform_scale_y(canvas, 274, 0);
     d->build(canvas);
     return true;
 }
+#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+static void refresh_water(bool force)
+{
+    static uint32_t revision;
+    static gmr_water_state_t state;
+    uint64_t now;
+    gmr_water_t water={0};
+    if(energy_clock && energy_clock(&now))water=gmr_water_read(now);
+    if(force||revision!=water.revision||state!=water.state){
+        water_overview_snapshot(&water);
+        revision=water.revision;
+        state=water.state;
+    }
+}
+#endif
 static void dashboard_activate(void *context)
 {
     const dashboard_context_t *d=context;
     if(lv_screen_active()!=views[d->page])lv_screen_load(views[d->page]);
     if(d->page==ENERGY_PAGE)energy_live_select(true);
+#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    if(d->page==WATER_PAGE)refresh_water(true);
+#endif
 }
 static void dashboard_update(void *context,uint32_t tick)
 {
     const dashboard_context_t *d=context;
     if(d->page==DIAGNOSTICS_PAGE)gmr_explorer_view_update(tick);
+#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    if(d->page==WATER_PAGE)refresh_water(false);
+#endif
 }
 static void dashboard_deactivate(void *context)
 {

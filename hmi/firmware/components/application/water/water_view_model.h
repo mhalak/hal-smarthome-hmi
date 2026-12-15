@@ -19,7 +19,7 @@ typedef struct {
 } water_filter_t;
 typedef struct { const char *date,*description; } water_service_t;
 typedef struct {
-    water_reading_t flow_lpm,total_m3,month_m3;
+    water_reading_t flow_lpm,total_m3,month_m3,today_m3,year_m3;
     water_valve_t valve;
     const char *softener_status;
     water_filter_t filters[3];

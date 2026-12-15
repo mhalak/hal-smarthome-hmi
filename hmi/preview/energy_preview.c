@@ -1,5 +1,5 @@
 /* Host preview: render the Energy Overview with the real view code and the
- * bench scenarios into raw BGRX frames (800 x 448), one file per scenario.
+ * bench scenarios into raw BGRX frames (800 x 480), one file per scenario.
  * Not firmware; see hmi/preview/README.md. */
 #include <math.h>
 #include <stdio.h>
@@ -13,7 +13,7 @@
 #include "energy_overview.h"
 #include "energy_bench_scenarios.h"
 
-enum { W = 800, H = 448 };
+enum { W = 800, H = 480 };
 static uint8_t frame[W * H * 4];
 static uint8_t previous[W * H * 4];
 
@@ -31,7 +31,7 @@ static void flush(lv_display_t *display, const lv_area_t *area, uint8_t *pixels)
     (void)pixels;
     flush_count++;
     flushed_px+=lv_area_get_size(area);
-    if(area->x1<=700&&area->x2>=60&&area->y1<=400&&area->y2>=335)flushed_plot=true;
+    if(area->x1<=700&&area->x2>=60&&area->y1<=428&&area->y2>=346)flushed_plot=true;
     lv_display_flush_ready(display);
 }
 static void reset_flushed(void){flushed_px=0;flush_count=0;flushed_plot=false;}
@@ -54,15 +54,19 @@ static bool offline_frame(const char *prefix,lv_display_t *display,lv_obj_t *vie
     lv_obj_invalidate(view);
     lv_tick_inc(100);
     lv_refr_now(display);
-    if(color_count(40,64,124,148,0x1D2835)<1000 ||
-       color_count(40,179,124,263,0x1D2835)<1000 ||
-       color_count(277,105,387,217,0x202D3A)<1000 ||
-       color_count(45,108,120,139,0xA9BCCB)<10 ||
-       color_count(45,223,120,254,0xA9BCCB)<10 ||
-       color_count(282,174,382,205,0xA9BCCB)<10 ||
-       color_count(12,53,429,273,0xEDC35B)>0 ||
-       color_count(12,53,429,273,0x65D2A7)>0 ||
-       color_count(12,53,429,273,0x49BDE9)>0){
+    if(color_count(0,H-1,W,H,0x202B37)!=W){
+        fprintf(stderr,"Energy footer does not cover the last display row (%s)\n",name);
+        return false;
+    }
+    if(color_count(40,72,124,156,0x1D2835)<1000 ||
+       color_count(40,187,124,271,0x1D2835)<1000 ||
+       color_count(277,113,387,225,0x202D3A)<1000 ||
+       color_count(45,116,120,147,0xA9BCCB)<10 ||
+       color_count(45,231,120,262,0xA9BCCB)<10 ||
+       color_count(282,182,382,213,0xA9BCCB)<10 ||
+       color_count(12,61,429,281,0xEDC35B)>0 ||
+       color_count(12,61,429,281,0x65D2A7)>0 ||
+       color_count(12,61,429,281,0x49BDE9)>0){
         fprintf(stderr,"Offline flow nodes or muted values missing, or active colors present (%s)\n",name);
         return false;
     }
@@ -153,7 +157,7 @@ static bool within(const char *what,uint32_t px,uint32_t budget)
 }
 
 /* The device redraws only what changed (#96). Budgets in pixels; the flow card
- * alone is about 94 000, the screen 358 400. */
+ * alone is about 101 000, the screen 384 000. */
 enum { PULSE_STEP_BUDGET=25000, VALUE_UPDATE_BUDGET=60000, HISTORY_STEP_BUDGET=12000 };
 static bool incremental_frames(lv_display_t *display,lv_obj_t *view,bool battery,bool solar)
 {
@@ -225,8 +229,8 @@ static bool partial_frame(const char *prefix,lv_display_t *display,lv_obj_t *vie
     energy_bench_scenario(1,&d);
     energy_overview_render(&d);
     redraw(display,view,100);
-    const bool ok=color_count(30,54,134,158,0xEDC35B)==0 &&
-                  color_count(30,169,134,273,0x65D2A7)>100;
+    const bool ok=color_count(30,62,134,166,0xEDC35B)==0 &&
+                  color_count(30,177,134,281,0x65D2A7)>100;
     energy_overview_configure_power(true,true,true);
     if(!ok){
         fprintf(stderr,"Partial binding: Solar not muted or Grid not shown\n");
@@ -245,7 +249,7 @@ static bool battery_frames(const char *prefix,lv_display_t *display,lv_obj_t *vi
     energy_bench_scenario(0,&d);
     energy_overview_render(&d);
     redraw(display,view,100);
-    if(color_count(300,62,384,95,0x1D2835)!=0||color_count(12,53,429,273,0xA6A0FA)!=0){
+    if(color_count(300,70,384,103,0x1D2835)!=0||color_count(12,61,429,281,0xA6A0FA)!=0){
         fprintf(stderr,"Battery disabled but its node is drawn\n");
         return false;
     }
@@ -254,8 +258,8 @@ static bool battery_frames(const char *prefix,lv_display_t *display,lv_obj_t *vi
     energy_bench_scenario(1,&d);
     energy_overview_render(&d);
     redraw(display,view,100);
-    const bool ok=color_count(300,62,384,95,0x1D2835)>500 &&
-                  color_count(12,53,429,273,0xA6A0FA)==0;
+    const bool ok=color_count(300,70,384,103,0x1D2835)>500 &&
+                  color_count(12,61,429,281,0xA6A0FA)==0;
     energy_overview_configure_battery(false);
     if(!ok){
         fprintf(stderr,"Battery enabled without data: node missing or shown as live\n");
@@ -273,13 +277,13 @@ static bool status_frame(const char *prefix,lv_display_t *display,lv_obj_t *view
     energy_bench_scenario(3,&d);
     energy_overview_render(&d);
     redraw(display,view,100);
-    const bool ok=color_count(30,54,134,158,0xEDAA53)>100 &&
-                  color_count(30,54,134,158,0xE5534B)==0 &&
-                  color_count(30,169,134,273,0xE5534B)>100 &&
-                  color_count(30,169,134,273,0xEDAA53)==0 &&
-                  color_count(260,90,404,232,0x6B7C8D)>100 &&
-                  color_count(260,90,404,232,0xEDAA53)==0 &&
-                  color_count(260,90,404,232,0xE5534B)==0;
+    const bool ok=color_count(30,62,134,166,0xEDAA53)>100 &&
+                  color_count(30,62,134,166,0xE5534B)==0 &&
+                  color_count(30,177,134,281,0xE5534B)>100 &&
+                  color_count(30,177,134,281,0xEDAA53)==0 &&
+                  color_count(260,98,404,240,0x6B7C8D)>100 &&
+                  color_count(260,98,404,240,0xEDAA53)==0 &&
+                  color_count(260,98,404,240,0xE5534B)==0;
     if(!ok){
         fprintf(stderr,"Source status not visible: offline, invalid or no-data ring missing\n");
         return false;
@@ -290,6 +294,26 @@ static bool status_frame(const char *prefix,lv_display_t *display,lv_obj_t *view
 /* Solar plant hidden in Energy settings: no solar colour anywhere below the
  * header (node, link, chart legend/series, footer counter), and the grid
  * node sits on the junction row. */
+/* Physical circle on the 7-inch panel. The framebuffer must be taller
+ * than wide because 448 vertical design units occupy 480 hardware rows. */
+static bool round_on_panel(int cx,int cy,int radius)
+{
+    int left=W,right=0,top=H,bottom=0;
+    for(int y=cy-radius-9;y<=cy+radius+9;y++){
+        for(int x=cx-radius-2;x<=cx+radius+2;x++){
+            /* Exclude the horizontal link and its pulse markers. */
+            if(abs(y-cy)<=4||color_count(x,y,x+1,y+1,0x151E28))continue;
+            if(x<left)left=x;
+            if(x>right)right=x;
+            if(y<top)top=y;
+            if(y>bottom)bottom=y;
+        }
+    }
+    const int w=right-left+1,h=bottom-top+1;
+    printf("Node at %d,%d occupies %d x %d pixels\n",cx,cy,w,h);
+    return abs(w-2*radius)<=4 && abs(448*h-480*w)<=448*2;
+}
+
 static bool solar_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
 {
     energy_display_data_t d;
@@ -297,14 +321,15 @@ static bool solar_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
     energy_bench_scenario(1,&d);
     energy_overview_render(&d);
     redraw(display,view,100);
+    if(!round_on_panel(82,169,44)||!round_on_panel(332,169,64))return false;
     /* Grid is the only source: one direct link in grid colour, no junction and no
      * separate house segment. */
     const bool ok=color_count(0,45,W,H,0xEDC35B)==0 &&
-                  color_count(30,110,134,212,0x65D2A7)>100 &&
-                  color_count(214,151,234,171,0xD1DCE6)==0 &&
-                  color_count(130,150,268,172,0x49BDE9)==0 &&
-                  color_count(230,155,268,167,0x65D2A7)>50 &&
-                  color_count(30,169,134,273,0x1D2835)<color_count(30,110,134,212,0x1D2835);
+                  color_count(30,118,134,220,0x65D2A7)>100 &&
+                  color_count(214,159,234,179,0xD1DCE6)==0 &&
+                  color_count(130,158,268,180,0x49BDE9)==0 &&
+                  color_count(230,163,268,175,0x65D2A7)>50 &&
+                  color_count(30,177,134,281,0x1D2835)<color_count(30,118,134,220,0x1D2835);
     energy_overview_configure_solar(true);
     if(!ok){
         fprintf(stderr,"Solar hidden: solar colour drawn, grid not centred or link not direct\n");
@@ -323,7 +348,7 @@ static unsigned link_pulses(lv_display_t *display,lv_obj_t *view,uint32_t limit_
     energy_bench_scenario(1,&d);
     energy_overview_render(&d);
     redraw(display,view,100);
-    return color_count(130,150,268,172,0xFFFFFF);
+    return color_count(130,158,268,180,0xFFFFFF);
 }
 
 static bool density_frames(const char *prefix,lv_display_t *display,lv_obj_t *view)
@@ -357,7 +382,7 @@ static bool first_hour_frame(const char *prefix,lv_display_t *display,lv_obj_t *
     d.history_span=ENERGY_SPAN_1H;
     energy_overview_render(&d);
     redraw(display,view,100);
-    const bool ok=color_count(760,325,784,408,0x49BDE9)>15 && color_count(60,325,750,408,0x49BDE9)==0;
+    const bool ok=color_count(760,341,784,430,0x49BDE9)>15 && color_count(60,341,750,430,0x49BDE9)==0;
     if(!ok){
         fprintf(stderr,"First live slot not shown as a dot at Now\n");
         return false;
@@ -399,8 +424,8 @@ static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *v
     d.history_span=ENERGY_SPAN_1H;
     energy_overview_render(&d);
     redraw(display,view,100);
-    bool ok=color_count(52,325,62,408,0x49BDE9)>0 && color_count(762,325,772,408,0x49BDE9)>0;
-    for(int32_t x=52;x<772&&ok;x+=15)ok=color_count(x,325,x+15,408,0x49BDE9)>0;
+    bool ok=color_count(52,341,62,430,0x49BDE9)>0 && color_count(762,341,772,430,0x49BDE9)>0;
+    for(int32_t x=52;x<772&&ok;x+=15)ok=color_count(x,341,x+15,430,0x49BDE9)>0;
     if(!ok){
         fprintf(stderr,"1 h time base does not span the chart\n");
         return false;
@@ -467,9 +492,9 @@ static bool phases_amps_frame(const char *prefix,lv_display_t *display,lv_obj_t 
     energy_overview_render(&d);
     redraw(display,view,100);
     const uint32_t colors[]={0xF08A5D,0xE77FB3,0xB8D86B};
-    bool ok=color_count(52,325,772,408,0xE5534B)>100 &&
-            color_count(52,325,772,408,0x49BDE9)==0 && color_count(52,325,772,408,0x65D2A7)==0;
-    for(size_t i=0;i<3;i++)ok=ok&&color_count(52,325,772,408,colors[i])>50&&
+    bool ok=color_count(52,341,772,430,0xE5534B)>100 &&
+            color_count(52,341,772,430,0x49BDE9)==0 && color_count(52,341,772,430,0x65D2A7)==0;
+    for(size_t i=0;i<3;i++)ok=ok&&color_count(52,341,772,430,colors[i])>50&&
                               color_count(470,108,780,186,colors[i])>20;
     energy_overview_select_unit(false);
     if(!ok){
@@ -568,6 +593,17 @@ int main(int argc, char **argv)
     lv_screen_load(view);
     if(!offline_frame(prefix,display,view,"offline_boot"))return 1;
 
+    /* Resolve physical pointer coordinates through LVGL after layout. */
+    lv_point_t kw={706,71},amps={754,71},flow={220,285},centre={220,170};
+    lv_obj_t *kw_button=lv_indev_search_obj(view,&kw);
+    lv_obj_t *amp_button=lv_indev_search_obj(view,&amps);
+    lv_obj_t *flow_button=lv_indev_search_obj(view,&flow);
+    if(!kw_button||!amp_button||kw_button==amp_button||
+       !flow_button||flow_button==view||flow_button!=lv_indev_search_obj(view,&centre)){
+        fprintf(stderr,"Energy touch targets do not match the native layout\n");
+        return 1;
+    }
+
     energy_overview_configure_power(true,true,true);
     for (unsigned i = 0; i < ENERGY_BENCH_SCENARIO_COUNT; i++) {
         energy_display_data_t d;
@@ -578,6 +614,8 @@ int main(int argc, char **argv)
         lv_obj_invalidate(view);
         lv_tick_inc(100);
         lv_refr_now(display);
+        if(i==0 && (!round_on_panel(82,113,44)||!round_on_panel(342,113,44)||
+                    !round_on_panel(342,228,52)))return 1;
         char path[256];
         snprintf(path, sizeof path, "%s_%u.bgrx", prefix, i);
         FILE *f = fopen(path, "wb");

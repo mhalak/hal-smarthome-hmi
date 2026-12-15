@@ -1,5 +1,6 @@
 #include "communication_mqtt_session.h"
 
+#include "communication_water.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -152,6 +153,9 @@ comm_mqtt_frag_result_t comm_mqtt_session_fragment(comm_mqtt_session_t *s, const
         s->total = total;
         s->received = 0;
         size_t limit = COMM_MQTT_MAX_PAYLOAD;
+#if HMI_WATER_LIVE
+        if(s->topic_ok && !strcmp(s->topic,WATER_TOPIC))limit=COMM_MQTT_ENERGY_PAYLOAD;
+#endif
         if (s->energy_topic && s->topic_ok && !strcmp(s->topic, s->energy_topic)) limit = COMM_MQTT_ENERGY_PAYLOAD;
         if (s->manifest_enabled && s->topic_ok) {
             for (int k = 4; k < 8; ++k)

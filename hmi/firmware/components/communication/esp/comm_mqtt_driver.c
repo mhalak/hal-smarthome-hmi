@@ -27,8 +27,13 @@
 
 #include "communication_adapter_c.h"
 #include "comm_service_internal.h"
+#include "../src/communication_water.h"
 
 static const char *TAG = "comm_mqtt";
+#if HMI_WATER_LIVE
+static int water_sub_id=-1;
+static unsigned water_count;
+#endif
 
 static const comm_settings_t *s_settings;
 static comm_mqtt_session_t s_session;           /* guarded by comm_service_lock() */
@@ -53,6 +58,9 @@ static void session_lost(bool wifi_lost)
     atomic_store(&s_broker_connected, false);
     if (wifi_lost) s_wifi_ready = false;
     comm_mqtt_session_end(&s_session);
+#if HMI_WATER_LIVE
+    gmr_water_store(NULL,comm_service_now_ms());
+#endif
     comm_adapter_on_mqtt_connection(comm_service_now_ms(), false);
     comm_service_unlock();
 }
@@ -76,6 +84,11 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             comm_mqtt_session_subscribe_sent(&s_session, i, msg_id);
             comm_service_unlock();
         }
+#if HMI_WATER_LIVE
+        /* An optional subscription. Water denial must not disable Energy. */
+        water_sub_id=esp_mqtt_client_subscribe_single(ev->client,WATER_TOPIC,0);
+        if(water_sub_id<0)ESP_LOGW(TAG,"HMI_WATER subscription=failed");
+#endif
         break;
     }
     case MQTT_EVENT_SUBSCRIBED: {
@@ -83,6 +96,14 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * codes, a refusal goes unnoticed here and shows as a silent topic: stale, never wrong. */
         const bool granted = !(ev->data_len > 0 && ev->data && (uint8_t)ev->data[0] == 0x80);
         comm_service_lock();
+#if HMI_WATER_LIVE
+        if(water_sub_id>=0 && ev->msg_id==water_sub_id){
+            water_sub_id=-1;
+            comm_service_unlock();
+            ESP_LOGI(TAG,"HMI_WATER subscription=%s",granted?"granted":"refused");
+            break;
+        }
+#endif
         const comm_mqtt_sub_state_t st = comm_mqtt_session_on_suback(&s_session, ev->msg_id, granted);
         if (st == COMM_MQTT_SUB_READY) comm_adapter_on_mqtt_connection(comm_service_now_ms(), true);
         comm_service_unlock();
@@ -98,6 +119,19 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (comm_mqtt_session_fragment(&s_session, ev->topic, (size_t)ev->topic_len, (const uint8_t *)ev->data,
                                        (size_t)ev->data_len, (size_t)ev->current_data_offset,
                                        (size_t)ev->total_data_len, ev->retain, &msg) == COMM_MQTT_FRAG_MESSAGE) {
+#if HMI_WATER_LIVE
+            if(!strcmp(msg.topic,WATER_TOPIC)){
+                const uint64_t now=comm_service_now_ms();
+                const bool ok=comm_adapter_on_mqtt_message(now,msg.topic,msg.payload,msg.length,msg.retained);
+                const gmr_water_t w=gmr_water_read(now);
+                comm_service_unlock();
+                if(ok)water_count++;
+                if(!ok||water_count<=4||water_count%60==0)
+                    ESP_LOGI(TAG,"HMI_WATER accepted=%u count=%u valid=%u leak=%u",
+                             (unsigned)ok,water_count,(unsigned)w.valid,(unsigned)w.leak);
+                break;
+            }
+#endif
             comm_adapter_on_mqtt_message(comm_service_now_ms(), msg.topic, msg.payload, msg.length, msg.retained);
             have_reply = comm_adapter_take_mqtt_reply(&reply);
             reply_generation = comm_mqtt_session_generation(&s_session);   /* same lock as the request */
