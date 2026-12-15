@@ -1,4 +1,4 @@
-"""The default polish scope is three pages; optional pages are independently opt-in."""
+"""Base builds have three pages. Live also enables Water."""
 from pathlib import Path
 import itertools
 import os
@@ -20,7 +20,9 @@ class ProductPageScopeTests(unittest.TestCase):
             self.assertIsNotNone(match, flag)
             self.assertEqual(re.findall(r"^\s*default (.+)$", match[1], re.M), ["n"])
             for path in (ROOT / "hmi/firmware").glob("sdkconfig*.defaults"):
-                self.assertNotIn(f"CONFIG_HMI_ENABLE_{flag}=y", path.read_text())
+                expected = flag == "WATER" and path.name == "sdkconfig.live.defaults"
+                self.assertEqual(f"CONFIG_HMI_ENABLE_{flag}=y" in path.read_text().splitlines(),
+                                 expected, (path.name, flag))
 
     def test_registry_all_flag_combinations(self):
         source = (GUI / "product_ui.c").read_text()
