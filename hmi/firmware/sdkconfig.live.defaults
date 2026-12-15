@@ -1,5 +1,6 @@
 # Opt-in live MQTT telemetry only; installation configuration lives in NVS.
 CONFIG_HMI_COMM_ENABLE=y
+CONFIG_HMI_ENABLE_WATER=y
 CONFIG_HMI_LIVE_TELEMETRY_ONLY=y
 # Pair 25 ms Energy animation with the display-only 5 ms refresh timer (#116).
 CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS=25

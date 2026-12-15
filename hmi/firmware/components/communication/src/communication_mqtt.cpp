@@ -1,4 +1,5 @@
 #include "communication_mqtt.h"
+#include "communication_water.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -105,6 +106,19 @@ bool MqttBackend::on_message(Core &core, comm_diagnostics_t &diag, uint64_t now_
         diag.mqtt_messages++;
         return accepted_named;
     }
+#if HMI_WATER_LIVE
+    // Independent source. Never feed an Energy heartbeat or stage a named reply.
+    if(topic && !strcmp(topic,WATER_TOPIC)){
+        diag.mqtt_messages++;
+        if(retained){diag.mqtt_retained_ignored++;return false;}
+        gmr_water_t w{};
+        const bool ok=water_parse(payload,length,&energy_scratch_,&w);
+        gmr_water_store(ok?&w:nullptr,now_ms);
+        if(ok)diag.updates_accepted++;
+        else {diag.mqtt_bad_payload++;diag.updates_rejected++;}
+        return ok;
+    }
+#endif
     const uint32_t accepted_before = diag.updates_accepted;
     const bool accepted = dispatch(core, diag, now_ms, topic, payload, length, retained);
     if (core.flush(now_ms)) return accepted;

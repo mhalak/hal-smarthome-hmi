@@ -15,3 +15,12 @@ idf_component_register(
     PRIV_INCLUDE_DIRS "diagnostics" "energy" "water" "heating" "vrf" "cabinet" "climate_shared" "navigation"
     PRIV_REQUIRES lvgl__lvgl configuration gmr diagnostics heap
 )
+
+# Optional manual setting for the read-only pressure regulator label.
+if(DEFINED HMI_WATER_SETPOINT_BAR AND NOT HMI_WATER_SETPOINT_BAR STREQUAL "")
+    if(NOT HMI_WATER_SETPOINT_BAR MATCHES "^[0-9][0-9]?([.][0-9])?$")
+        message(FATAL_ERROR "HMI_WATER_SETPOINT_BAR must be a numeric value in bar")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        "HMI_WATER_SETPOINT_BAR=${HMI_WATER_SETPOINT_BAR}")
+endif()

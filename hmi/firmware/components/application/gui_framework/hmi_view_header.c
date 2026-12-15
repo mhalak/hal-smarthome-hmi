@@ -1,4 +1,5 @@
 #include "hmi_view_header.h"
+#include "hmi_panel_geometry.h"
 #include <stdbool.h>
 
 /* Geometry from the 800 x 480 reference artwork. Touch targets stay at
@@ -17,6 +18,7 @@ static lv_obj_t *header_label(lv_obj_t *header, const char *text, uint32_t color
                               const lv_font_t *font, int32_t x)
 {
     lv_obj_t *item = lv_label_create(header);
+    hmi_panel_glyph(item);
     lv_label_set_text(item, text);
     lv_obj_set_style_text_color(item, lv_color_hex(color), 0);
     lv_obj_set_style_text_font(item, font, 0);
@@ -34,6 +36,7 @@ static void header_button(lv_obj_t *header, const char *symbol, int32_t x, int32
     lv_obj_set_style_bg_color(button, lv_color_hex(PRESSED), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
     lv_obj_t *glyph = lv_label_create(button);
+    hmi_panel_glyph(glyph);
     lv_label_set_text(glyph, symbol);
     lv_obj_set_style_text_color(glyph, lv_color_hex(TEXT), 0);
     lv_obj_set_style_text_font(glyph, &lv_font_montserrat_20, 0);
@@ -69,7 +72,7 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
     header_button(header, LV_SYMBOL_LEFT, 0, TOUCH, actions->navigate, actions->previous);
     if (actions->page_names && actions->page_icons && page_count) {
         if (actions->connectivity) {
-            /* Reserved left slots stay clear of the centred navigation at 3–6 pages. */
+            /* Reserved left slots stay clear of the centred navigation at 3â€“6 pages. */
             actions->connectivity->wifi = header_label(header, LV_SYMBOL_WIFI, ONLINE, &lv_font_montserrat_18, 52);
             actions->connectivity->mqtt = header_label(header, LV_SYMBOL_REFRESH " MQTT", ONLINE, &lv_font_montserrat_12, 80);
             hmi_view_header_set_connectivity(actions->connectivity, false, false);

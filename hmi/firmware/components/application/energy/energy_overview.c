@@ -1,9 +1,12 @@
 /* Energy Overview V3 (hmi/docs/design/energy_overview_v3.md).
- * Geometry follows the 800 x 448 logical layout derived from the reference artwork in hmi/assets/design:
+ * Geometry follows the native 800 x 480 layout derived from the reference artwork in hmi/assets/design:
  * coordinates below are design (screen) pixels; the body starts under the
  * 43 px shared header. Presentation rules live in energy_overview_model.h.
  */
 #include "energy_overview.h"
+#include "energy_roboto.inc"
+#include "hmi_view_header.h"
+#include "hmi_panel_geometry.h"
 #include "energy_events.h"
 #include <stdlib.h>
 #include "energy_overview_model.h"
@@ -39,9 +42,14 @@ enum {
 };
 static const uint32_t phase_colors[ENERGY_PHASES]={C_L1,C_L2,C_L3};
 enum { HOUSE_LABEL_W=100 };
-enum { HEADER_H=43, BODY_W=800, BODY_H=448-HEADER_H, ROWS=12, ROW_H=35 };
+enum {
+    HEADER_H=HMI_VIEW_HEADER_HEIGHT, BODY_W=800, BODY_H=480-HEADER_H,
+    CARD_TOP=51, CARD_H=240, ROWS=12, ROW_H=35,
+    CHART_TOP=CARD_TOP+CARD_H+7, CHART_H=144, LEGEND_Y=CHART_TOP+19,
+    FOOT_TOP=CHART_TOP+CHART_H+6, FOOT_H=480-FOOT_TOP, FOOT_TEXT=FOOT_TOP+21
+};
 /* Plot area of the 24-hour chart. */
-enum { PLOT_L=52, PLOT_R=772, PLOT_T=330, PLOT_B=406 };
+enum { PLOT_L=52, PLOT_R=772, PLOT_T=CHART_TOP+48, PLOT_B=FOOT_TOP-20 };
 /* Top-right card: CONSUMERS in kW, PHASES in A. Phase rows: first row
  * top, row pitch and bar width. */
 enum { PHASE_ROW_Y=86, PHASE_ROW_H=35, PHASE_BAR_W=303 };
@@ -111,14 +119,15 @@ static void polyline(lv_layer_t *l,const pt_t *p,size_t n,uint32_t color,int32_t
 static void arrow(lv_layer_t *l,pt_t tip,int dx,int dy,uint32_t color)
 {
     const int32_t len=13,half=8,x=origin.x1+tip.x,y=origin.y1+tip.y;
-    if(!visible(l,energy_triangle_box(x,y,x-dx*len-dy*half,y-dy*len-dx*half,x-dx*len+dy*half,y-dy*len+dx*half)))return;
+    const int32_t tip_y=y-dy*hmi_panel_height(len),wing=dx*hmi_panel_height(half);
+    if(!visible(l,energy_triangle_box(x,y,x-dx*len-dy*half,tip_y-wing,x-dx*len+dy*half,tip_y+wing)))return;
     lv_draw_triangle_dsc_t d;
     lv_draw_triangle_dsc_init(&d);
     d.color=lv_color_hex(color);
     d.opa=LV_OPA_COVER;
     d.p[0].x=x; d.p[0].y=y;
-    d.p[1].x=x-dx*len-dy*half; d.p[1].y=y-dy*len-dx*half;
-    d.p[2].x=x-dx*len+dy*half; d.p[2].y=y-dy*len+dx*half;
+    d.p[1].x=x-dx*len-dy*half; d.p[1].y=tip_y-wing;
+    d.p[2].x=x-dx*len+dy*half; d.p[2].y=tip_y+wing;
     lv_draw_triangle(l,&d);
 }
 
@@ -140,7 +149,8 @@ static void rect(lv_layer_t *l,int32_t x,int32_t y,int32_t w,int32_t h,int32_t r
 
 static void circle(lv_layer_t *l,pt_t c,int32_t r,uint32_t fill,uint32_t border,int32_t width)
 {
-    rect(l,c.x-r,c.y-r,2*r+1,2*r+1,LV_RADIUS_CIRCLE,fill,LV_OPA_COVER,border,width);
+    const int32_t h=r<=5?hmi_panel_height(2*r+1):2*r+1;
+    rect(l,c.x-r,c.y-r,2*r+1,h,LV_RADIUS_CIRCLE,fill,LV_OPA_COVER,border,width);
 }
 
 static void arc(lv_layer_t *l,pt_t c,int32_t radius,int32_t width,
@@ -241,21 +251,22 @@ static void house_icon(lv_layer_t *l,pt_t c,uint32_t color)
 
 /* ---- flow diagram ------------------------------------------------------- */
 
-static const pt_t PV_C={82,105},GRID_C={82,220},BAT_C={342,105};
+enum { FLOW_TOP=113, FLOW_MID=169, FLOW_BOTTOM=228 };
+static const pt_t PV_C={82,FLOW_TOP},GRID_C={82,FLOW_BOTTOM},BAT_C={342,FLOW_TOP};
 /* Without the solar plant, the grid node moves to the junction row. */
-static const pt_t GRID_SOLO_C={82,161};
-static const pt_t HOUSE_BAT_C={342,220},HOUSE_C={332,161},JUNCTION={224,161};
+static const pt_t GRID_SOLO_C={82,FLOW_MID};
+static const pt_t HOUSE_BAT_C={342,FLOW_BOTTOM},HOUSE_C={332,FLOW_MID},JUNCTION={224,FLOW_MID};
 
 /* Links of the flow diagram (design coordinates). Pulses run along them. */
-static const pt_t PV_PATH[]={{125,105},{180,105},{180,161},{224,161}};
-static const pt_t GRID_PATH[]={{125,220},{180,220},{180,161},{224,161}};
+static const pt_t PV_PATH[]={{125,FLOW_TOP},{180,FLOW_TOP},{180,FLOW_MID},{224,FLOW_MID}};
+static const pt_t GRID_PATH[]={{125,FLOW_BOTTOM},{180,FLOW_BOTTOM},{180,FLOW_MID},{224,FLOW_MID}};
 /* Grid as the only source: a direct link to the house. */
-static const pt_t GRID_DIRECT[]={{125,161},{275,161}};
+static const pt_t GRID_DIRECT[]={{125,FLOW_MID},{275,FLOW_MID}};
 /* Solar hidden, battery shown: a straight grid link to the bus. */
-static const pt_t GRID_TO_BUS[]={{125,161},{224,161}};
-static const pt_t BAT_PATH[]={{299,105},{224,105},{224,161}};
-static const pt_t LOAD_BAT[]={{290,220},{224,220},{224,161}};
-static const pt_t LOAD_SOLAR[]={{275,161},{224,161}};
+static const pt_t GRID_TO_BUS[]={{125,FLOW_MID},{224,FLOW_MID}};
+static const pt_t BAT_PATH[]={{299,FLOW_TOP},{224,FLOW_TOP},{224,FLOW_MID}};
+static const pt_t LOAD_BAT[]={{290,FLOW_BOTTOM},{224,FLOW_BOTTOM},{224,FLOW_MID}};
+static const pt_t LOAD_SOLAR[]={{275,FLOW_MID},{224,FLOW_MID}};
 #define PATH(p,link,offset) {p,sizeof p/sizeof *p,s->flows.link,s->spacing_##link,offset}
 typedef struct { const pt_t *p; size_t n; energy_flow_t flow; uint32_t spacing,offset; } path_t;
 
@@ -398,6 +409,68 @@ static void animate_flow(lv_timer_t *timer)
     pulse_pending=true;
 }
 
+/* Correct one node, including its icon and every ring segment, around its
+ * own centre. Narrow pulse damage needs only the intersecting columns.
+ * No page, label, plot or touch coordinate is transformed here. */
+static void draw_node(lv_layer_t *parent,pt_t c,int32_t radius,
+                      void (*paint)(lv_layer_t *,pt_t))
+{
+    const int32_t x=origin.x1+c.x,y=origin.y1+c.y,r=radius+2;
+    const int32_t ry=hmi_panel_height(r)+1;
+    if(!visible(parent,(energy_box_t){x-r,y-ry,x+r,y+ry}))return;
+    lv_area_t area={x-r,y-r,x+r,y+r};
+    /* Preserve edge coverage across the clip boundary. */
+    if(area.x1<parent->_clip_area.x1-3)area.x1=parent->_clip_area.x1-3;
+    if(area.x2>parent->_clip_area.x2+3)area.x2=parent->_clip_area.x2+3;
+    lv_layer_t *node=lv_draw_layer_create(parent,LV_COLOR_FORMAT_ARGB8888,&area);
+    if(!node){
+        paint(parent,c);
+        return;
+    }
+    paint(node,c);
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src=node;
+    d.pivot.y=r;
+    d.scale_y=HMI_ASPECT_Y;
+    /* The primitives already have antialiased edges. Resampling them with
+     * interpolation can round differently at partial redraw boundaries. */
+    d.antialias=0;
+    lv_draw_layer(parent,&d,&area);
+}
+
+static void paint_solar(lv_layer_t *l,pt_t c)
+{
+    status_ring(l,c,44,3,state.status_pv,C_PV);
+    solar_icon(l,c,state.valid_pv?C_PV:C_MUTED);
+}
+static void paint_grid(lv_layer_t *l,pt_t c)
+{
+    status_ring(l,c,44,3,state.status_grid,C_GRID);
+    grid_icon(l,c,state.valid_grid?C_GRID:C_MUTED);
+}
+static void paint_battery(lv_layer_t *l,pt_t c)
+{
+    status_ring(l,c,44,3,state.status_battery,C_BATTERY);
+    battery_icon(l,c,state.valid_battery?C_BATTERY:C_MUTED,state.soc);
+}
+
+static void paint_house(lv_layer_t *l,pt_t house)
+{
+    const int32_t ring=state.battery?47:59;
+    /* House: filled disc, neutral track, then consumer segments. */
+    circle(l,house,ring,C_RING_FILL,C_RING_FILL,0);
+    /* The consumer ring track carries the house source status. */
+    if(state.status_house==ENERGY_SOURCE_NO_DATA)
+        for(int32_t a=0;a<360;a+=20)arc(l,house,ring+5,9,a,a+11,C_DASH);
+    else arc(l,house,ring+5,9,0,360,state.status_house==ENERGY_SOURCE_ONLINE||
+             state.status_house==ENERGY_SOURCE_NOT_SET?C_RING_TRACK:
+             status_color(state.status_house,C_RING_TRACK));
+    for(size_t i=0;i<state.segments;i++)
+        arc(l,house,ring+5,9,state.segment[i].a,state.segment[i].b,state.segment[i].color);
+    house_icon(l,house,state.valid_house?C_ICON:C_MUTED);
+}
+
 static void draw_flow(lv_layer_t *l)
 {
     const energy_flows_t f=state.flows;
@@ -414,8 +487,7 @@ static void draw_flow(lv_layer_t *l)
         polyline(l,pv,3,flow_color(f.pv,C_PV),3);
         if(f.pv==ENERGY_FLOW_TO_BUS)arrow(l,pv[3],1,0,C_PV);
         pulse(l,pv,4,f.pv,C_PV,phase,state.spacing_pv);
-        status_ring(l,PV_C,44,3,state.status_pv,C_PV);
-        solar_icon(l,PV_C,state.valid_pv?C_PV:C_MUTED);
+        draw_node(l,PV_C,45,paint_solar);
         polyline(l,grid,3,flow_color(f.grid,C_GRID),3);
         if(f.grid==ENERGY_FLOW_FROM_BUS)arrow(l,grid[0],-1,0,C_GRID);
         if(f.grid==ENERGY_FLOW_TO_BUS)arrow(l,grid[2],0,-1,C_GRID);
@@ -436,8 +508,7 @@ static void draw_flow(lv_layer_t *l)
         pulse(l,grid,2,f.grid,C_GRID,phase+28u,state.spacing_grid);
     }
     const pt_t grid_c=state.solar?GRID_C:GRID_SOLO_C;
-    status_ring(l,grid_c,44,3,state.status_grid,C_GRID);
-    grid_icon(l,grid_c,state.valid_grid?C_GRID:C_MUTED);
+    draw_node(l,grid_c,45,paint_grid);
     pt_t house=HOUSE_C;
     int32_t ring=59;
     if(state.battery){
@@ -461,20 +532,9 @@ static void draw_flow(lv_layer_t *l)
     if(state.solar||state.battery)
         circle(l,JUNCTION,5,flow_active(f)?C_JUNCTION:C_RIM,C_RIM,0);
     if(state.battery){
-        status_ring(l,BAT_C,44,3,state.status_battery,C_BATTERY);
-        battery_icon(l,BAT_C,state.valid_battery?C_BATTERY:C_MUTED,state.soc);
+        draw_node(l,BAT_C,45,paint_battery);
     }
-    /* House: filled disc, neutral track, then consumer segments. */
-    circle(l,house,ring,C_RING_FILL,C_RING_FILL,0);
-    /* The consumer ring track carries the house source status. */
-    if(state.status_house==ENERGY_SOURCE_NO_DATA)
-        for(int32_t a=0;a<360;a+=20)arc(l,house,ring+5,9,a,a+11,C_DASH);
-    else arc(l,house,ring+5,9,0,360,state.status_house==ENERGY_SOURCE_ONLINE||
-             state.status_house==ENERGY_SOURCE_NOT_SET?C_RING_TRACK:
-             status_color(state.status_house,C_RING_TRACK));
-    for(size_t i=0;i<state.segments;i++)
-        arc(l,house,ring+5,9,state.segment[i].a,state.segment[i].b,state.segment[i].color);
-    house_icon(l,house,state.valid_house?C_ICON:C_MUTED);
+    draw_node(l,house,ring+5,paint_house);
 }
 
 /* ---- history chart ---------------------------------------------------------- */
@@ -567,7 +627,7 @@ static void draw_current_chart(lv_layer_t *l)
 {
     const int32_t legend[]={345,479,628};
     for(size_t j=0;j<ENERGY_PHASES;j++)
-        line(l,(pt_t){legend[j],301},(pt_t){legend[j]+24,301},phase_colors[j],3);
+        line(l,(pt_t){legend[j],LEGEND_Y},(pt_t){legend[j]+24,LEGEND_Y},phase_colors[j],3);
     for(int32_t x=PLOT_L;x<=PLOT_R;x+=(PLOT_R-PLOT_L)/4)
         line(l,(pt_t){x,PLOT_T},(pt_t){x,PLOT_B},C_RIM,1);
     for(int32_t k=0;k<4;k++){
@@ -589,9 +649,9 @@ static void draw_chart(lv_layer_t *l)
         draw_current_chart(l);
         return;
     }
-    if(state.solar)line(l,(pt_t){345,301},(pt_t){369,301},state.valid_pv?C_PV:C_MUTED,3);
-    line(l,(pt_t){479,301},(pt_t){503,301},state.valid_house?C_HOUSE:C_MUTED,3);
-    line(l,(pt_t){628,301},(pt_t){652,301},state.valid_grid?C_GRID:C_MUTED,3);
+    if(state.solar)line(l,(pt_t){345,LEGEND_Y},(pt_t){369,LEGEND_Y},state.valid_pv?C_PV:C_MUTED,3);
+    line(l,(pt_t){479,LEGEND_Y},(pt_t){503,LEGEND_Y},state.valid_house?C_HOUSE:C_MUTED,3);
+    line(l,(pt_t){628,LEGEND_Y},(pt_t){652,LEGEND_Y},state.valid_grid?C_GRID:C_MUTED,3);
     for(int32_t x=PLOT_L;x<=PLOT_R;x+=(PLOT_R-PLOT_L)/4)
         line(l,(pt_t){x,PLOT_T},(pt_t){x,PLOT_B},C_RIM,1);
     for(int32_t k=0;k<4;k++){
@@ -617,20 +677,20 @@ static void draw_body(lv_event_t *e)
     lv_layer_t *l=lv_event_get_layer(e);
     lv_obj_get_coords(body,&origin);
     origin.y1-=HEADER_H;
-    if(drawn(l,10,51,421,224)){
-        rect(l,10,51,421,224,6,C_CARD,LV_OPA_COVER,C_RIM,1);
+    if(drawn(l,10,CARD_TOP,421,CARD_H)){
+        rect(l,10,CARD_TOP,421,CARD_H,6,C_CARD,LV_OPA_COVER,C_RIM,1);
         draw_flow(l);
     }
-    if(drawn(l,441,51,349,224)){
-        rect(l,441,51,349,224,6,C_CARD,LV_OPA_COVER,C_RIM,1);
-        if(state.unit==ENERGY_UNIT_A)rect(l,455,208,322,1,0,C_RIM,LV_OPA_COVER,C_RIM,0);
+    if(drawn(l,441,CARD_TOP,349,CARD_H)){
+        rect(l,441,CARD_TOP,349,CARD_H,6,C_CARD,LV_OPA_COVER,C_RIM,1);
+        if(state.unit==ENERGY_UNIT_A)rect(l,455,216,322,1,0,C_RIM,LV_OPA_COVER,C_RIM,0);
     }
-    if(drawn(l,10,282,780,135)){
-        rect(l,10,282,780,135,6,C_CARD,LV_OPA_COVER,C_RIM,1);
+    if(drawn(l,10,CHART_TOP,780,CHART_H)){
+        rect(l,10,CHART_TOP,780,CHART_H,6,C_CARD,LV_OPA_COVER,C_RIM,1);
         draw_chart(l);
         draw_events(l);
     }
-    if(drawn(l,0,423,800,25))rect(l,0,423,800,25,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
+    if(drawn(l,0,FOOT_TOP,BODY_W,FOOT_H))rect(l,0,FOOT_TOP,BODY_W,FOOT_H,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
 }
 
 /* ---- labels ----------------------------------------------------------------- */
@@ -730,9 +790,9 @@ static void fit_node_power(lv_obj_t *label, const char *text, const lv_font_t *p
     const int32_t width = lv_obj_get_style_width(label, 0) - 4;
     const lv_font_t *font = preferred;
     if (lv_text_get_width(text, (uint32_t)strlen(text), font, 0) > width)
-        font = &lv_font_montserrat_12;
+        font = &hmi_roboto_12;
     if (lv_text_get_width(text, (uint32_t)strlen(text), font, 0) > width)
-        font = &lv_font_montserrat_10;
+        font = &hmi_roboto_10;
     if (lv_obj_get_style_text_font(label, 0) != font)
         lv_obj_set_style_text_font(label, font, 0);
 }
@@ -967,7 +1027,8 @@ static void invalidate_link(const pt_t *points,size_t count)
 
 static void invalidate_node(pt_t c)
 {
-    invalidate_design(c.x-47,c.y-47,c.x+47,c.y+47);
+    const int32_t ry=hmi_panel_height(47)+1;
+    invalidate_design(c.x-47,c.y-ry,c.x+47,c.y+ry);
 }
 
 static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
@@ -997,9 +1058,9 @@ static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
         invalidate_design(JUNCTION.x-7,JUNCTION.y-7,JUNCTION.x+7,JUNCTION.y+7);
     /* Consumer rows are LVGL children. Their labels, visibility, color and
      * dimensions already invalidate the changed and removed rows. */
-    if(diff.mask&ENERGY_DIFF_CARD)invalidate_design(441,51,789,274);
+    if(diff.mask&ENERGY_DIFF_CARD)invalidate_design(441,CARD_TOP,789,CARD_TOP+CARD_H-1);
     if((diff.mask&ENERGY_DIFF_LEGEND)&&!(diff.mask&ENERGY_DIFF_CHART_ALL))
-        invalidate_design(340,295,658,307);
+        invalidate_design(340,LEGEND_Y-6,658,LEGEND_Y+6);
     if(diff.mask&ENERGY_DIFF_PULSES){
         invalidate_pulses(old);
         invalidate_pulses(now);
@@ -1007,10 +1068,11 @@ static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
     if(diff.mask&ENERGY_DIFF_RING){
         const pt_t c=now->battery?HOUSE_BAT_C:HOUSE_C;
         const int32_t r=(now->battery?47:59)+5+2;
-        invalidate_design(c.x-r,c.y-r,c.x+r,c.y+r);
+        const int32_t ry=hmi_panel_height(r)+1;
+        invalidate_design(c.x-r,c.y-ry,c.x+r,c.y+ry);
     }
     /* Chart card interior; series may be drawn past the plot edges by their width. */
-    enum { CHART_Y1=284, CHART_Y2=414, CHART_X2=PLOT_R+6 };
+    enum { CHART_Y1=CHART_TOP+2, CHART_Y2=PLOT_B+8, CHART_X2=PLOT_R+6 };
     if(diff.mask&ENERGY_DIFF_CHART_ALL){
         invalidate_design(10,CHART_Y1,789,CHART_Y2);
     }else if(diff.mask&ENERGY_DIFF_CHART_TAIL){
@@ -1067,10 +1129,10 @@ void energy_overview_render(const energy_display_data_t *d)
     set_text(bat_caption,"BATTERY",n.valid_battery?C_CAPTION:C_MUTED);
     n.soc=energy_battery_soc(d);
 
-    render_node(pv_value,pv_state,"SOLAR",d->pv,n.flows.pv,false,C_PV,&lv_font_montserrat_14);
-    render_node(grid_value,grid_state,"GRID",d->grid,n.flows.grid,true,C_GRID,&lv_font_montserrat_14);
+    render_node(pv_value,pv_state,"SOLAR",d->pv,n.flows.pv,false,C_PV,&hmi_roboto_14);
+    render_node(grid_value,grid_state,"GRID",d->grid,n.flows.grid,true,C_GRID,&hmi_roboto_14);
     render_node(house_value,house_state,"HOUSE",d->house,ENERGY_FLOW_IDLE,false,C_WHITE,
-                &lv_font_montserrat_18);
+                &hmi_roboto_18);
     /* Not online: the caption names the source status in its ring colour. */
     lv_obj_t *const status_labels[]={pv_state,grid_state,house_state};
     const uint8_t statuses[]={n.status_pv,n.status_grid,n.status_house};
@@ -1094,7 +1156,7 @@ void energy_overview_render(const energy_display_data_t *d)
     for(size_t i=0;i<4;i++)show(battery_labels[i],n.battery);
     if(n.battery){
         energy_format_node_power(s,sizeof s,d->battery,true);
-        fit_node_power(bat_value,s,&lv_font_montserrat_14);
+        fit_node_power(bat_value,s,&hmi_roboto_14);
         set_text(bat_value,s,n.valid_battery?C_BATTERY:C_MUTED);
         set_text(bat_state,energy_battery_state(d),n.valid_battery?C_BATTERY:
                  status_text_color(n.status_battery));
@@ -1186,9 +1248,9 @@ void energy_overview_create(lv_obj_t *parent)
     lv_display_add_event_cb(lv_obj_get_display(body),finish_refresh,LV_EVENT_REFR_READY,NULL);
     lv_obj_add_event_cb(body,draw_body,LV_EVENT_DRAW_MAIN,NULL);
 
-    const lv_font_t *f8=&lv_font_montserrat_8,*f10=&lv_font_montserrat_10;
-    const lv_font_t *f12=&lv_font_montserrat_12,*f14=&lv_font_montserrat_14;
-    const lv_font_t *f16=&lv_font_montserrat_16,*f18=&lv_font_montserrat_18;
+    const lv_font_t *f8=&hmi_roboto_8,*f10=&hmi_roboto_10;
+    const lv_font_t *f12=&hmi_roboto_12,*f14=&hmi_roboto_14;
+    const lv_font_t *f16=&hmi_roboto_16,*f18=&hmi_roboto_18;
     const lv_text_align_t mid=LV_TEXT_ALIGN_CENTER,left=LV_TEXT_ALIGN_LEFT,right=LV_TEXT_ALIGN_RIGHT;
 
     /* Flow nodes: value and caption under the icon. */
@@ -1210,7 +1272,7 @@ void energy_overview_create(lv_obj_t *parent)
 
     /* Top-right card: consumers largest first in kW, phases against the fuse in A. */
     card_title=text(body,"CONSUMERS",C_TEXT,f16,455,75,left,200);
-    list=plain(body,441,84-HEADER_H,349,186);
+    list=plain(body,441,84-HEADER_H,349,CARD_TOP+CARD_H-84-5);
     lv_obj_add_flag(list,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_flag(list,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_set_scroll_dir(list,LV_DIR_VER);
@@ -1219,7 +1281,7 @@ void energy_overview_create(lv_obj_t *parent)
     for(size_t i=0;i<ROWS;i++){
         row_t *r=&rows[i];
         r->row=plain(list,0,(int32_t)i*ROW_H,349,ROW_H);
-        r->dot=plain(r->row,15,8,9,9);
+        r->dot=plain(r->row,15,8,9,hmi_panel_height(9));
         lv_obj_set_style_radius(r->dot,LV_RADIUS_CIRCLE,0);
         lv_obj_set_style_bg_opa(r->dot,LV_OPA_COVER,0);
         r->name=text(r->row,"",C_TEXT,f14,32,17,left,200);
@@ -1233,7 +1295,7 @@ void energy_overview_create(lv_obj_t *parent)
     for(size_t i=0;i<ENERGY_PHASES;i++){
         phase_row_t *r=&phase_rows[i];
         const int32_t y=PHASE_ROW_Y+(int32_t)i*PHASE_ROW_H;
-        r->dot=plain(phase_panel,456,y+8-HEADER_H,9,9);
+        r->dot=plain(phase_panel,456,y+8-HEADER_H,9,hmi_panel_height(9));
         lv_obj_set_style_radius(r->dot,LV_RADIUS_CIRCLE,0);
         lv_obj_set_style_bg_color(r->dot,lv_color_hex(phase_colors[i]),0);
         lv_obj_set_style_bg_opa(r->dot,LV_OPA_COVER,0);
@@ -1244,8 +1306,8 @@ void energy_overview_create(lv_obj_t *parent)
         r->fill=bar(phase_panel,473,y+25-HEADER_H,0,phase_colors[i]);
         show(r->fill,false);
     }
-    phase_imbalance=text(phase_panel,"",C_MUTED,f14,473,232,left,180);
-    phase_fuse=text(phase_panel,"",C_UNIT,f12,776,232,right,140);
+    phase_imbalance=text(phase_panel,"",C_MUTED,f14,473,240,left,180);
+    phase_fuse=text(phase_panel,"",C_UNIT,f12,776,240,right,140);
     show(phase_panel,false);
 
     /* kW | A: consumers and power, or phases and current, in the card and the chart. */
@@ -1269,31 +1331,32 @@ void energy_overview_create(lv_obj_t *parent)
     }
 
     /* Chart labels follow the time base; lines and grid are drawn in draw_chart(). */
-    chart_title=text(body,energy_span_title(ENERGY_SPAN_24H),C_TEXT,f18,23,306,left,220);
-    legend_pv=text(body,"Solar",C_CAPTION,f12,376,305,left,70);
-    legend_house=text(body,"House",C_CAPTION,f12,510,305,left,70);
-    legend_grid=text(body,"Grid",C_CAPTION,f12,659,305,left,70);
-    chart_unit=text(body,"kW",C_UNIT,f10,23,323,left,30);
+    chart_title=text(body,energy_span_title(ENERGY_SPAN_24H),C_TEXT,f18,23,CHART_TOP+24,left,220);
+    legend_pv=text(body,"Solar",C_CAPTION,f12,376,LEGEND_Y+4,left,70);
+    legend_house=text(body,"House",C_CAPTION,f12,510,LEGEND_Y+4,left,70);
+    legend_grid=text(body,"Grid",C_CAPTION,f12,659,LEGEND_Y+4,left,70);
+    chart_unit=text(body,"kW",C_UNIT,f10,23,PLOT_T-7,left,30);
     fuse_tag=text(body,"",C_FUSE,f8,PLOT_R-2,PLOT_T,right,120);
     show(fuse_tag,false);
     for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f10,43,PLOT_T+4+(PLOT_B-PLOT_T)*(int32_t)i/3,right,40);
     for(size_t i=0;i<5;i++)
-        axis[i]=text(body,energy_span_label(ENERGY_SPAN_24H,i),C_AXIS,f10,PLOT_L+180*(int32_t)i,415,mid,44);
+        axis[i]=text(body,energy_span_label(ENERGY_SPAN_24H,i),C_AXIS,f10,PLOT_L+180*(int32_t)i,PLOT_B+10,
+                     i==0?left:i==4?right:mid,44);
 
     /* Footer day counters. */
-    foot_pv=text(body,"",C_PV,f12,15,440,left,260);
-    foot_house=text(body,"",C_HOUSE,f12,290,440,left,260);
-    foot_tariff=text(body,"",C_FOOTER,f12,785,440,right,220);
-    sim_label=text(body,"SIMULATION - NOT LIVE",C_WARN,f12,560,440,mid,170);
+    foot_pv=text(body,"",C_PV,f12,15,FOOT_TEXT,left,260);
+    foot_house=text(body,"",C_HOUSE,f12,290,FOOT_TEXT,left,260);
+    foot_tariff=text(body,"",C_FOOTER,f12,785,FOOT_TEXT,right,220);
+    sim_label=text(body,"SIMULATION - NOT LIVE",C_WARN,f12,560,FOOT_TEXT,mid,170);
 
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     /* Bench only: tap the flow card to cycle the demonstration cases. */
-    lv_obj_t *next=plain(body,10,51-HEADER_H,421,224);
+    lv_obj_t *next=plain(body,10,CARD_TOP-HEADER_H,421,CARD_H);
     lv_obj_add_flag(next,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(next,cycle_bench,LV_EVENT_CLICKED,NULL);
 #else
     /* Live: tap the chart title to switch the time base (1 h, 6 h, 24 h). */
-    lv_obj_t *base=plain(body,10,292-HEADER_H,240,32);
+    lv_obj_t *base=plain(body,10,CHART_TOP+10-HEADER_H,240,32);
     lv_obj_add_flag(base,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(base,cycle_span,LV_EVENT_CLICKED,NULL);
 #endif
