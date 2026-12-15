@@ -112,8 +112,13 @@ jobs:
               elif grep -qx "CONFIG_HMI_LIVE_TELEMETRY_ONLY=y" hmi/firmware/sdkconfig; then
                 echo "Live telemetry policy unexpectedly enabled in $HMI_VARIANT" >&2; exit 1
               fi
-              # Three-page GUI polish scope: no optional overview in default builds.
-              if grep -Eq "^CONFIG_HMI_ENABLE_(WATER|HEATING|VRF)=y$" hmi/firmware/sdkconfig; then
+              # Live requires the read-only Water page. Keep all other profiles unchanged.
+              if [ "$HMI_VARIANT" = "live" ]; then
+                grep -qx "CONFIG_HMI_ENABLE_WATER=y" hmi/firmware/sdkconfig
+              elif grep -qx "CONFIG_HMI_ENABLE_WATER=y" hmi/firmware/sdkconfig; then
+                echo "Unexpected Water page in $HMI_VARIANT" >&2; exit 1
+              fi
+              if grep -Eq "^CONFIG_HMI_ENABLE_(HEATING|VRF)=y$" hmi/firmware/sdkconfig; then
                 echo "Optional GUI page enabled in $HMI_VARIANT" >&2; exit 1
               fi
               # One flash layout for every variant: 4 MiB factory app, no OTA.
