@@ -22,12 +22,12 @@ As a user standing at the electrical cabinet, I want to see the current power fl
 | HMI-ENG-010 | The Energy Overview shall include a compact rolling 24-hour chart on the same information view as the live energy flow, showing PV production, house consumption and signed grid exchange power (three series). | Verify simultaneous visibility with the flow diagram and all three series over the last 24 hours using timestamped samples. |
 | HMI-ENG-011 | The 24-hour chart shall support positive and negative grid values with a visible zero reference and distinguish missing samples from zero. | Demonstrate import/export crossing zero and gaps. |
 | HMI-ENG-012 | The view shall prioritize immediate readability of current energy state and follow the shared adaptive GUI and navigation requirements. | Review reference 800 × 480 layout and a larger viewport. |
-| HMI-ENG-013 | The Energy Overview shall support an optional stationary battery storage node, disabled by default. Battery-node visibility shall be configurable through the contextual Energy settings, without requiring a GUI code change. When disabled, the layout shall reclaim the space and remain a complete three-node energy overview. | Enable and disable the node at runtime or via the supported configuration mechanism; verify both adaptive layouts and configuration retention. |
+| HMI-ENG-013 | Energy settings shall determine whether solar and storage participate in telemetry. Storage defaults to absent. Absent equipment shall retain its grey icon and inactive branch with a Not installed label. The legend and daily slots shall stay in place. | Toggle both settings independently, apply and reboot. Verify all four configurations. |
 | HMI-ENG-014 | When battery storage is enabled, the view shall show available battery state of charge (SoC, %) and instantaneous charge/discharge power (W/kW), distinguishing charging, discharging and idle. The flow diagram shall indicate the direction of energy transfer. | Test charging, discharging and idle, with representative SoC values including 0% and 100%. |
 | HMI-ENG-015 | The battery node shall distinguish missing/stale/unsupported telemetry from valid zero power/SoC and shall not imply a known battery state if the enabled source is unavailable. Disabled storage and enabled-but-unavailable storage are distinct states. | Test disabled storage, unavailable storage, zero power, zero SoC and partial telemetry. |
 | HMI-ENG-016 | The power-balance calculation, if used, shall account for battery charge and discharge whenever applicable and supported by compatible measurement boundaries. It shall not treat unknown battery power as zero or include storage charging as household load unless the measurement definition explicitly requires that. | Verify no-storage, charging, discharging, idle and unavailable-battery scenarios with known inputs. |
 
-| HMI-ENG-017 | All energy-flow nodes (PV, house, grid and optional battery) shall use circular node geometry and consistent visual styling. The battery shall not use a rectangular node or card. | Inspect both battery-enabled and battery-disabled layouts at the reference resolution. |
+| HMI-ENG-017 | Solar, battery and grid shall share a fixed symmetric junction opposite the circular house consumption ring. Each source shall use a distinct illustrated symbol. | Compare all configurations at 800 × 480. |
 
 ## Data and integration
 
@@ -39,7 +39,7 @@ Earlier project goal: VT/NT energy counters. Their exact placement (this view or
 
 ## Candidate layout
 
-- Main area: adaptive three-node energy flow diagram (PV, house, grid), expanding to a four-node layout with optional battery storage. Candidate battery icon includes SoC and signed power, plus explicit charging/discharging/idle label; directional flow follows actual measured direction. No empty battery placeholder when disabled.
+- The main area shows the same four equipment positions for every installation. Direction captions and moving chevrons indicate measured power flow. Available battery charge is shown as a percentage.
 - Supporting area: dynamic consumer table (name and current power; source/quality as needed). EnerLens-inspired segmented consumer ring around the house node, matching consumer list colors, remains a proposed visual design, not a finalized layout.
 - A compact rolling 24-hour three-line chart on the same screen as the live energy flow; proposed placement along the bottom. Use the same series colors as the corresponding nodes, a clear zero baseline, a kW axis and time-relative or timestamp labels. A separate detail view does not replace this chart.
 - Common navigation from [GUI requirements](gui_requirements.md).

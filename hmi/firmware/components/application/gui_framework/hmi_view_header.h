@@ -15,14 +15,19 @@ typedef struct {
     lv_obj_t *wifi, *mqtt;
 } hmi_view_header_connectivity_t;
 
+typedef enum {
+    HMI_BADGE_ENERGY, HMI_BADGE_WATER, HMI_BADGE_HEATING, HMI_BADGE_VRF,
+    HMI_BADGE_CABINET, HMI_BADGE_DIAGNOSTICS
+} hmi_page_badge_t;
+
 typedef struct {
     lv_event_cb_t navigate;      /* user data: the previous/next context */
     void *previous, *next;
     lv_event_cb_t settings;      /* user data: NULL */
     lv_event_cb_t select;        /* user data: page index */
     const char *const *page_names;
-    const char *const *page_icons;
-    const uint32_t *page_colors; /* 0xRRGGBB per page; NULL: monochrome */
+    const hmi_page_badge_t *page_icons;
+    const uint32_t *page_colors; /* 0xRRGGBB per page; NULL: neutral frame */
     hmi_view_header_connectivity_t *connectivity; /* optional, GUI-owned */
 } hmi_view_header_actions_t;
 

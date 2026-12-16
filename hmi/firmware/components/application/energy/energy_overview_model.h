@@ -100,8 +100,8 @@ static inline energy_display_reading_t energy_bound_power(energy_display_reading
     return (energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
 }
 
-/* Battery node visibility comes from the Energy settings (HMI-ENG-013), not
- * from the data. Disabled: hidden, its data ignored. Enabled without battery
+/* Battery participation comes from the Energy settings (HMI-ENG-013), not
+ * from the data. Disabled: muted, its data ignored. Enabled without battery
  * telemetry: shown as missing, never as zero (HMI-ENG-015). */
 static inline energy_display_data_t energy_apply_battery_setting(const energy_display_data_t *d,
                                                                  bool enabled)
@@ -115,7 +115,7 @@ static inline energy_display_data_t energy_apply_battery_setting(const energy_di
     return out;
 }
 
-/* Solar plant visibility comes from the Energy settings. Hidden: no PV
+/* Solar participation comes from the Energy settings. Disabled: no PV
  * reading, day counter or history, so neither the flow nor the chart scale
  * uses it. The borrowed history is copied into `history` without PV. */
 static inline energy_display_data_t energy_apply_solar_setting(const energy_display_data_t *d,
@@ -302,7 +302,7 @@ static inline int32_t energy_chart_y(double watts,int32_t step,int32_t top,int32
  * base on a tap (1 h, 6 h, 24 h, then 1 h again). */
 static inline const char *energy_span_title(energy_history_span_t span)
 {
-    return span==ENERGY_SPAN_1H?"LAST HOUR":span==ENERGY_SPAN_6H?"LAST 6 HOURS":"LAST 24 HOURS";
+    return span==ENERGY_SPAN_1H?"Last hour":span==ENERGY_SPAN_6H?"Last 6 hours":"Last 24 hours";
 }
 static inline const char *energy_span_label(energy_history_span_t span,size_t index)
 {

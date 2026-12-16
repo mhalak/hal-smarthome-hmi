@@ -218,8 +218,8 @@ static void refresh_draft(void)
     lv_label_set_text_fmt(setting_values[2],"%lu.%lu kW",(unsigned long)(settings.draft.grid_limit_dkw/10u),
                           (unsigned long)(settings.draft.grid_limit_dkw%10u));
     lv_label_set_text_fmt(setting_values[3],"%lu A",(unsigned long)settings.draft.phase_fuse_a);
-    lv_label_set_text(battery_value,settings.draft.battery_node?"Shown":"Hidden");
-    lv_label_set_text(solar_value,settings.draft.solar_node?"Shown":"Hidden");
+    lv_label_set_text(battery_value,settings.draft.battery_node?"Installed":"Absent");
+    lv_label_set_text(solar_value,settings.draft.solar_node?"Installed":"Absent");
 }
 
 static const char *storage_message(void)
@@ -291,7 +291,7 @@ static void toggle_solar(lv_event_t *event)
     lv_label_set_text(settings_status,"Unsaved changes");
 }
 
-/* Energy settings: an installation part that can be shown or hidden. */
+/* Energy settings: toggle telemetry; the illustration stays in place. */
 static lv_obj_t *energy_toggle_row(const char *name,const char *hint,lv_event_cb_t toggle)
 {
     lv_obj_t *row=container(energy_settings,CARD,LV_FLEX_FLOW_ROW);
@@ -760,8 +760,8 @@ static void create_settings(void)
     lv_obj_set_size(energy_settings,lv_pct(100),LV_SIZE_CONTENT);
     lv_obj_set_style_pad_all(energy_settings,0,0);
     label(energy_settings,"Energy",TEXT,&lv_font_montserrat_24);
-    solar_value=energy_toggle_row("Solar plant","Hide it if the installation has no PV",toggle_solar);
-    battery_value=energy_toggle_row("Battery storage","Show the battery node in the energy flow",
+    solar_value=energy_toggle_row("Solar plant","Use PV readings when installed",toggle_solar);
+    battery_value=energy_toggle_row("Battery storage","Use storage readings when installed",
                                     toggle_battery);
     setting_row(energy_settings,2,"Grid connection limit","Flow dots are densest at this power, 1.0 - 100.0 kW");
     setting_row(energy_settings,3,"Phase fuse","Main fuse per phase for the PHASES card, 6 - 63 A");
@@ -794,19 +794,19 @@ static void select_view(lv_event_t *event)
     apply_navigation();
 }
 
-static const char *const view_icons[VIEW_COUNT] = {
-    [ENERGY_PAGE] = LV_SYMBOL_CHARGE,
+static const hmi_page_badge_t view_icons[VIEW_COUNT] = {
+    [ENERGY_PAGE] = HMI_BADGE_ENERGY,
 #if CONFIG_HMI_ENABLE_WATER
-    [WATER_PAGE] = LV_SYMBOL_TINT,
+    [WATER_PAGE] = HMI_BADGE_WATER,
 #endif
 #if CONFIG_HMI_ENABLE_HEATING
-    [HEATING_PAGE] = LV_SYMBOL_PLUS,
+    [HEATING_PAGE] = HMI_BADGE_HEATING,
 #endif
 #if CONFIG_HMI_ENABLE_VRF
-    [VRF_PAGE] = LV_SYMBOL_REFRESH,
+    [VRF_PAGE] = HMI_BADGE_VRF,
 #endif
-    [CABINET_PAGE] = LV_SYMBOL_LIST,
-    [DIAGNOSTICS_PAGE] = LV_SYMBOL_WARNING,
+    [CABINET_PAGE] = HMI_BADGE_CABINET,
+    [DIAGNOSTICS_PAGE] = HMI_BADGE_DIAGNOSTICS,
 };
 
 /* Page accents, matching the V3 palette (Energy uses the solar colour). */
