@@ -81,6 +81,7 @@ def main():
     subprocess.run(cc + ["-std=gnu99", "-Wall", "-Wextra", "-Werror", "-O1", *includes,
                          "-I", str(APP / "water"), "-I", str(APP.parent / "gmr/include"),
                          str(HERE / "water_preview.c"), str(APP / "water/water_overview.c"),
+                         str(APP / "gui_framework/hmi_popup.c"),
                          *lvgl, "-lm", "-o", str(water)], check=True)
     subprocess.run([str(water), str(raw)], check=True)
     png(raw.with_suffix(".png"), raw.read_bytes())

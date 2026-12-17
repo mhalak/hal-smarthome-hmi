@@ -1,4 +1,5 @@
 set(app_sources
+    "gui_framework/hmi_popup.c"
     "gui_framework/gui_perf.c" "gui_framework/product_ui.c" "gui_framework/hmi_split_keyboard.c" "gui_framework/hmi_view_header.c" "gui_framework/hmi_dashboard.c" "gui_framework/gmr_explorer_model.c" "gui_framework/gmr_explorer_view.c"
     "settings/settings_view.c"
     "diagnostics/diagnostics_status_model.c"
@@ -28,3 +29,15 @@ if(DEFINED HMI_WATER_SETPOINT_BAR AND NOT HMI_WATER_SETPOINT_BAR STREQUAL "")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE
         "HMI_WATER_SETPOINT_BAR=${HMI_WATER_SETPOINT_BAR}")
 endif()
+
+# Optional short cartridge labels in physical pipe order.
+foreach(position RANGE 1 3)
+    set(key HMI_WATER_FILTER_${position})
+    if(DEFINED ${key} AND NOT "${${key}}" STREQUAL "")
+        string(LENGTH "${${key}}" label_length)
+        if(label_length GREATER 10 OR NOT "${${key}}" MATCHES "^[A-Za-z0-9][A-Za-z0-9 .-]*$")
+            message(FATAL_ERROR "${key} requires a short printable type label (max 10 characters)")
+        endif()
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE "${key}=\"${${key}}\"")
+    endif()
+endforeach()

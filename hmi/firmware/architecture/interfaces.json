@@ -96,6 +96,8 @@
       "headers": [
         "application/gui_framework/product_ui.h",
         "application/gui_framework/hmi_view_header.h",
+        "application/gui_framework/hmi_popup.h",
+        "application/gui_framework/hmi_popup_model.h",
         "application/gui_framework/hmi_wifi_level.h",
         "application/gui_framework/hmi_panel_geometry.h",
         "application/gui_framework/hmi_page_scope.h",
@@ -121,6 +123,22 @@
         },
         {
           "name": "hmi_view_header_set_connectivity",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_popup_create",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_popup_show",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_popup_visible",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_popup_close",
           "state": "IMPLEMENTED"
         },
         {
@@ -153,6 +171,7 @@
         }
       ],
       "tests": [
+        "hmi/tests/unit/test_popup.py",
         "hmi/tests/unit/test_gui_perf.py",
         "hmi/tests/unit/test_product_page_scope.py",
         "hmi/tests/unit/test_live_editor.py",

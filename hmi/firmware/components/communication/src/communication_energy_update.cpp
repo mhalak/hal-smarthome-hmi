@@ -102,6 +102,46 @@ public:
     }
 
 #if HMI_WATER_LIVE
+    // Optional scalars cannot override the main meter or leak sensor.
+    bool softener_field(const char *key,size_t len,gmr_softener_t &s)
+    {
+        if(peek('{') || peek('['))return false;
+        if(equal(key,len,"regen_enabled") || equal(key,len,"holiday")){
+            auto &flag=equal(key,len,"holiday")?s.holiday:s.enabled;
+            if(literal("true"))flag=GMR_SOFT_ON;
+            else if(literal("false"))flag=GMR_SOFT_OFF;
+            else return capture(2,nullptr);
+            return true;
+        }
+        struct Field {const char *name; unsigned bit; double gmr_softener_t::*target; double max;};
+        static const Field fields[]={
+            {"salt_pct",GMR_SOFT_SALT,&gmr_softener_t::salt_pct,100},
+            {"available_l",GMR_SOFT_AVAILABLE,&gmr_softener_t::available_l,10000000},
+            {"flow_lpm",GMR_SOFT_FLOW,&gmr_softener_t::flow_lpm,100000},
+            {"regen_days",GMR_SOFT_DAYS,&gmr_softener_t::regen_days,10000},
+            {"regen_pct",GMR_SOFT_PROGRESS,&gmr_softener_t::regen_pct,100},
+            {"salt_added_kg",GMR_SOFT_ADDED,&gmr_softener_t::added_kg,1000000},
+            {"refill_days",GMR_SOFT_REFILL,&gmr_softener_t::refill_days,1000000}
+        };
+        for(const auto &f:fields){
+            if(!equal(key,len,f.name))continue;
+            Scalar n;
+            if(!capture(2,&n))return false;
+            char text[48];
+            if(n.kind!=kNumber || n.length>=sizeof text)return true;
+            std::memcpy(text,n.text,n.length);
+            text[n.length]=0;
+            char *end=nullptr;
+            const double value=std::strtod(text,&end);
+            if(end!=text+n.length || !std::isfinite(value) || value<0 || value>f.max)return true;
+            if(f.bit==GMR_SOFT_REFILL && std::floor(value)!=value)return true;
+            s.*(f.target)=value;
+            s.valid|=f.bit;
+            return true;
+        }
+        return capture(2,nullptr);
+    }
+
     // Same bounded JSON lexer and duplicate-key guard, separate Water v1 schema.
     bool water(gmr_water_t &out)
     {
@@ -130,6 +170,72 @@ public:
                 else if(literal("\"off\""))out.relay=GMR_RELAY_OFF;
                 else return !peek('{') && !peek('[') && capture(2,nullptr);
                 return true;
+            }
+            if(len>9 && !std::memcmp(key,"softener_",9))
+                return softener_field(key+9,len-9,out.softener);
+            // Optional scalar extensions. A bad criterion must not hide a leak alarm.
+            if(len>8 && !std::memcmp(key,"filter",6) && key[6]>='1' && key[6]<='3'){
+                auto &filter=out.filters[key[6]-'1'];
+                const bool model=equal(key+7,len-7,"_model");
+                if(model || equal(key+7,len-7,"_due_date")){
+                    if(!peek('"'))return !peek('{') && !peek('[') && capture(2,nullptr);
+                    const size_t start=used_;
+                    if(!string(true))return false;
+                    const size_t size=used_-start;
+                    used_=start;
+                    const char *text=s_->arena+start;
+                    if(model){
+                        if(!size || size>=sizeof filter.model)return true;
+                        for(size_t i=0;i<size;i++){
+                            const char c=text[i];
+                            if(!(c>='A'&&c<='Z') && !(c>='0'&&c<='9') && c!='-')return true;
+                        }
+                        std::memcpy(filter.model,text,size);
+                    }else if(valid_date(text,size))std::memcpy(filter.due_date,text,size);
+                    return true;
+                }
+                const unsigned bit=equal(key+7,len-7,"_volume_pct")?GMR_FILTER_VOLUME:
+                    equal(key+7,len-7,"_age_pct")?GMR_FILTER_AGE:
+                    equal(key+7,len-7,"_volume_l")?GMR_FILTER_LITRES:
+                    equal(key+7,len-7,"_age_days")?GMR_FILTER_DAYS:
+                    equal(key+7,len-7,"_capacity_l")?GMR_FILTER_CAPACITY:
+                    equal(key+7,len-7,"_lifetime_days")?GMR_FILTER_LIFETIME:
+                    equal(key+7,len-7,"_price_cents")?GMR_FILTER_PRICE:0;
+                if(bit){
+                    if(bit==GMR_FILTER_VOLUME || bit==GMR_FILTER_AGE)filter.enabled|=bit;
+                    Scalar s;
+                    if(peek('{') || peek('[') || !capture(2,&s))return false;
+                    char buf[48];
+                    if(s.kind!=kNumber || s.length>=sizeof buf)return true;
+                    std::memcpy(buf,s.text,s.length);
+                    buf[s.length]=0;
+                    char *end=nullptr;
+                    const double value=std::strtod(buf,&end);
+                    if(end!=buf+s.length || !std::isfinite(value) || value<0)return true;
+                    switch(bit){
+                    case GMR_FILTER_VOLUME: filter.volume_pct=value; break;
+                    case GMR_FILTER_AGE: filter.age_pct=value; break;
+                    case GMR_FILTER_LITRES: filter.volume_l=value; break;
+                    case GMR_FILTER_DAYS:
+                        if(value>UINT32_MAX || std::floor(value)!=value)return true;
+                        filter.age_days=static_cast<uint32_t>(value);
+                        break;
+                    case GMR_FILTER_CAPACITY:
+                        if(value<1 || value>100000000 || std::floor(value)!=value)return true;
+                        filter.capacity_l=static_cast<uint32_t>(value);
+                        break;
+                    case GMR_FILTER_LIFETIME:
+                        if(value<1 || value>36500 || std::floor(value)!=value)return true;
+                        filter.lifetime_days=static_cast<uint32_t>(value);
+                        break;
+                    case GMR_FILTER_PRICE:
+                        if(value>10000000 || std::floor(value)!=value)return true;
+                        filter.price_cents=static_cast<uint32_t>(value);
+                        break;
+                    }
+                    filter.valid|=bit;
+                    return true;
+                }
             }
             struct Field {const char *key; unsigned bit; double *value;};
             const Field fields[]={
@@ -161,6 +267,17 @@ public:
     }
 #endif
 private:
+    static bool valid_date(const char *s,size_t n)
+    {
+        if(n!=10 || s[4]!='-' || s[7]!='-')return false;
+        for(size_t i=0;i<n;i++)
+            if(i!=4 && i!=7 && (s[i]<'0' || s[i]>'9'))return false;
+        auto pair=[s](size_t i){return (s[i]-'0')*10+s[i+1]-'0';};
+        const int year=pair(0)*100+pair(2),month=pair(5),day=pair(8);
+        const bool leap=year%4==0 && (year%100!=0 || year%400==0);
+        const int days[]={0,31,leap?29:28,31,30,31,30,31,31,30,31,30,31};
+        return year>0 && month>0 && month<=12 && day>0 && day<=days[month];
+    }
     static bool equal(const char *key, size_t len, const char *name)
     {
         return std::strlen(name) == len && !std::memcmp(key, name, len);
