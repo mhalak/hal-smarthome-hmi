@@ -1,5 +1,6 @@
 #include "water_overview.h"
 #include "product_ui.h"
+#include "water_home.inc"
 #include "sdkconfig.h"
 #include <stdio.h>
 
@@ -27,18 +28,26 @@ static unsigned node_ids[NODES]={REGULATOR,VALVE,METER,FILTER_1,FILTER_2,FILTER_
 enum { PIPE=0x538BA8, EDGE=0x91D8F5, STEEL=0x355D75, INK=0x122334,
        PIPELINE_HEIGHT=144 };
 static lv_obj_t *pipeline;
-static bool flow_active;
+static water_path_t path_state;
 
 typedef struct {
     lv_layer_t *layer;
     int32_t x,y;
+    bool muted;
 } drawing_t;
+
+static lv_color_t paint(drawing_t p,uint32_t rgb)
+{
+    if(!p.muted)return lv_color_hex(rgb);
+    const uint8_t grey=(3*((rgb>>16)&255)+6*((rgb>>8)&255)+(rgb&255))/10;
+    return lv_color_make(grey,grey,grey);
+}
 
 static void part(drawing_t p,int x,int y,int w,int h,int radius,uint32_t fill)
 {
     lv_draw_rect_dsc_t d;
     lv_draw_rect_dsc_init(&d);
-    d.bg_color=lv_color_hex(fill);
+    d.bg_color=paint(p,fill);
     d.bg_opa=LV_OPA_COVER;
     d.radius=radius;
     lv_area_t a={p.x+x,p.y+y,p.x+x+w-1,p.y+y+h-1};
@@ -49,7 +58,7 @@ static void stroke(drawing_t p,int x,int y,int u,int v,int width,uint32_t rgb)
 {
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
-    d.color=lv_color_hex(rgb);
+    d.color=paint(p,rgb);
     d.width=width;
     d.round_start=d.round_end=1;
     d.p1.x=p.x+x; d.p1.y=p.y+y;
@@ -144,16 +153,21 @@ static void softener_icon(drawing_t p)
 
 static void house_icon(drawing_t p)
 {
-    part(p,-23,-9,47,38,2,EDGE);
-    part(p,-20,-10,41,36,1,INK);
-    part(p,-25,-14,51,7,0,INK);
-    stroke(p,-31,-6,0,-33,4,EDGE);
-    stroke(p,0,-33,31,-6,4,EDGE);
-    part(p,-5,-4,11,14,6,BLUE);
-    stroke(p,0,-10,-4,1,3,BLUE);
-    stroke(p,0,-10,4,1,3,BLUE);
-    part(p,-8,15,17,13,1,EDGE);
-    part(p,-5,18,11,11,0,INK);
+    const lv_image_dsc_t *art=p.muted?&water_home_closed:&water_home;
+    const int x=p.x-art->header.w/2,y=p.y-art->header.h/2;
+    const lv_area_t a={x,y,x+art->header.w-1,y+art->header.h-1};
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src=art;
+    lv_draw_image(p.layer,&d,&a);
+}
+
+static void pipe_section(drawing_t p,int start,int end)
+{
+    part(p,start,-6,end-start,13,6,STEEL);
+    part(p,start,-5,end-start,9,4,PIPE);
+    part(p,start+2,-4,end-start-2,2,1,EDGE);
+    if(path_state==WATER_FLOWING)part(p,start+1,-2,end-start-1,6,2,BLUE);
 }
 
 static void draw_pipeline(lv_event_t *e)
@@ -162,13 +176,14 @@ static void draw_pipeline(lv_event_t *e)
     lv_area_t bounds;
     lv_obj_get_coords(row,&bounds);
     int w=lv_area_get_width(&bounds);
-    drawing_t p={lv_event_get_layer(e),bounds.x1,bounds.y1+64};
-    int end=w-w/(2*NODES);
-    part(p,8,-6,end-8,13,6,STEEL);
-    part(p,8,-5,end-8,9,4,PIPE);
-    part(p,10,-4,end-10,2,1,EDGE);
-    if(flow_active)part(p,9,-2,end-9,6,2,BLUE);
+    drawing_t p={lv_event_get_layer(e),bounds.x1,bounds.y1+64,false};
+    const int split=(2*VALVE+1)*w/(2*NODES);
+    const bool closed=path_state==WATER_ISOLATED;
+    pipe_section(p,8,split);
+    p.muted=closed;
+    pipe_section(p,split,w-w/(2*NODES));
     for(unsigned i=0;i<NODES;i++){
+        p.muted=closed&&i>VALVE;
         p.x=bounds.x1+(int)(2*i+1)*w/(2*NODES);
         switch(i){
         case REGULATOR:regulator_icon(p);break;
@@ -180,7 +195,8 @@ static void draw_pipeline(lv_event_t *e)
         }
         if(i+1<NODES){
             p.x=bounds.x1+(int)(i+1)*w/NODES;
-            if(flow_active){
+            p.muted=closed&&i>=VALVE;
+            if(path_state==WATER_FLOWING){
                 stroke(p,-3,-5,3,0,3,TEXT);
                 stroke(p,-3,5,3,0,3,TEXT);
             }else coupling(p,0);
@@ -317,6 +333,8 @@ void water_overview_snapshot(const gmr_water_t *w)
     const water_leak_t leak={"Mechanical room",!live?WATER_LEAK_UNKNOWN:
         w->leak==GMR_WATER_WET?WATER_WET:w->leak==GMR_WATER_DRY?WATER_DRY:WATER_LEAK_UNKNOWN};
     const water_display_data_t data={
+        .valve=!live?WATER_VALVE_UNKNOWN:w->position==GMR_VALVE_CLOSED?WATER_VALVE_CLOSED:
+            w->position==GMR_VALVE_OPEN?WATER_VALVE_OPEN:WATER_VALVE_UNKNOWN,
         .flow_lpm=reading(w,GMR_WATER_FLOW,w->flow_lpm),
         .total_m3=reading(w,GMR_WATER_TOTAL,w->total_m3),
         .today_m3=reading(w,GMR_WATER_DAY,w->today_m3),
@@ -326,10 +344,12 @@ void water_overview_snapshot(const gmr_water_t *w)
     water_overview_render(&data);
     const char *relay=!live?"UNKNOWN":w->relay==GMR_RELAY_ON?"RELAY ON":
         w->relay==GMR_RELAY_OFF?"RELAY OFF":"UNKNOWN";
-    lv_label_set_text(node_states[VALVE],relay);
-    color(node_states[VALVE],live && w->relay!=GMR_RELAY_UNKNOWN?BLUE:YELLOW);
+    if(!water_valve_feedback(data.valve)){
+        lv_label_set_text(node_states[VALVE],relay);
+        color(node_states[VALVE],live && w->relay!=GMR_RELAY_UNKNOWN?BLUE:YELLOW);
+    }
     lv_label_set_text_fmt(detail_labels[VALVE],
-        "Main valve relay: %s\nPhysical position: UNKNOWN\nNo position feedback available. Read only.",relay);
+        "Main valve relay: %s\nPhysical position: %s\nRead only.",relay,valve_text(data.valve));
     lv_label_set_text(banner,live?"Water supply  /  Live MQTT     -     Tap a component for details":
         w->state==GMR_WATER_STALE?"Water supply  /  STALE - no update for 30 s":
         w->state==GMR_WATER_INVALID?"Water supply  /  Data unavailable":"Water supply  /  Waiting for data");
@@ -353,9 +373,9 @@ void water_overview_render(const water_display_data_t *d)
     lv_label_set_text(banner,d->simulated?"SIMULATION - NOT LIVE":
         "Water supply  /  Read only     -     Tap a component for details");
     color(banner,d->simulated?YELLOW:MUTED);
-    const bool flowing=water_reading_valid(d->flow_lpm)&&d->flow_lpm.value>0;
-    if(flow_active!=flowing){
-        flow_active=flowing;
+    const water_path_t next=water_path(d->valve,d->flow_lpm);
+    if(path_state!=next){
+        path_state=next;
         lv_obj_invalidate(pipeline);
     }
     lv_label_set_text(metric[0],flow);
@@ -370,13 +390,15 @@ void water_overview_render(const water_display_data_t *d)
     lv_label_set_text(node_states[VALVE],water_valve_feedback(d->valve)?
         (d->valve==WATER_VALVE_OPEN?"OPEN":"CLOSED"):
         d->valve==WATER_VALVE_COMMAND_OPEN||d->valve==WATER_VALVE_COMMAND_CLOSED?"CMD ONLY":"UNKNOWN");
-    color(node_states[VALVE],water_valve_feedback(d->valve)?BLUE:YELLOW);
+    color(node_states[VALVE],next==WATER_CONFLICT?RED:water_valve_feedback(d->valve)?BLUE:YELLOW);
     lv_label_set_text(node_states[METER],water_reading_valid(d->flow_lpm)?
         (d->flow_lpm.value>0?"FLOW >":"NO FLOW"):"UNKNOWN");
     color(node_states[METER],water_reading_valid(d->flow_lpm)?BLUE:YELLOW);
     lv_label_set_text(node_states[SOFTENER],d->softener_status?d->softener_status:"UNKNOWN");
     lv_label_set_text(node_states[HOUSE],water_reading_valid(d->flow_lpm)?
         (d->flow_lpm.value>0?"FLOW >":"NO FLOW"):"UNKNOWN");
+    if(next==WATER_CONFLICT)lv_label_set_text(node_states[HOUSE],"FLOW !");
+    color(node_states[HOUSE],next==WATER_CONFLICT?RED:MUTED);
     lv_label_set_text_fmt(detail_labels[VALVE],"Main valve: %s\nPhysical feedback: %s\nNo valve control from this view.",
         valve_text(d->valve),water_valve_feedback(d->valve)?"Available":"Not available");
     lv_label_set_text_fmt(detail_labels[METER],"Current flow: %s\nCumulative meter: %s\nToday: %s\nMonth: %s\nYear: %s\nInitial periods may be partial.",flow,total,today,month,year);
@@ -456,7 +478,7 @@ static void bench(unsigned scenario)
         d.flow_lpm=(water_reading_t)V(scenario==0?4.8:0);
         d.total_m3=(water_reading_t)V(125.62);
         d.month_m3=(water_reading_t)V(3.21);
-        d.valve=scenario==0?WATER_VALVE_OPEN:WATER_VALVE_COMMAND_CLOSED;
+        d.valve=scenario==0?WATER_VALVE_OPEN:scenario==3?WATER_VALVE_CLOSED:WATER_VALVE_COMMAND_CLOSED;
         d.softener_status="Available";
         d.leaks=scenario==0?normal_leaks:mixed_leaks;
         d.leak_count=5;
@@ -480,7 +502,7 @@ static void cycle(lv_event_t *e)
     (void)e;
     static unsigned scenario;
     product_ui_note_input();
-    bench(++scenario%3);
+    bench(++scenario%4);
 }
 #endif
 

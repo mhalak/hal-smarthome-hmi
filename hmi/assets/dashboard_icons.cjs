@@ -87,16 +87,16 @@ s+=box(x-1.5,y+2,3,10,deep,1)+box(x-3.5,y+4,7,2,face,1)+box(x-3.5,y+8,7,2,shine,
 }}
 return s+box(-5,-36,10,4,face,1)+box(-5,-36,10,1.6,shine,1)
 }
-function home(c){
+function home(c,badge=bolt){
 const [shine,face,deep,shade]=metal(c)
 let s=box(12,-25,8,17,deep,1)+box(11,-26,10,4,face,1)
 s+=line('M-25 -5V22H25V-5L0 -25Z',face,2.5,shade)
 s+=line('M-22 -3L0 -21V20H-22Z','none',0,c===grey?'#455868':'#306988')
 s+=line('M-24 0L0 -19L24 0',deep,4)+line('M-32 0L0 -27L32 0',deep,6)+line('M-32 -2L0 -29L32 -2',shine,3.5)
 s+=line('M-25 -4V21H25',face,2.5)+line('M-28 23H28',deep,3.5)
-return s+group(0,4,bolt(shine),1.1)
+return s+group(0,4,badge(shine),1.1)
 }
-function image(name,content,width,height,scale=1){
+function image(name,content,width,height,scale=1,muted=false){
  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><g transform="translate(${width/2} ${height/2}) scale(${scale})">${content}</g></svg>`
  const rgba=new Resvg(svg).render().pixels
  const words=[]
@@ -104,6 +104,7 @@ function image(name,content,width,height,scale=1){
   const a=rgba[i+3]
   // resvg uses premultiplied RGBA. LVGL expects straight alpha.
   const rgb=[0,1,2].map(j=>Math.min(255,Math.round(rgba[i+j]*255/a)))
+  if(muted)rgb.fill(Math.round((rgb[0]*3+rgb[1]*6+rgb[2])/10))
   const argb=((a<<24)|(rgb[0]<<16)|(rgb[1]<<8)|rgb[2])>>>0
   words.push(a?'0x'+argb.toString(16).padStart(8,'0'):'0')
  }
@@ -135,3 +136,7 @@ for(const [name,draw,c,w,h,k] of [['panel',pv,gold,58,68,.76],['pylon',grid,mint
  flow+=image(name+'_art',draw(c),w,h,k)+image(name+'_muted',draw(grey),w,h,k)
 }
 save('energy/energy_icons.inc',flow)
+
+const waterHome=home(blue,waterBadge)
+save('water/water_home.inc',image('water_home',waterHome,64,58,.91)
+ +image('water_home_closed',waterHome,64,58,.91,true))

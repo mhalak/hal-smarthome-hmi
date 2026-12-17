@@ -38,6 +38,13 @@ int main(){
     assert(parse(base+"null,\"leak\":false}") && w.leak==GMR_WATER_UNKNOWN);
     assert(!parse(base+"null,\"mechroom_leak\":false}"));
     assert(!parse(base+"false,\"extra\":1,\"extra\":2}"));
+    assert(parse(base+"false,\"main_valve_position\":\"closed\"}") && w.position==GMR_VALVE_CLOSED);
+    gmr_water_store(&w,100);
+    assert(gmr_water_read(30100).position==GMR_VALVE_UNKNOWN);
+    assert(parse(base+"false,\"main_valve_position\":\"open\"}") && w.position==GMR_VALVE_OPEN);
+    assert(parse(json) && w.position==GMR_VALVE_UNKNOWN);
+    for(auto val:{"null","false","\"off\"","\"closing\""})
+        assert(parse(base+"false,\"main_valve_position\":"+val+"}") && w.position==GMR_VALVE_UNKNOWN);
     gmr_water_store(nullptr,30101);
     assert(!gmr_water_read(30102).valid && !gmr_water_read(30102).leak);
 }
