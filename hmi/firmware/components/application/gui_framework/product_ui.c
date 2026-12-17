@@ -449,9 +449,7 @@ static void apply_communication(lv_event_t *event)
         char uri[sizeof(((hmi_live_config_t *)0)->mqtt_uri)];
         if(i==HMI_LIVE_MQTT_URI){
             const char *port=lv_textarea_get_text(mqtt_port);
-            unsigned number=0;
-            for(const char *digit=port;*digit;digit++)number=number*10+(unsigned)(*digit-'0');
-            if(number<1||number>65535){
+            if(!hmi_live_broker_port_valid(port)){
                 lv_label_set_text(communication_status,"Port must be between 1 and 65535.");
                 return;
             }
