@@ -85,6 +85,17 @@ class CheckerTests(unittest.TestCase):
         component(self.root, "application", priv_requires=["gmr", "lvgl__lvgl"], files={"src/application.c": '#include "gmr.h"\n#include "lvgl.h"\n'})
 
     # --- positive -------------------------------------------------------------------------------------
+    def test_relative_include_resolves_from_including_file_even_with_local_shadow(self):
+        self.clean_tree()
+        write(self.root / "application/src/priv.h", "/* unrelated */")
+        write(self.root / "application/src/application.c",
+              '#include "../../communication/src/priv.h"')
+        self.assertEqual(kinds(run(self.root)), [
+            ("forbidden-include", "application", "communication"),
+            ("private-header", "application", "communication"),
+            ("undeclared-dependency", "application", "communication"),
+        ])
+
     def test_clean_tree_has_no_violations(self):
         self.clean_tree()
         result = run(self.root)
