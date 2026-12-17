@@ -277,9 +277,9 @@ int main(void){
     assert(energy_chart_x(5,1,52,720)==52);
     assert(energy_chart_x(47,48,52,720)==772);
     /* Chart time base: 24 h by default (zero value), a tap cycles 1 h, 6 h, 24 h. */
-    assert(!strcmp(energy_span_title((energy_history_span_t)0),"LAST 24 HOURS"));
-    assert(!strcmp(energy_span_title(ENERGY_SPAN_1H),"LAST HOUR"));
-    assert(!strcmp(energy_span_title(ENERGY_SPAN_6H),"LAST 6 HOURS"));
+    assert(!strcmp(energy_span_title((energy_history_span_t)0),"Last 24 hours"));
+    assert(!strcmp(energy_span_title(ENERGY_SPAN_1H),"Last hour"));
+    assert(!strcmp(energy_span_title(ENERGY_SPAN_6H),"Last 6 hours"));
     assert(!strcmp(energy_span_label(ENERGY_SPAN_24H,0),"-24h") && !strcmp(energy_span_label(ENERGY_SPAN_24H,4),"Now"));
     assert(!strcmp(energy_span_label(ENERGY_SPAN_1H,0),"-60m") && !strcmp(energy_span_label(ENERGY_SPAN_1H,3),"-15m"));
     assert(!strcmp(energy_span_label(ENERGY_SPAN_6H,1),"-4.5h") && !strcmp(energy_span_label(ENERGY_SPAN_6H,4),"Now"));

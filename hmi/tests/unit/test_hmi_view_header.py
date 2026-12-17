@@ -1,4 +1,4 @@
-"""Header page icons: coloured per page, selected icon doubled and framed."""
+"""Header page icons: coloured per page, fixed slots with persistent captions."""
 from pathlib import Path
 import re
 import unittest
@@ -25,10 +25,12 @@ class ViewHeaderTests(unittest.TestCase):
         self.assertEqual(len(values), len(set(values)))
         self.assertIn(".page_colors = view_colors", self.product)
 
-    def test_selected_icon_is_twice_the_unselected_size(self):
-        selected = int(re.search(r"SELECTED_ICON_FONT\s+&lv_font_montserrat_(\d+)", self.header).group(1))
-        normal = int(re.search(r"ICON_FONT\s+&lv_font_montserrat_(\d+)", self.header).group(1))
-        self.assertEqual(selected, 2 * normal)
+    def test_labels_and_illustrations_for_every_page(self):
+        self.assertIn("lv_image_set_src", self.header)
+        self.assertIn("selected ? TEXT : DIM", self.header)
+        self.assertIn("lv_color_hex(color)", self.header)
+        self.assertIn("const int32_t slot = 80", self.header)
+        self.assertEqual(len(array_entries(self.product, "view_icons")), 6)
 
     def test_selected_page_has_a_lighter_frame(self):
         bg = int(re.search(r"HEADER_BG\s*=\s*0x([0-9A-Fa-f]{6})", self.header).group(1), 16)

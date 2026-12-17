@@ -10,9 +10,21 @@ enum {
     SELECTED_BG = 0x2E3D4D, SELECTED_BORDER = 0x4A5D71,
     TOUCH = 44, TOUCH_NARROW = 36, ONLINE = 0x65D2A7
 };
-/* The selected icon is drawn at twice the size of the others. */
-#define ICON_FONT &lv_font_montserrat_12
-#define SELECTED_ICON_FONT &lv_font_montserrat_24
+#include "dashboard_icons.inc"
+
+static const lv_image_dsc_t *const badges[] = {
+    [HMI_BADGE_ENERGY] = &energyBadge, [HMI_BADGE_WATER] = &waterBadge,
+    [HMI_BADGE_HEATING] = &heatingBadge, [HMI_BADGE_VRF] = &vrfBadge,
+    [HMI_BADGE_CABINET] = &cabinetBadge, [HMI_BADGE_DIAGNOSTICS] = &diagnosticsBadge
+};
+
+static lv_obj_t *illustration(lv_obj_t *parent, const lv_image_dsc_t *source)
+{
+    lv_obj_t *icon = lv_image_create(parent);
+    lv_image_set_src(icon, source);
+    lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
+    return icon;
+}
 
 static lv_obj_t *header_label(lv_obj_t *header, const char *text, uint32_t color,
                               const lv_font_t *font, int32_t x)
@@ -35,11 +47,13 @@ static void header_button(lv_obj_t *header, const char *symbol, int32_t x, int32
     lv_obj_set_size(button, width, HMI_VIEW_HEADER_HEIGHT);
     lv_obj_set_style_bg_color(button, lv_color_hex(PRESSED), LV_STATE_PRESSED);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, LV_STATE_PRESSED);
-    lv_obj_t *glyph = lv_label_create(button);
-    hmi_panel_glyph(glyph);
-    lv_label_set_text(glyph, symbol);
-    lv_obj_set_style_text_color(glyph, lv_color_hex(TEXT), 0);
-    lv_obj_set_style_text_font(glyph, &lv_font_montserrat_20, 0);
+    lv_obj_t *glyph = symbol ? lv_label_create(button) : illustration(button, &settingsBadge);
+    if (symbol) {
+        hmi_panel_glyph(glyph);
+        lv_label_set_text(glyph, symbol);
+        lv_obj_set_style_text_color(glyph, lv_color_hex(TEXT), 0);
+        lv_obj_set_style_text_font(glyph, &lv_font_montserrat_20, 0);
+    }
     lv_obj_center(glyph);
     if (callback) lv_obj_add_event_cb(button, callback, LV_EVENT_CLICKED, context);
 }
@@ -93,24 +107,20 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
                 lv_obj_t *frame = lv_obj_create(button);
                 lv_obj_remove_style_all(frame);
                 lv_obj_remove_flag(frame, LV_OBJ_FLAG_CLICKABLE);
-                lv_obj_set_size(frame, slot - 8, HMI_VIEW_HEADER_HEIGHT - 4);
+                lv_obj_set_size(frame, slot - 6, HMI_VIEW_HEADER_HEIGHT - 2);
                 lv_obj_center(frame);
                 lv_obj_set_style_radius(frame, 6, 0);
                 lv_obj_set_style_bg_color(frame, lv_color_hex(SELECTED_BG), 0);
                 lv_obj_set_style_bg_opa(frame, LV_OPA_COVER, 0);
-                lv_obj_set_style_border_color(frame, lv_color_hex(SELECTED_BORDER), 0);
+                lv_obj_set_style_border_color(frame, lv_color_hex(actions->page_colors ? color : SELECTED_BORDER), 0);
                 lv_obj_set_style_border_width(frame, 1, 0);
             }
-            lv_obj_t *icon = header_label(button, actions->page_icons[i], color,
-                selected ? SELECTED_ICON_FONT : ICON_FONT, 0);
-            /* Other pages stay coloured but slightly muted. */
-            if (!selected) lv_obj_set_style_text_opa(icon, LV_OPA_70, 0);
-            lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, selected ? 3 : 7);
-            if (selected) {
-                lv_obj_t *name = header_label(button, actions->page_names[i], TEXT,
-                    &lv_font_montserrat_10, 0);
-                lv_obj_align(name, LV_ALIGN_BOTTOM_MID, 0, -4);
-            }
+            lv_obj_t *icon = illustration(button, badges[actions->page_icons[i]]);
+            if (!selected) lv_obj_set_style_image_opa(icon, LV_OPA_80, 0);
+            lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 2);
+            lv_obj_t *name = header_label(button, actions->page_names[i], selected ? TEXT : DIM,
+                                          &lv_font_montserrat_10, 0);
+            lv_obj_align(name, LV_ALIGN_BOTTOM_MID, 0, -3);
             if (actions->select)
                 lv_obj_add_event_cb(button, actions->select, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
         }
@@ -118,7 +128,7 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
         header_label(header, title, TEXT, &lv_font_montserrat_20, 46);
     }
     lv_obj_t *mode = header_label(header, "AUTO", DIM, &lv_font_montserrat_12, 662);
-    header_button(header, LV_SYMBOL_SETTINGS, 728, TOUCH_NARROW, actions->settings, NULL);
+    header_button(header, NULL, 728, TOUCH_NARROW, actions->settings, NULL);
     header_button(header, LV_SYMBOL_RIGHT, 764, TOUCH_NARROW, actions->navigate, actions->next);
     return mode;
 }

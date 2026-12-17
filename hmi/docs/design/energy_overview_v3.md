@@ -1,5 +1,13 @@
 # Energy Overview — design proposal V3
 
+## Current panel design
+
+The fixed four-position layout supersedes the adaptive V3 sketches below. Solar and grid join the battery axis at equal distances from the house centreline. The equipment settings determine participation in telemetry. Absent devices remain grey and stationary. A configured source with no reading keeps its status. A valid zero retains the normal equipment colour and has no chevron. Grid and battery captions give the direction of active power. The chart retains signed readings.
+
+The shared header shows labelled illustrations in 80 px slots. The selected frame uses the page accent. Use the [LVGL host preview](../../preview/README.md) for current images. To regenerate the checked-in ARGB8888 icons, make @resvg/resvg-js 2.6.2 available to Node and run `node hmi/assets/dashboard_icons.cjs` from the repository root. Firmware builds require neither Node nor an SVG decoder.
+
+## Historical proposal
+
 **Status:** user-approved visual direction; reference proposal for future GUI implementation, not a final pixel-perfect specification or firmware. Reference viewport: 800 × 480 landscape. All values in the drawings are illustrative, not live measurements.
 
 ![Energy Overview V3 with battery](../../assets/design/energy_overview_v3_battery.svg)

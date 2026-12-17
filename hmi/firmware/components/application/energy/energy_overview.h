@@ -13,11 +13,11 @@ void energy_overview_animate(bool enable);
 void energy_overview_create(lv_obj_t *parent);
 /* Configure power bindings, not topology visibility, before creating the view. */
 void energy_overview_configure_power(bool pv,bool grid,bool house);
-/* Energy settings: show the optional battery node. Off by default; takes
+/* Energy settings: enable optional battery telemetry. Off by default; takes
  * effect on the next render. */
 void energy_overview_configure_battery(bool enabled);
-/* Energy settings: show the solar plant. On by default; when off, the PV
- * node, chart series and day counter are hidden. Takes effect on the next
+/* Energy settings: enable solar telemetry. On by default. When off, PV
+ * stays muted with an empty counter and no series. Takes effect on the next
  * render. */
 void energy_overview_configure_solar(bool shown);
 /* Energy settings: grid connection limit in W. Flow pulses move at a constant

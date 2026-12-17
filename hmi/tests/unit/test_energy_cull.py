@@ -85,12 +85,13 @@ class EnergyCullTests(unittest.TestCase):
 
     def test_primitives_reject_before_building_descriptors(self):
         source = (ENERGY / "energy_overview.c").read_text(encoding="utf-8")
-        for name in ("line", "rect", "arc", "arrow"):
+        for name in ("line", "rect", "arc", "artwork", "arrow"):
             # The definition, not a forward declaration: it is followed by an opening brace.
             start = re.search(rf"static void {name}\(lv_layer_t \*l[^;{{]*\)\s*\{{", source).start()
             body = source[start:source.index("\n}\n", start)]
             self.assertIn("if(!visible(l,", body, name)
-            self.assertLess(body.index("if(!visible(l,"), body.index("_dsc"), name)
+            draw = "polyline(" if name == "arrow" else "lv_draw_"
+            self.assertLess(body.index("if(!visible(l,"), body.index(draw), name)
         helper = source[source.index("static bool visible("):]
         helper = helper[:helper.index("\n}\n")]
         self.assertIn("GUI_PERF_COUNT(GUI_PERF_CULLED)", helper)

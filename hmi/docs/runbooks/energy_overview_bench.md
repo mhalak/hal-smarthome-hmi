@@ -1,6 +1,6 @@
 # Energy Overview bench acceptance
 
-The view implements the [Energy Overview V3 design](../design/energy_overview_v3.md): shared 43 px header, circular flow nodes with an optional battery, a top-right card with a kW | A toggle (CONSUMERS with matching ring segments in kW, PHASES in A), 24-hour chart and day-counter footer. It is independent of CommunicationAdapter (#16) and does not read live consumers, history, battery or day counters yet. A production build uses the default config; missing readings remain missing, the battery node stays hidden and no demo history, consumers or counters are displayed.
+Use the 800 × 480 native LVGL preview as the visual reference. The shared 43 px header shows every enabled dashboard name. The selected frame uses the page accent. Verify the fixed junction, consumer ring, kW/A switch, history and daily counters.
 
 ## Build the isolated bench variant
 
@@ -15,15 +15,14 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
 
 ## Physical acceptance
 
-- Cold boot: ENERGY OVERVIEW, SIMULATION - NOT LIVE in the footer; compare with the reference SVGs for clipping, overlap and text that leaves a node circle at 800x480.
-- Energy settings hide parts the installation does not have. **Solar plant** is Shown by default; set it to Hidden and Apply: the solar node, its link, the Solar chart legend and series and PV TODAY disappear, and the grid node moves to the junction row. With the battery also Hidden, grid connects to the house with one direct link and one arrow, without a junction dot. Restore Shown afterwards.
-- The battery node is off by default (HMI-ENG-013). Open the gear on the Energy page, set **Energy → Battery storage** to Shown and Apply; the setting survives a reboot. With it Hidden, every case shows the three-node layout.
-- Flow dots move at a constant speed; their density shows the power. **Energy → Grid connection limit** (default 13.2 kW, 1.0 - 100.0 kW in 0.1 kW steps) is the power at which the dots are densest: at half that power they are twice as far apart, and where two flows merge the merged link carries the sum. Very small flows keep a minimum density so they stay visible. Set the limit to the installation's connection rating, Apply, and check that the setting survives a reboot.
-- With the battery Shown, tapping the flow card cycles four cases; verify arrows, captions and node borders, then return to the first case:
-  1. Charging, battery shown: solar 5.0 kW, grid -1.0 kW GRID • EXPORT (arrow toward grid), battery 72 %, -1.5 kW CHARGING (arrow into battery), house 2.5 kW.
-  2. Export, no battery data: the battery node stays visible but muted with a dashed grey ring, -- kW and NO DATA, with no flow (enabled but unavailable is not zero). With the setting Hidden, the battery space is reclaimed: solar 5.0 kW, grid -2.5 kW, larger house ring.
-  3. Night: solar 0.0 kW with a muted line and no arrow, grid +0.7 kW GRID • IMPORT (arrow up to the junction), battery +1.8 kW DISCHARGING (arrow down to the junction).
-  4. Faults: SOLAR • OFFLINE with an amber ring, GRID • INVALID with a red ring, HOUSE • NO DATA with a dashed grey ring (topic configured, nothing received yet), all -- kW; No consumer data; in A, PHASES shows L1 and L3 --, L2 20.5 A at 82 % with an amber bar, Imbalance --; footer counters --.
+- At cold boot verify the Energy page, its selected border and the bench SIMULATION - NOT LIVE marker beside the chart title.
+- Toggle **Solar plant** and **Battery storage** independently between Installed and Absent. Apply and reboot. Verify that absent equipment stays grey with Not installed and no arrows. Solar must have no series or day value when absent.
+- Check **Grid connection limit** and reboot retention. Chevron density increases with load, subject to a minimum density for each active span.
+- With both installed, tap the flow area through the four bench cases.
+  1. Solar produces 5 kW. The grid exports 1 kW, the battery charges at 1.5 kW and the house consumes 2.5 kW.
+  2. The grid exports 2.5 kW. The installed battery has no data and no flow.
+  3. Solar shows 0.00 kW. The grid imports 0.70 kW and storage supplies 1.80 kW.
+  4. Check amber OFFLINE for solar, red INVALID for grid and a dashed house ring with NO DATA. Check the phase view and missing daily values.
 - kW (default): CONSUMERS, five rows largest first with colored dots, kW values and proportional bars; the house ring shows the same colors in the same order with small gaps, and Other is grey and last.
 - Tap **A**: the card becomes PHASES, L1 to L3 with current, share of the fuse (`Fuse 3 x 25 A`) and a bar in the phase colour (L1 orange, L2 pink, L3 green); the chart shows the three phase currents with a dashed red FUSE line and an A scale from zero. Tap **kW** to return to the consumers and the power chart.
 - **Energy → Phase fuse** (default 25 A, 6 - 63 A): set 16 A and Apply; the card shows `of 16 A` / `of 3.68 kW` and the fuse line moves. The setting survives a reboot.
