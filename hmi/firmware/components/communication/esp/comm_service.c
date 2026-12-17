@@ -399,6 +399,8 @@ void comm_service_diagnostics(comm_diagnostics_t *out)
         out->mqtt_subscribe_failed = st.subscribe_failed;
     }
     xSemaphoreGive(s_lock);
+    if (out->transport == COMM_TRANSPORT_MQTT && out->wifi_ready)
+        out->wifi_rssi = comm_mqtt_driver_rssi();
 }
 
 

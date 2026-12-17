@@ -44,6 +44,9 @@ static char s_client_id[COMM_CLIENT_ID_MAX + 1];
 static esp_netif_t *s_netif;
 static bool s_wifi_inited, s_handlers;
 static bool s_wifi_ready; /* guarded by comm_service_lock() */
+static uint32_t s_wifi_generation;
+static int32_t s_rssi;
+static uint64_t s_next_rssi_ms;
 static atomic_bool s_broker_connected;
 
 bool comm_service_mqtt_broker_connected(void) { return atomic_load(&s_broker_connected); }
@@ -51,12 +54,41 @@ bool comm_service_mqtt_broker_connected(void) { return atomic_load(&s_broker_con
 void comm_mqtt_driver_stats(comm_mqtt_session_stats_t *out) { *out = s_session.stats; }
 bool comm_mqtt_driver_wifi_ready(void) { return s_wifi_ready; }
 
+/* Never hold the adapter lock across a Wi-Fi driver call. A disconnect
+ * while sampling invalidates the response even if we already reconnected. */
+int32_t comm_mqtt_driver_rssi(void)
+{
+    comm_service_lock();
+    const uint64_t now = comm_service_now_ms();
+    if (!s_wifi_ready || now < s_next_rssi_ms) {
+        const int32_t cached = s_rssi;
+        comm_service_unlock();
+        return cached;
+    }
+    const uint32_t generation = s_wifi_generation;
+    s_next_rssi_ms = now + 5000;
+    comm_service_unlock();
+
+    int dbm = 0;
+    if (esp_wifi_sta_get_rssi(&dbm) != ESP_OK) dbm = 0;
+    comm_service_lock();
+    if (generation == s_wifi_generation) s_rssi = dbm;
+    const int32_t sampled = s_rssi;
+    comm_service_unlock();
+    return sampled;
+}
+
 /* The network or broker connection is gone: the session ends and the adapter is told. */
 static void session_lost(bool wifi_lost)
 {
     comm_service_lock();
     atomic_store(&s_broker_connected, false);
-    if (wifi_lost) s_wifi_ready = false;
+    if (wifi_lost) {
+        s_wifi_ready = false;
+        ++s_wifi_generation;
+        s_rssi = 0;
+        s_next_rssi_ms = 0;
+    }
     comm_mqtt_session_end(&s_session);
 #if HMI_WATER_LIVE
     gmr_water_store(NULL,comm_service_now_ms());

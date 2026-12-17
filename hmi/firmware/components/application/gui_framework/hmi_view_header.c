@@ -65,11 +65,62 @@ static void show_when(lv_obj_t *icon, bool show)
     else if (!show && !lv_obj_has_flag(icon, LV_OBJ_FLAG_HIDDEN)) lv_obj_add_flag(icon, LV_OBJ_FLAG_HIDDEN);
 }
 
-void hmi_view_header_set_connectivity(hmi_view_header_connectivity_t *status, bool wifi, bool mqtt)
+/* One non-interactive 26 x 22 slot. Dim arcs preserve the Wi-Fi silhouette
+ * even when only the centre dot is lit. */
+static void draw_wifi(lv_event_t *event)
+{
+    const hmi_view_header_connectivity_t *status = lv_event_get_user_data(event);
+    const hmi_wifi_level_t level = status->level;
+    lv_layer_t *layer = lv_event_get_layer(event);
+    lv_area_t box;
+    lv_obj_get_coords(lv_event_get_target(event), &box);
+    const int32_t x = box.x1 + 13, y = box.y1 + 17;
+    const uint32_t active = level == HMI_WIFI_WEAK ? 0xFF947A :
+                            level == HMI_WIFI_FAIR ? 0xFFD166 : ONLINE;
+    const uint32_t inactive = level == HMI_WIFI_UNKNOWN ? DIM : 0x566C80;
+    lv_draw_arc_dsc_t arc;
+    lv_draw_arc_dsc_init(&arc);
+    arc.center.x = x;
+    arc.center.y = y;
+    arc.start_angle = 222;
+    arc.end_angle = 318;
+    arc.width = 3;
+    arc.rounded = 1;
+    for (int i = 1; i <= 3; ++i) {
+        arc.radius = 1 + 5 * i;
+        arc.color = lv_color_hex((int)level - HMI_WIFI_WEAK >= i ? active : inactive);
+        lv_draw_arc(layer, &arc);
+    }
+
+    lv_draw_rect_dsc_t dot;
+    lv_draw_rect_dsc_init(&dot);
+    dot.bg_color = lv_color_hex(level >= HMI_WIFI_WEAK ? active : inactive);
+    dot.radius = LV_RADIUS_CIRCLE;
+    lv_area_t area = {x - 2, y - 1, x + 1, y + 2};
+    lv_draw_rect(layer, &dot, &area);
+    if (level == HMI_WIFI_OFFLINE) {
+        lv_draw_line_dsc_t slash;
+        lv_draw_line_dsc_init(&slash);
+        slash.color = lv_color_hex(0xFF766E);
+        slash.width = 3;
+        slash.round_start = slash.round_end = 1;
+        slash.p1.x = x - 9;
+        slash.p1.y = y - 15;
+        slash.p2.x = x + 8;
+        slash.p2.y = y + 2;
+        lv_draw_line(layer, &slash);
+    }
+}
+
+void hmi_view_header_set_connectivity(hmi_view_header_connectivity_t *status, hmi_wifi_level_t level, bool mqtt)
 {
     if (!status) return;
-    show_when(status->wifi, wifi);
-    show_when(status->mqtt, wifi && mqtt);
+    if (status->wifi && status->level != level) {
+        status->level = level;
+        show_when(status->wifi, level != HMI_WIFI_HIDDEN);
+        lv_obj_invalidate(status->wifi);
+    }
+    show_when(status->mqtt, mqtt);
 }
 
 lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned page,
@@ -87,9 +138,17 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
     if (actions->page_names && actions->page_icons && page_count) {
         if (actions->connectivity) {
             /* Reserved left slots stay clear of the centred navigation at 3â€“6 pages. */
-            actions->connectivity->wifi = header_label(header, LV_SYMBOL_WIFI, ONLINE, &lv_font_montserrat_18, 52);
+            lv_obj_t *wifi = lv_obj_create(header);
+            lv_obj_remove_style_all(wifi);
+            lv_obj_remove_flag(wifi, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_size(wifi, 26, 22);
+            lv_obj_set_pos(wifi, 50, (HMI_VIEW_HEADER_HEIGHT - 22) / 2);
+            lv_obj_add_flag(wifi, LV_OBJ_FLAG_HIDDEN);
+            actions->connectivity->wifi = wifi;
+            actions->connectivity->level = HMI_WIFI_HIDDEN;
+            lv_obj_add_event_cb(wifi, draw_wifi, LV_EVENT_DRAW_MAIN, actions->connectivity);
             actions->connectivity->mqtt = header_label(header, LV_SYMBOL_REFRESH " MQTT", ONLINE, &lv_font_montserrat_12, 80);
-            hmi_view_header_set_connectivity(actions->connectivity, false, false);
+            hmi_view_header_set_connectivity(actions->connectivity, HMI_WIFI_HIDDEN, false);
         }
         const int32_t slot = 80;
         const int32_t start = (800 - slot * (int32_t)page_count) / 2;

@@ -108,6 +108,7 @@
       "headers": [
         "application/gui_framework/product_ui.h",
         "application/gui_framework/hmi_view_header.h",
+        "application/gui_framework/hmi_wifi_level.h",
         "application/gui_framework/hmi_panel_geometry.h",
         "application/gui_framework/hmi_page_scope.h",
         "application/gui_framework/hmi_split_keyboard.h",

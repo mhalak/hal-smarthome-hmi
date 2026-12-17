@@ -198,14 +198,18 @@ backup before that operation.
 
 ## On-device communication settings
 
-The shared status bar shows a green Wi-Fi icon after the station receives an IP
-address, and a separate green MQTT icon only after the subscription session is
-ready and the source is alive (a message on the energy topic within the
-source timeout). Both are hidden before connection;
-broker disconnect or source timeout hides MQTT, and loss of IP or Wi-Fi hides
-both. The indicators refresh from the System Manager diagnostics status (about
-one second plus GUI polling); offline bench simulation does not enable them.
-Validate each transition, including reconnect and heartbeat expiry, on the panel.
+The shared status bar shows Wi-Fi strength for the MQTT transport. A red slash
+means the station has no IP connection. A grey icon means the station is ready
+but a signal reading is unavailable. The driver samples RSSI about every five
+seconds. The first reading lights a coral dot below −80 dBm, one amber arc
+from −80 dBm, two green arcs from −70 dBm or three from −60 dBm. Within
+1 dB of a boundary the indicator holds its previous level to avoid flicker.
+
+The separate green MQTT badge requires a ready subscription session and a
+fresh source. Broker disconnect or source timeout hides only that badge.
+Loss of Wi-Fi or IP clears the signal reading and hides MQTT. Offline bench
+simulation and RTU do not enable these indicators. Verify signal transitions,
+reconnection and source expiry on the panel.
 
 On the live firmware only, open the gear menu and choose Communication.
 Enter the Wi-Fi SSID and password, then configure the broker in the MQTT tab. Scroll the

@@ -144,10 +144,12 @@ static void navigation_tick(lv_timer_t *timer)
     static uint32_t last_connectivity_poll;
     if (now - last_connectivity_poll >= 500u) {
         last_connectivity_poll = now;
-        bool wifi = false, mqtt = false;
-        (void)diagnostics_connectivity(diagnostics_global(), &wifi, &mqtt);
+        static hmi_wifi_level_t level = HMI_WIFI_HIDDEN;
+        hmi_diag_connectivity_t link = {0};
+        (void)diagnostics_connectivity(diagnostics_global(), &link);
+        level = hmi_wifi_level(level, link.enabled, link.wifi, link.rssi);
         for (unsigned i = 0; i < VIEW_COUNT; ++i)
-            hmi_view_header_set_connectivity(&connectivity[i], wifi, mqtt);
+            hmi_view_header_set_connectivity(&connectivity[i], level, link.mqtt);
     }
 }
 
