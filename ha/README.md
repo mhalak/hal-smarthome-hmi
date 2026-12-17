@@ -4,7 +4,9 @@
 
 Climate Lab is the experimental Home Assistant frontend. A site profile supplies floor plans, zones, demo data, overview artwork and entity bindings. The build reads theme tokens from `shared/`.
 
-From repository root:
+The [Climate Lab plan](../docs/features/climate.md#three-dashboards-two-ways-to-open-each-one) pairs Heating, Cooling and Ventilation on the HMI with dedicated Home Assistant dashboards. The current build previews the room and floor comparisons shown in the [gallery](../docs/screenshots.md).
+
+From the repository root
 
     python tools/build_ha.py
     node --check dist/ha/www/smarthome-climate.js

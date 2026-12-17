@@ -11,12 +11,13 @@
 
 ## Explore the features
 
+[Browse the synthetic screenshot gallery](screenshots.md)
+
 | Guide | What you'll learn |
 | --- | --- |
 | [Energy](features/energy.md) | Read the power chart |
 | [Water](features/water.md) | Check a Water reading |
 | [Cabinet](features/cabinet.md) | Explore a branch |
-| [Diagnostics](features/diagnostics.md) | Trace a missing reading |
 | [Climate Lab](features/climate.md) | Compare floors in Home Assistant |
 
 ## Set up a test installation
@@ -27,6 +28,6 @@
 
 ## For contributors
 
-Start with the [architecture tour](architecture/README.md), then follow the [component interfaces](../hmi/docs/architecture/component-interfaces.md) and [firmware source map](../hmi/firmware/components/README.md). Check the [shared design resources](../shared/README.md) and [product boundaries](architecture/monorepo.md) before changing both products.
+Use [internal panel diagnostics](development/panel-diagnostics.md) while developing features. Start with the [architecture tour](architecture/README.md), then follow the [component interfaces](../hmi/docs/architecture/component-interfaces.md) and [firmware source map](../hmi/firmware/components/README.md). Check the [shared design resources](../shared/README.md) and [product boundaries](architecture/monorepo.md) before changing both products.
 
 Use the [development agreement](../AGENTS.md) for tests and review. Report vulnerabilities through the [security policy](../SECURITY.md). Keep examples synthetic.

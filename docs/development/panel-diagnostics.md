@@ -1,13 +1,8 @@
-# Diagnostics
+# Internal panel diagnostics
 
-[← Feature index](../../README.md#feature-diagnostics) · [All guides](../README.md)
+[Contributor guides](../README.md#for-contributors) · [Architecture](../architecture/README.md)
 
-<table>
-  <tr>
-    <td width="32%"><img src="../assets/illustrations/diagnostics.webp" width="100%" alt="A robot listens to a router with a stethoscope"></td>
-    <td valign="middle"><h3>The router has a pulse. How is the patient?</h3><p>Separate Wi-Fi strength, MQTT freshness and individual signal quality. Use the read-only GMR explorer to narrow down the fault.</p></td>
-  </tr>
-</table>
+Use Diagnostics to develop and debug features on the HMI. The page exposes the panel’s internal state through the read-only GMR explorer. The Wi-Fi indicator reports the signal received by this ESP32 station. It cannot measure wireless coverage elsewhere in the house.
 
 ## Follow one missing value
 
@@ -22,10 +17,6 @@ Start with a single symptom, such as a missing grid reading while solar still up
 
 Record the build revision, board revision, visible page, time since boot and whether the problem follows touch, a chart update or a restart. Capture the earliest available UART messages. Remove private topics, network names and credentials before sharing.
 
-Logger starts before Diagnostics and System Manager. Diagnostic trouble codes (DTCs) and startup checkpoints can help locate a failure before the GUI is ready. A gap in a chart alone cannot identify a radio fault.
+Logger starts before Diagnostics and System Manager. Diagnostic trouble codes (DTCs) and startup checkpoints can help locate a failure before the GUI is ready. A gap in a chart alone cannot identify a fault in the panel’s radio.
 
 [Early diagnostics and DTCs](../../hmi/docs/architecture/early-diagnostics.md) · [Troubleshooting](../troubleshooting.md)
-
----
-
-← [Cabinet](cabinet.md) · [Climate Lab](climate.md) →

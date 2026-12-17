@@ -8,12 +8,20 @@
 
 You walk past the electrical cabinet and see a two-kilowatt spike. Is the house importing power? Did the solar inverter go quiet? Or is somebody making tea?
 
-SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can check power, water and signal quality on the spot. Its companion, Climate Lab, brings room and floor comparisons to Home Assistant.
+SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can follow power and water use and find your way around the wiring. Climate Lab already compares rooms and floors in Home Assistant. Heating, Cooling and Ventilation are planned as three paired dashboards, each available at the cabinet and in Home Assistant.
 
 > [!WARNING]
 > **Development preview.** Features and data contracts can change. Some screens use simulated data or require a specific build. Review the [current limits](docs/known_limitations.md) before connecting equipment. Start with the host previews. This repository does not provide a production-ready installation.
 
 [Get started](docs/getting-started.md) · [All guides](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture/README.md)
+
+## On the panel
+
+[![Energy simulator showing solar production, grid export, house demand and consumers](docs/assets/screenshots/consumers_kw.png)](docs/features/energy.md)
+
+*Rendered with the panel’s LVGL code and synthetic readings. Solar produces 5 kW. The house uses half and exports the rest.*
+
+[See all simulated screens](docs/screenshots.md) · [Try the previews](docs/getting-started.md)
 
 ## What can it do?
 
@@ -47,24 +55,11 @@ SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can check power, w
 
 <table>
   <tr>
-    <td width="132" valign="middle"><a href="docs/features/cabinet.md"><img src="docs/assets/illustrations/cabinet.webp" width="120" alt="A robot wrestles with a roll of cabinet labels"></a></td>
+    <td width="132" valign="middle"><a href="docs/features/cabinet.md"><img src="docs/assets/illustrations/cabinet.webp" width="120" alt="A tiny robot tames a towering electrical cabinet with breaker teeth and cable tentacles using the touchscreen"></a></td>
     <td valign="middle">
-      <h3>Cabinet — Somewhere, a label maker is feeling threatened.</h3>
-      <p>Search the electrical inventory and follow a branch to its meter. Check the source banner before trusting a familiar-looking label.</p>
+      <h3>Cabinet — Tame the beast behind the door.</h3>
+      <p>It has a hundred teeth, a thousand cable tentacles and one weakness. You can search it. Use the HMI to trace a circuit from a familiar appliance back to its breaker and meter.</p>
       <p><a href="docs/features/cabinet.md">Explore a branch →</a></p>
-    </td>
-  </tr>
-</table>
-
-<a name="feature-diagnostics"></a>
-
-<table>
-  <tr>
-    <td width="132" valign="middle"><a href="docs/features/diagnostics.md"><img src="docs/assets/illustrations/diagnostics.webp" width="120" alt="A robot listens to a router with a stethoscope"></a></td>
-    <td valign="middle">
-      <h3>Diagnostics — The router has a pulse. How is the patient?</h3>
-      <p>Separate Wi-Fi strength, MQTT freshness and individual signal quality. Use the read-only GMR explorer to narrow down the fault.</p>
-      <p><a href="docs/features/diagnostics.md">Trace a missing reading →</a></p>
     </td>
   </tr>
 </table>
@@ -76,7 +71,7 @@ SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can check power, w
     <td width="132" valign="middle"><a href="docs/features/climate.md"><img src="docs/assets/illustrations/climate.webp" width="120" alt="A robot between a warm upstairs and a cold downstairs"></a></td>
     <td valign="middle">
       <h3>Climate Lab — Upstairs has declared its own climate.</h3>
-      <p>Compare floors in Home Assistant, then open a room to see when the temperatures started to drift apart.</p>
+      <p>Compare floors in Home Assistant today. The plan pairs each Heating, Cooling and Ventilation dashboard on the panel with its own Home Assistant dashboard. Your slippers can stay on.</p>
       <p><a href="docs/features/climate.md">Compare floors in Home Assistant →</a></p>
     </td>
   </tr>

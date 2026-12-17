@@ -1,6 +1,6 @@
 # Troubleshooting
 
-[← Guides](README.md) · [Diagnostics](features/diagnostics.md) · [MQTT checks](telemetry.md)
+[← Guides](README.md) · [MQTT checks](telemetry.md)
 
 ## Start with the smallest symptom
 
@@ -15,6 +15,8 @@
 | Panel returns to Energy | Check AUTO and the MANUAL timeout | If the boot sequence repeats, collect startup logs |
 | Climate Lab preview works but live history is blank | Verify the entity and selected time window | Check Recorder coverage and dashboard bindings |
 | Browser still shows the old card | Check the resource URL and revision | Follow the [deployment guide](../ha/docs/deployment.md) |
+
+The Wi-Fi bars describe reception at the panel. For firmware investigation, see [internal panel diagnostics](development/panel-diagnostics.md).
 
 ## Report a problem
 
