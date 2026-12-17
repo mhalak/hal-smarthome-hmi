@@ -43,6 +43,15 @@ int main(void){
     assert(water_filter_state(&f)==WATER_FILTER_UNKNOWN);
     assert(water_valve_feedback(WATER_VALVE_COMMAND_OPEN)==false);
     assert(water_valve_feedback(WATER_VALVE_OPEN)==true);
+    water_reading_t zero=V(0),flow=V(1);
+    assert(water_path(WATER_VALVE_OPEN,zero)==WATER_IDLE);
+    assert(water_path(WATER_VALVE_UNKNOWN,zero)==WATER_IDLE);
+    assert(water_path(WATER_VALVE_COMMAND_CLOSED,zero)==WATER_IDLE);
+    assert(water_path(WATER_VALVE_CLOSED,zero)==WATER_ISOLATED);
+    assert(water_path(WATER_VALVE_CLOSED,flow)==WATER_CONFLICT);
+    assert(water_path(WATER_VALVE_OPEN,flow)==WATER_FLOWING);
+    flow.state=WATER_STALE;
+    assert(water_path(WATER_VALVE_UNKNOWN,flow)==WATER_IDLE);
     return 0;
 }
 """

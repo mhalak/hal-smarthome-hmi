@@ -34,6 +34,13 @@ static inline bool water_reading_valid(water_reading_t r)
 {
     return r.state==WATER_VALID && isfinite(r.value) && r.value>=0;
 }
+typedef enum { WATER_IDLE, WATER_FLOWING, WATER_ISOLATED, WATER_CONFLICT } water_path_t;
+static inline water_path_t water_path(water_valve_t valve,water_reading_t flow)
+{
+    const bool flowing=water_reading_valid(flow)&&flow.value>0;
+    if(valve==WATER_VALVE_CLOSED)return flowing?WATER_CONFLICT:WATER_ISOLATED;
+    return flowing?WATER_FLOWING:WATER_IDLE;
+}
 static inline water_leak_state_t water_leak_summary(const water_leak_t *leaks,size_t count)
 {
     if(!leaks||!count)return WATER_LEAK_UNKNOWN;

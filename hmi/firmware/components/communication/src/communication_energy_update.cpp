@@ -119,6 +119,12 @@ public:
                 else if(!literal("null"))return false;
                 return true;
             }
+            if(equal(key,len,"main_valve_position")){
+                if(literal("\"open\""))out.position=GMR_VALVE_OPEN;
+                else if(literal("\"closed\""))out.position=GMR_VALVE_CLOSED;
+                else return !peek('{') && !peek('[') && capture(2,nullptr);
+                return true;
+            }
             if(equal(key,len,"main_valve_relay")){
                 if(literal("\"on\""))out.relay=GMR_RELAY_ON;
                 else if(literal("\"off\""))out.relay=GMR_RELAY_OFF;
