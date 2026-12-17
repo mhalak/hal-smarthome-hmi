@@ -86,6 +86,15 @@ int main(void)
     assert(tls && !strcmp(host,"broker.example") && !strcmp(port,"8883"));
     assert(hmi_live_broker_uri_split("mqtt://192.168.1.25",host,sizeof host,port,&tls));
     assert(!tls && !strcmp(port,"1883"));
+    assert(!hmi_live_broker_port_valid(NULL));
+    assert(!hmi_live_broker_port_valid(""));
+    assert(!hmi_live_broker_port_valid("0"));
+    assert(hmi_live_broker_port_valid("1"));
+    assert(hmi_live_broker_port_valid("00001"));
+    assert(hmi_live_broker_port_valid("65535"));
+    assert(!hmi_live_broker_port_valid("65536"));
+    assert(!hmi_live_broker_port_valid("000001"));
+    assert(!hmi_live_broker_port_valid("12a"));
     assert(hmi_live_broker_uri_build(buf,sizeof buf,host,port,tls));
     assert(!strcmp(buf,"mqtt://192.168.1.25:1883"));
     assert(!hmi_live_broker_uri_build(buf,sizeof buf,host,"65536",tls));

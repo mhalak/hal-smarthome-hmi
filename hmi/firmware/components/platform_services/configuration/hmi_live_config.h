@@ -37,6 +37,7 @@ typedef enum {
 bool hmi_live_config_wifi_valid(const hmi_live_config_t *value);
 bool hmi_live_config_mqtt_valid(const hmi_live_config_t *value);
 bool hmi_live_config_sensors_valid(const hmi_live_config_t *value);
+bool hmi_live_broker_port_valid(const char *port);
 bool hmi_live_broker_uri_build(char *uri, size_t capacity, const char *host, const char *port, bool tls);
 bool hmi_live_broker_uri_split(const char *uri, char *host, size_t capacity, char port[6], bool *tls);
 /* An individually saved section is staged and never used by the boot loader. */

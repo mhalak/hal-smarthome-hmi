@@ -38,6 +38,11 @@ static bool alnum_ascii(char c)
 {
     return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9');
 }
+bool hmi_live_broker_port_valid(const char *port)
+{
+    return port && strlen(port)<=5 && number(port,1,65535);
+}
+
 static bool uri_valid(const char *p)
 {
     if(!strncmp(p,"mqtt://",7))p+=7;
@@ -48,12 +53,12 @@ static bool uri_valid(const char *p)
         if(!alnum_ascii(*p)&&*p!='.'&&*p!='-')return false;
         ++p;
     }
-    return p!=host&&(!*p||(strlen(p+1)<=5&&number(p+1,1,65535)));
+    return p!=host&&(!*p||hmi_live_broker_port_valid(p+1));
 }
 bool hmi_live_broker_uri_build(char *uri,size_t capacity,const char *host,const char *port,bool tls)
 {
-    if(!uri||!capacity||!host||!*host||strchr(host,':')||!port||
-       strlen(port)>5||!number(port,1,65535))return false;
+    if(!uri||!capacity||!host||!*host||strchr(host,':')||
+       !hmi_live_broker_port_valid(port))return false;
     int written=snprintf(uri,capacity,"%s://%s:%s",tls?"mqtts":"mqtt",host,port);
     if(written>0&&(size_t)written>=capacity&&!strcmp(port,tls?"8883":"1883"))
         written=snprintf(uri,capacity,"%s://%s",tls?"mqtts":"mqtt",host);
