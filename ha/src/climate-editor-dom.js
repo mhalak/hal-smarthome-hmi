@@ -88,7 +88,8 @@ function create(options){
    result();
   }catch(e){
    busy=false;
-   if(mine===epoch){note('The file could not be used. Nothing was changed.',false);render();}
+   if(mine===epoch)note('The file could not be used. Nothing was changed.',false);
+   render();
   }
  }
 
