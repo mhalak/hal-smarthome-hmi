@@ -1,5 +1,7 @@
 # SmartHome HMI
 
+[Product guides](../docs/README.md) · [Panel setup](../docs/getting-started.md#prepare-a-panel) · [Troubleshooting](../docs/troubleshooting.md)
+
 The cabinet touchscreen runs ESP-IDF and LVGL on a Waveshare ESP32-S3-Touch-LCD-7 (800 × 480). Start with the [host preview](preview/README.md) to review the UI without flashing a panel.
 
 ## Dashboard availability

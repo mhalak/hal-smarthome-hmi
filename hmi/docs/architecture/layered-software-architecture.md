@@ -40,7 +40,9 @@ The AUTOSAR-inspired layout uses vertical alignment to show intended architectur
 
 ## Implementation status
 
-The asterisk (*) marks proposed standalone services: System Manager, Diagnostics Manager and History Service. Configuration and BSP groupings are logical boundaries, not claims that all corresponding adapters have already been extracted. The GMR core and transport drivers exist; complete GMR adoption, persistent address directory and dynamic collections are incremental work. Exact implementation dependencies, task ownership, memory limits and hardware validation remain separate verification activities.
+The asterisks preserve the original design proposal. System Manager and Diagnostics now have implementations. The standalone History Service remains proposed. Energy owns its chart history. The directory and collection APIs have implemented operations, with integration scope tracked separately.
+
+See the [architecture tour](../../../docs/architecture/README.md) for source links and the [current feature table](../../../docs/known_limitations.md) for live dashboard coverage.
 
 
 ## Component contracts
