@@ -3,10 +3,6 @@
   "description": "Machine-readable component interface catalog (#75). Checked against component-interfaces.md, the headers and the tests by tools/check_interface_catalog.py.",
   "unclaimed_public_headers": [
     {
-      "header": "platform_services/system_manager/test_manifest_owner.h",
-      "reason": "private isolated hardware-test composition helper; system_manager currently exposes its component directory"
-    },
-    {
       "header": "communication/include/communication_gmr.h",
       "reason": "internal bootstrap and mapping helper of the communication component"
     },
@@ -33,14 +29,6 @@
     {
       "header": "bsp/display_touch/hmi_startup_trace.h",
       "reason": "neutral startup progress hook; contract in early-diagnostics.md, installed by System Manager"
-    },
-    {
-      "header": "platform_services/system_manager/private/task_load.h",
-      "reason": "private System Manager arithmetic; the component exports INCLUDE_DIRS \".\" so the directory looks public, but nothing else includes it"
-    },
-    {
-      "header": "platform_services/system_manager/private/history_writer.h",
-      "reason": "private System Manager writer for the saved energy chart history (#100); the component exports INCLUDE_DIRS \".\" so the directory looks public, but nothing else includes it"
     }
   ],
   "interfaces": [
@@ -806,7 +794,7 @@
       "owner": "maintainers",
       "issue": "#73",
       "headers": [
-        "platform_services/system_manager/system_manager.h"
+        "platform_services/system_manager/include/system_manager.h"
       ],
       "operations": [
         {
