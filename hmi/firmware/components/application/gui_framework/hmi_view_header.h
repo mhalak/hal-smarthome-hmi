@@ -1,6 +1,7 @@
 #pragma once
 #include <stdint.h>
 #include "lvgl.h"
+#include "hmi_wifi_level.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -13,6 +14,7 @@ enum { HMI_VIEW_HEADER_HEIGHT = 43 };
 
 typedef struct {
     lv_obj_t *wifi, *mqtt;
+    hmi_wifi_level_t level;
 } hmi_view_header_connectivity_t;
 
 typedef enum {
@@ -31,7 +33,7 @@ typedef struct {
     hmi_view_header_connectivity_t *connectivity; /* optional, GUI-owned */
 } hmi_view_header_actions_t;
 
-void hmi_view_header_set_connectivity(hmi_view_header_connectivity_t *status, bool wifi, bool mqtt);
+void hmi_view_header_set_connectivity(hmi_view_header_connectivity_t *status, hmi_wifi_level_t level, bool mqtt);
 
 /* Returns the mode label so the caller can show AUTO or MANUAL. */
 lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned page,

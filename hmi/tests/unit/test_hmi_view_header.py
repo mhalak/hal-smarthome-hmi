@@ -1,6 +1,10 @@
 """Header page icons: coloured per page, fixed slots with persistent captions."""
 from pathlib import Path
+import os
 import re
+import shlex
+import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -16,6 +20,40 @@ class ViewHeaderTests(unittest.TestCase):
     def setUp(self):
         self.header = (GUI / "hmi_view_header.c").read_text(encoding="utf-8")
         self.product = (GUI / "product_ui.c").read_text(encoding="utf-8")
+
+    def test_wifi_levels(self):
+        src = r"""
+#include "hmi_wifi_level.h"
+#include <assert.h>
+int main(void) {
+    assert(hmi_wifi_level(HMI_WIFI_STRONG, false, true, -50) == HMI_WIFI_HIDDEN);
+    assert(hmi_wifi_level(HMI_WIFI_STRONG, true, false, -50) == HMI_WIFI_OFFLINE);
+    const int invalid[] = {0, 1, -128, -1000};
+    for (unsigned i=0; i<4; ++i)
+        assert(hmi_wifi_level(HMI_WIFI_STRONG, true, true, invalid[i]) == HMI_WIFI_UNKNOWN);
+    const int cut[] = {-80, -70, -60};
+    for (int i=0; i<3; ++i) {
+        hmi_wifi_level_t low=(hmi_wifi_level_t)(HMI_WIFI_WEAK+i);
+        hmi_wifi_level_t high=(hmi_wifi_level_t)(low+1);
+        assert(hmi_wifi_level(HMI_WIFI_UNKNOWN, true, true, cut[i]-1) == low);
+        assert(hmi_wifi_level(HMI_WIFI_OFFLINE, true, true, cut[i]) == high);
+        assert(hmi_wifi_level(low, true, true, cut[i]+1) == low);
+        assert(hmi_wifi_level(low, true, true, cut[i]+2) == high);
+        assert(hmi_wifi_level(high, true, true, cut[i]-1) == high);
+        assert(hmi_wifi_level(high, true, true, cut[i]-2) == low);
+    }
+    assert(hmi_wifi_level(HMI_WIFI_WEAK, true, true, -45) == HMI_WIFI_STRONG);
+    assert(hmi_wifi_level(HMI_WIFI_STRONG, true, true, -90) == HMI_WIFI_WEAK);
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "wifi.c"
+            path.write_text(src)
+            exe = path.with_suffix(".exe")
+            subprocess.run(shlex.split(os.environ.get("CC", "cc")) + [
+                "-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
+                "-I", str(GUI), str(path), "-o", str(exe)], check=True)
+            subprocess.run([str(exe)], check=True)
 
     def test_every_page_icon_has_a_distinct_colour(self):
         icons = array_entries(self.product, "view_icons")

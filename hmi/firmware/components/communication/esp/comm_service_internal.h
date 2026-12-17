@@ -27,6 +27,7 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings);
 /* Session counters, taken under comm_service_lock(). */
 void comm_mqtt_driver_stats(comm_mqtt_session_stats_t *out);
 bool comm_mqtt_driver_wifi_ready(void); /* under comm_service_lock() */
+int32_t comm_mqtt_driver_rssi(void); /* diagnostics reader, outside comm_service_lock() */
 
 #ifdef __cplusplus
 }

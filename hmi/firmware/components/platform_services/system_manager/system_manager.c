@@ -329,6 +329,7 @@ static void publish_status(bool periodic)
         comm_service_snapshot(&live);
         status.comm_known=true;
         status.wifi_ready=counters.wifi_ready;
+        status.wifi_rssi=counters.wifi_rssi;
         status.mqtt_connected=counters.connected;
         status.transport=counters.transport==COMM_TRANSPORT_MQTT?HMI_DIAG_MQTT:HMI_DIAG_RTU;
         status.source=live.source==COMM_SOURCE_ALIVE?HMI_DIAG_SOURCE_ALIVE:

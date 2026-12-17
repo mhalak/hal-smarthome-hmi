@@ -63,6 +63,7 @@ typedef struct {
     hmi_diag_link_state_t source;
     bool uptime_known,heap_known,comm_known;
     bool wifi_ready,mqtt_connected;
+    int32_t wifi_rssi; /* dBm, zero if unavailable */
     uint64_t uptime_ms;
     size_t heap_free_bytes,heap_min_bytes;
     uint32_t updates_accepted,updates_rejected,heartbeats,rtu_crc_errors,mqtt_bad_payload,gmr_write_failures;
@@ -99,7 +100,11 @@ hmi_diag_result_t diagnostics_publish_status(hmi_diagnostics_t *d,const hmi_diag
 hmi_diag_result_t diagnostics_snapshot(hmi_diagnostics_t *d,hmi_diag_snapshot_t *out);
 /* Status-bar visibility: MQTT requires a ready Wi-Fi link, subscribed broker
  * session, and a fresh source heartbeat. No icons for unknown or RTU status. */
-hmi_diag_result_t diagnostics_connectivity(hmi_diagnostics_t *d,bool *wifi,bool *mqtt);
+typedef struct {
+    bool enabled, wifi, mqtt;
+    int32_t rssi; /* dBm, zero until a current reading is available */
+} hmi_diag_connectivity_t;
+hmi_diag_result_t diagnostics_connectivity(hmi_diagnostics_t *d,hmi_diag_connectivity_t *out);
 #ifdef __cplusplus
 }
 #endif
