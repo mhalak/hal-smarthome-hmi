@@ -19,12 +19,19 @@ from live_device_backup import decode_record
 
 class LiveEditorTests(unittest.TestCase):
     def test_gui_wiring(self):
-        ui = (ROOT / "application/gui_framework/product_ui.c").read_text()
+        product = (ROOT / "application/gui_framework/product_ui.c").read_text()
+        settings = (ROOT / "application/settings/settings_view.c").read_text()
+        ui = (ROOT / "application/settings/connection_view.c").read_text()
+        self.assertNotIn("hmi_live_editor", product)
+        self.assertNotIn("hmi_settings_store", product)
+        self.assertNotIn("hmi_live_editor", settings)
+        self.assertIn("settings_view_dismiss();", product)
+        self.assertIn("connection_view_dismiss();", settings)
         root = (ROOT / "platform_services/system_manager/system_manager.c").read_text()
         self.assertIn('action_button(actions,"Communication",180,open_communication,NULL)', ui)
         self.assertIn("lv_textarea_set_password_mode(field,true)", ui)
         self.assertIn("lv_textarea_set_password_show_time(field,0)", ui)
-        self.assertIn("if(communication_open)discard_communication()", ui)
+        self.assertIn("hmi_live_editor_cancel();", ui)
         self.assertIn("if(is_secret_field(i))", ui)
         self.assertEqual(ui.count("hmi_live_editor_apply_group(group)"), 1)
         self.assertIn('action_button(actions,"Sensors",130,open_communication', ui)
@@ -60,7 +67,7 @@ class LiveEditorTests(unittest.TestCase):
         self.assertIn("lv_textarea_add_text(field,key)", ui)
         self.assertIn("lv_obj_add_flag(kb->row,LV_OBJ_FLAG_HIDDEN)", ui)
         self.assertIn("lv_obj_remove_flag(kb->row,LV_OBJ_FLAG_HIDDEN)", ui)
-        for view in ("gui_framework/product_ui.c", "gui_framework/gmr_explorer_view.c", "cabinet/cabinet_overview.c"):
+        for view in ("settings/connection_view.c", "gui_framework/gmr_explorer_view.c", "cabinet/cabinet_overview.c"):
             source = (ROOT / "application" / view).read_text()
             self.assertIn("hmi_split_keyboard_create(", source)
             self.assertIn("hmi_split_keyboard_show(", source)

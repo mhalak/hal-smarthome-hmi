@@ -36,6 +36,24 @@ def png(path, bgrx):
                      + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
 
 
+def check_settings(cc, includes, lvgl, out):
+    """Reuse the preview's locked LVGL build for the live settings flow."""
+    config = APP.parent / "platform_services/configuration"
+    storage = APP.parent / "bsp/storage"
+    settings = APP / "settings"
+    test = ROOT / "hmi/tests/integration/settings"
+    sources = [test / "settings_flow.c",
+               settings / "settings_view.c", settings / "connection_view.c",
+               APP / "gui_framework/hmi_split_keyboard.c",
+               config / "hmi_live_editor.c", config / "hmi_live_config.c",
+               config / "hmi_record_store.c", storage / "storage_port.c"]
+    exe = out / "settings_flow"
+    subprocess.run(cc + ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-I", str(test), *includes,
+                         "-I", str(APP / "private"), "-I", str(settings), "-I", str(config),
+                         "-I", str(storage), *map(str, sources), *lvgl, "-lm", "-o", str(exe)], check=True)
+    subprocess.run([str(exe)], check=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--lvgl", type=Path, required=True)
@@ -57,6 +75,7 @@ def main():
 
     with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
         lvgl = list(pool.map(compile_one, enumerate(sources)))
+    check_settings(cc, includes, lvgl, out)
     exe = out / "energy_preview"
     app = [HERE / "energy_preview.c", APP / "energy/energy_overview.c",
            APP / "energy/energy_bench_scenarios.c", APP / "gui_framework/hmi_view_header.c"]
