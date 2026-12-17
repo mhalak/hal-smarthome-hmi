@@ -1,6 +1,8 @@
-# SmartHome Home Assistant UI
+# Climate Lab for Home Assistant
 
-Independent, experimental HA frontend. Climate Lab V0.6 builds on the V0.2 import from the existing mobile-first prototype; floor plans, zones, demo data, overview artwork and entity bindings come from a **site profile** (see "Site profiles" below) and theme tokens from shared/, all consumed during build.
+[Product guides](../docs/README.md) · [Compare floors](../docs/features/climate.md) · [Test installation](docs/deployment.md)
+
+Climate Lab is the experimental Home Assistant frontend. A site profile supplies floor plans, zones, demo data, overview artwork and entity bindings. The build reads theme tokens from `shared/`.
 
 From repository root:
 
@@ -9,7 +11,7 @@ From repository root:
     python -m unittest discover -s ha/tests -v
     node --test ha/tests/*.test.cjs
 
-For a local browser preview, run `python -m http.server 8080 --bind 127.0.0.1` from root and run `python tools/build_ha.py`, serve the generated folder with `python -m http.server 8080 --bind 127.0.0.1 --directory dist` and open http://127.0.0.1:8080/preview.html. Do not expose the preview server or build files publicly.
+For a [local preview](../docs/getting-started.md#try-climate-lab), build the synthetic example and serve only `dist` on the loopback interface.
 
 Build output is `dist/ha-frontend.zip` (HA-only runtime files, manifest and demo dashboard). See [test deployment runbook](docs/deployment.md). No HACS dependency. No real device commands or auto-deployment. For incremental live telemetry, bind zones one at a time in the site profile's dashboard YAML. V0.6 renders read-only in-card details; no HA control dialog or service calls. The packaged dashboard binds the rooms listed in the site profile's dashboard YAML in live mode. Unmapped rooms retain neutral geometry without numbers and are excluded from the measurement list. The local preview uses simulated readings for every zone of the profile. Sensor freshness must be verified on each installation.
 

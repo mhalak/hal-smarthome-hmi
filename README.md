@@ -1,19 +1,105 @@
-# SmartHome UI
+![SmartHome HMI by HAL Systems](docs/assets/banner.png)
 
-A touch HMI for a smart electrical distribution cabinet (switchboard), mounted at the cabinet itself. Planned views cover energy overview, electrical topology and relay status with manual control, and climate and water maintenance. A companion Home Assistant frontend is developed in the same repository.
+# SmartHome HMI
 
-**Target hardware:** [Waveshare ESP32-S3-Touch-LCD-7](https://docs.waveshare.com/ESP32-S3-Touch-LCD-7) (800 × 480 capacitive touch display, ESP32-S3), firmware on ESP-IDF with LVGL 9.
+**The kettle has some explaining to do.**
+
+*Powered by HAL Systems.*
+
+You walk past the electrical cabinet and see a two-kilowatt spike. Is the house importing power? Did the solar inverter go quiet? Or is somebody making tea?
+
+SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can check power, water and signal quality on the spot. Its companion, Climate Lab, brings room and floor comparisons to Home Assistant.
 
 > [!WARNING]
-> **Draft repository.** This project is in active early development and it is not yet clear exactly what stage it is in. Expect incomplete features, breaking changes and unfinished documentation. Nothing here is a release, and nothing here is safe to flash to or deploy on real equipment without your own review.
->
-> Once the project reaches a functional state, this repository will get official documentation. If the project looks interesting to you, watch or star the repository to stay in the loop.
+> **Development preview.** Features and data contracts can change. Some screens use simulated data or require a specific build. Review the [current limits](docs/known_limitations.md) before connecting equipment. Start with the host previews. This repository does not provide a production-ready installation.
 
-One repository, one main branch, two independently built, versioned and deployed products.
+[Get started](docs/getting-started.md) · [All guides](docs/README.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture/README.md)
 
-- [HMI](hmi/README.md): physical HMI; approved layouts and requirements preserved under hmi/docs/ and hmi/assets/.
-- [Home Assistant](ha/README.md): responsive HA frontend; Climate Lab V0.6 is the first experimental product.
-- [Shared design](shared/README.md): platform-neutral tokens and common assets.
-- [Architecture decision](docs/architecture/monorepo.md): boundaries and release/deployment rules.
+## What can it do?
 
-Experimental development. Neither a merge nor a shared-design change authorizes deployment. Backend services remain separate.
+<a name="feature-energy"></a>
+
+<table>
+  <tr>
+    <td width="132" valign="middle"><a href="docs/features/energy.md"><img src="docs/assets/illustrations/energy.png" width="120" alt="A robot questions a steaming kettle"></a></td>
+    <td valign="middle">
+      <h3>Energy — The kettle has some explaining to do.</h3>
+      <p>Follow power between the grid, solar panels, battery and house. Switch to phase currents or tap a gap in the chart to find out what the meter actually reported.</p>
+      <p><a href="docs/features/energy.md">Read the power chart →</a></p>
+    </td>
+  </tr>
+</table>
+
+<a name="feature-water"></a>
+
+<table>
+  <tr>
+    <td width="132" valign="middle"><a href="docs/features/water.md"><img src="docs/assets/illustrations/water.webp" width="120" alt="A robot shelters under a dripping tap"></a></td>
+    <td valign="middle">
+      <h3>Water — The drip has requested anonymity.</h3>
+      <p>Read flow, consumption and leak status independently. A silent meter, a dry detector and a closed valve are three different claims.</p>
+      <p><a href="docs/features/water.md">Check a Water reading →</a></p>
+    </td>
+  </tr>
+</table>
+
+<a name="feature-cabinet"></a>
+
+<table>
+  <tr>
+    <td width="132" valign="middle"><a href="docs/features/cabinet.md"><img src="docs/assets/illustrations/cabinet.webp" width="120" alt="A robot wrestles with a roll of cabinet labels"></a></td>
+    <td valign="middle">
+      <h3>Cabinet — Somewhere, a label maker is feeling threatened.</h3>
+      <p>Search the electrical inventory and follow a branch to its meter. Check the source banner before trusting a familiar-looking label.</p>
+      <p><a href="docs/features/cabinet.md">Explore a branch →</a></p>
+    </td>
+  </tr>
+</table>
+
+<a name="feature-diagnostics"></a>
+
+<table>
+  <tr>
+    <td width="132" valign="middle"><a href="docs/features/diagnostics.md"><img src="docs/assets/illustrations/diagnostics.webp" width="120" alt="A robot listens to a router with a stethoscope"></a></td>
+    <td valign="middle">
+      <h3>Diagnostics — The router has a pulse. How is the patient?</h3>
+      <p>Separate Wi-Fi strength, MQTT freshness and individual signal quality. Use the read-only GMR explorer to narrow down the fault.</p>
+      <p><a href="docs/features/diagnostics.md">Trace a missing reading →</a></p>
+    </td>
+  </tr>
+</table>
+
+<a name="feature-climate"></a>
+
+<table>
+  <tr>
+    <td width="132" valign="middle"><a href="docs/features/climate.md"><img src="docs/assets/illustrations/climate.webp" width="120" alt="A robot between a warm upstairs and a cold downstairs"></a></td>
+    <td valign="middle">
+      <h3>Climate Lab — Upstairs has declared its own climate.</h3>
+      <p>Compare floors in Home Assistant, then open a room to see when the temperatures started to drift apart.</p>
+      <p><a href="docs/features/climate.md">Compare floors in Home Assistant →</a></p>
+    </td>
+  </tr>
+</table>
+
+## Want to try it?
+
+| I have… | Start here |
+| --- | --- |
+| A computer and five minutes of curiosity | [Render the panel on a host](docs/getting-started.md#preview-the-panel) |
+| A Home Assistant test setup | [Try the synthetic house](docs/getting-started.md#try-climate-lab) |
+| A Waveshare ESP32-S3-Touch-LCD-7 | [Firmware variants and panel checks](docs/getting-started.md#prepare-a-panel) |
+| A broker and a telemetry publisher | [Connect Energy and Water](docs/telemetry.md) |
+| Strong opinions about software layers | [Open the V4 diagram](docs/architecture/README.md) |
+
+## What's changed?
+
+[Development notes](docs/changelog.md) · [Merged changes](https://github.com/mhalak/hal-smarthome-hmi/pulls?q=is%3Apr+is%3Amerged) · [Open issues](https://github.com/mhalak/hal-smarthome-hmi/issues)
+
+## The fine print
+
+The [panel firmware](hmi/README.md) and [Home Assistant frontend](ha/README.md) are built and deployed independently. Keep private floor plans, topic maps, credentials and backups out of Git. See the [security policy](SECURITY.md) and [Apache 2.0 license](LICENSE).
+
+### Who wrote all this?
+
+Humans set the requirements and check the hardware. AI tools help with development, tests, illustrations and documentation. Neither dashboard needs an AI subscription to run. The robot in the pictures is still waiting for its first expense claim to clear.
