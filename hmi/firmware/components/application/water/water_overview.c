@@ -44,9 +44,14 @@ static void set_filter_type(unsigned i,const char *model)
     else if(model && !strcmp(model,"BL20BB"))s="Carbon";
     if(!s)s="";
     size_t n=strlen(s);
-    if(n>7 && strcmp(s+n-7," micron")==0)
-        snprintf(filter_types[i],sizeof filter_types[i],"%.*s \xc2\xb5m",(int)n-7,s);
-    else snprintf(filter_types[i],sizeof filter_types[i],"%s",s);
+    if(n>=sizeof filter_types[i])n=0;
+    memcpy(filter_types[i],s,n);
+    filter_types[i][n]='\0';
+    if(n>7 && strcmp(s+n-7," micron")==0){
+        /* Replace the seven-byte suffix with a shorter UTF-8 suffix, including NUL. */
+        static const char suffix[]=" \xc2\xb5m";
+        memcpy(filter_types[i]+n-7,suffix,sizeof suffix);
+    }
     lv_label_set_text_fmt(filter_titles[i],"%s%s%s",names[FILTER_1+i],n?"\n":"",filter_types[i]);
 }
 static unsigned selected;
