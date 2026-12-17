@@ -169,3 +169,29 @@ test('no markup is ever created from data: hostile ids and refs appear only as t
  await pick(root.children[0],'ha:f1');
  assert.equal(all(root,n=>n.tag==='img').length,0);
 });
+test('a late upload failure unlocks the current surface without overwriting its status',async()=>{
+ let rejectUpload;
+ const gate=new Promise((_,reject)=>{rejectUpload=reject;});
+ const {root,ed}=setup({uploadImage:()=>gate});
+ await pick(root.children[0],'ha:f1');
+ const pending=choose(byLabel(root,'Background image'),file('image/png',10));
+ ed.dispatch({type:'select_surface',surface:'overview'});
+ const status=ed.view().status;
+ rejectUpload(new Error('late failure'));
+ await pending;
+ assert.equal(root.children[0].disabled,false);
+ assert.deepEqual(ed.view().status,status);
+});
+test('clicking the preview during save cannot invalidate the saved revision',async()=>{
+ let finish;
+ const gate=new Promise(resolve=>{finish=resolve;});
+ const {root,ed}=setup({save:()=>gate});
+ await pick(root.children[0],'ha:f1');
+ await choose(byLabel(root,'Import SVG masks'),{...file('image/svg+xml',10),svg:REGIONS});
+ const pending=byLabel(root,'Save').fire('click');
+ await all(root,n=>n.tag==='path')[0].fire('click');
+ finish();
+ await pending;
+ assert.equal(ed.view().dirty,false);
+ assert.equal(byLabel(root,'Save').disabled,true);
+});

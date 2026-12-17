@@ -63,7 +63,9 @@ function create(options){
   if(bg)svg.append(svgEl('image',{href:bg.ref,x:bg.left,y:bg.top,width:bg.width,height:bg.height,preserveAspectRatio:'none'}));
   for(const p of Panel.previewPaths(model)){
    const path=svgEl('path',{d:p.d,'fill-rule':p.fillRule,'fill-opacity':p.opacity,fill:FILL[p.state],stroke:p.selected?FILL.selected:'none','data-region':p.id,'data-state':p.state});
-   path.addEventListener('click',()=>run({type:'select_region',region:p.id}));
+   path.addEventListener('click',()=>{
+    if(!busy)run({type:'select_region',region:p.id});
+   });
    svg.append(path);
   }
   stage.append(svg);
@@ -88,7 +90,8 @@ function create(options){
    result();
   }catch(e){
    busy=false;
-   if(mine===epoch){note('The file could not be used. Nothing was changed.',false);render();}
+   if(mine===epoch)note('The file could not be used. Nothing was changed.',false);
+   render();
   }
  }
 
