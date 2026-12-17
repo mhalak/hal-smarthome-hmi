@@ -11,9 +11,19 @@
 
 ## Inside the simulator
 
-![Synthetic Water screen with the pipe layout, flow, filters, leak sensors and maintenance examples](../assets/screenshots/water.png)
+![Synthetic Water screen with the pipe layout, filter limits, leak sensor and softener status](../assets/screenshots/water.png)
 
-The **SIMULATION - NOT LIVE** banner matters here. The bench scenario illustrates filter life, service records, multiple detectors and equipment states. Live Water v1 supplies meter readings, period totals, one detector and optional relay state. It cannot confirm valve position.
+The **SIMULATION - NOT LIVE** banner matters here. The example shows the downstream pipe in grey after a confirmed valve closure with no flow. Only physical feedback can confirm this state. Positive flow with closed feedback produces a red warning.
+
+## Inspect a component
+
+Tap any pipe element or filter row. The popup updates with the overview. Tap the cross or outside the card to close it. A leak warning stays visible even when the list of sensors scrolls.
+
+![Example of a filter over its litre limit with normal age](../assets/screenshots/water-filter.png)
+
+Check **Filtered** and **Age** separately. In this example the cartridge has passed its 5,000 L limit, while 108 days remain on the time limit. The dashboard bar uses the higher supplied percentage. Yellow starts at 80%, orange at 95% and red at 100%. A star marks incomplete data. Missing readings appear as dashes.
+
+The softener popup shows available salt, refill and regeneration data. **Replace filter** and **Add 20 kg salt** are disabled until service events are connected. They cannot change counters or operate equipment.
 
 ## Read the meter
 

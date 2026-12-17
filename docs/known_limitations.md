@@ -7,7 +7,7 @@ A visible dashboard can exist before its installation data is available. The fea
 | Feature | Available in this preview | Boundary |
 | --- | --- | --- |
 | [Energy](features/energy.md) | Live MQTT readings, phase currents, chart history and quality events | The publisher supplies measurements. The panel cannot identify unmetered appliances |
-| [Water](features/water.md) | Live build, meter totals, flow, one mechanical-room leak detector and optional relay state | No valve commands or confirmed position |
+| [Water](features/water.md) | Live meter, leak detector, optional valve feedback, filters and softener | No valve commands or service writes |
 | [Cabinet](features/cabinet.md) | Search, type filters, branch and meter details with bench examples | The live page can start without an inventory. No switching |
 | Heating and VRF | Optional firmware pages | Disabled by default. Live equipment control remains outside this preview |
 | [Climate Lab](features/climate.md) | Separate Home Assistant frontend, site profiles, room details and Overview | Live history depends on Recorder and the configured entities. Dedicated HMI and Home Assistant pairs for Heating, Cooling and Ventilation are planned |
@@ -18,9 +18,9 @@ The intended next step is a durable service record in Home Assistant. A filter c
 
 | Proposed addition | Data needed before the panel can display it reliably |
 | --- | --- |
-| Filter changes and remaining life | Per-filter identity, replacement date, baseline volume and service limits |
+| Filter change history | Durable replacement records in addition to the current usage and limits |
 | Leak protection history | Time and reason for closure, command result and independent position feedback |
-| Softener status | Verified device readings and their freshness |
+| Softener refill history | Service records beyond the latest refill age and salt total |
 | Consumption trends | Historical readings with explicit units and period boundaries |
 
 These are plans. No service reset, persistent maintenance log or softener integration is implied by the illustration.

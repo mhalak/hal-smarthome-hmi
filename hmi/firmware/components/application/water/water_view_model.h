@@ -12,7 +12,8 @@ typedef enum { WATER_VALVE_UNKNOWN=0,WATER_VALVE_OPEN,WATER_VALVE_CLOSED,
 typedef enum { WATER_FILTER_UNKNOWN=0,WATER_FILTER_NORMAL,WATER_FILTER_WARNING,
     WATER_FILTER_CRITICAL,WATER_FILTER_OVERDUE } water_filter_state_t;
 typedef struct {
-    const char *cartridge,*last_service;
+    const char *cartridge,*last_service,*due_date;
+    water_reading_t price_cents;
     bool volume_enabled,time_enabled;
     water_reading_t volume_percent,time_percent;
     water_reading_t volume_l,volume_limit_l,age_days,age_limit_days;
@@ -40,6 +41,15 @@ static inline water_path_t water_path(water_valve_t valve,water_reading_t flow)
     const bool flowing=water_reading_valid(flow)&&flow.value>0;
     if(valve==WATER_VALVE_CLOSED)return flowing?WATER_CONFLICT:WATER_ISOLATED;
     return flowing?WATER_FLOWING:WATER_IDLE;
+}
+static inline water_reading_t water_remaining(water_reading_t used,water_reading_t limit)
+{
+    water_reading_t result={WATER_MISSING,0};
+    if(water_reading_valid(used)&&water_reading_valid(limit)&&limit.value>0){
+        result.state=WATER_VALID;
+        if(used.value<limit.value)result.value=limit.value-used.value;
+    }
+    return result;
 }
 static inline water_leak_state_t water_leak_summary(const water_leak_t *leaks,size_t count)
 {
@@ -71,12 +81,18 @@ static inline double water_filter_percent(const water_filter_t *f)
     if(f->time_enabled&&water_reading_valid(f->time_percent)&&f->time_percent.value>p)p=f->time_percent.value;
     return p;
 }
-static inline water_filter_state_t water_filter_state(const water_filter_t *f)
+static inline water_filter_state_t water_filter_criterion(bool enabled,water_reading_t used)
 {
-    const double p=water_filter_percent(f);
+    if(!enabled || !water_reading_valid(used))return WATER_FILTER_UNKNOWN;
+    const double p=used.value;
     if(p>=100)return WATER_FILTER_OVERDUE;
     if(p>=95)return WATER_FILTER_CRITICAL;
     if(p>=80)return WATER_FILTER_WARNING;
-    if(p<0||water_filter_incomplete(f))return WATER_FILTER_UNKNOWN;
     return WATER_FILTER_NORMAL;
+}
+static inline water_filter_state_t water_filter_state(const water_filter_t *f)
+{
+    const water_reading_t worst={WATER_VALID,water_filter_percent(f)};
+    const water_filter_state_t state=water_filter_criterion(true,worst);
+    return state==WATER_FILTER_NORMAL && water_filter_incomplete(f)?WATER_FILTER_UNKNOWN:state;
 }

@@ -45,6 +45,64 @@ int main(){
     assert(parse(json) && w.position==GMR_VALVE_UNKNOWN);
     for(auto val:{"null","false","\"off\"","\"closing\""})
         assert(parse(base+"false,\"main_valve_position\":"+val+"}") && w.position==GMR_VALVE_UNKNOWN);
+    assert(parse(json) && w.filters[0].enabled==0);
+    assert(parse(base+R"(true,"filter1_volume_pct":0,"filter1_age_pct":null,"filter2_age_pct":94.9,"filter3_volume_pct":105,"main_valve_relay":"off"})"));
+    assert(w.filters[0].enabled==3 && w.filters[0].valid==GMR_FILTER_VOLUME && w.filters[0].volume_pct==0);
+    assert(w.filters[1].enabled==GMR_FILTER_AGE && w.filters[1].age_pct==94.9);
+    assert(w.filters[2].valid==GMR_FILTER_VOLUME && w.filters[2].volume_pct==105);
+    assert(w.leak==GMR_WATER_WET && w.relay==GMR_RELAY_OFF && w.valid==3);
+    gmr_water_store(&w,100);
+    assert(gmr_water_read(30099).filters[2].volume_pct==105);
+    assert(!gmr_water_read(30100).filters[2].valid);
+    for(auto invalid:{"-1","null","true","1e999","\"80\""}){
+        assert(parse(base+"true,\"filter2_volume_pct\":"+invalid+",\"filter2_age_pct\":95}"));
+        assert(w.filters[1].enabled==3 && w.filters[1].valid==GMR_FILTER_AGE);
+        assert(w.leak==GMR_WATER_WET && !w.filters[2].valid);
+    }
+    assert(!parse(base+R"(false,"filter1_age_pct":0,"filter1_age_pct":100})"));
+    assert(parse(base+R"(false,"filter1_volume_l":0,"filter1_age_days":0,"filter2_volume_l":1234.5,"filter2_age_days":182,"filter2_age_pct":101.67,"filter3_age_days":42,"filter3_volume_l":null})"));
+    assert(w.filters[0].valid==(GMR_FILTER_LITRES|GMR_FILTER_DAYS) && !w.filters[0].enabled);
+    assert(w.filters[0].volume_l==0 && w.filters[0].age_days==0);
+    assert(w.filters[1].volume_l==1234.5 && w.filters[1].age_days==182);
+    assert(w.filters[1].enabled==GMR_FILTER_AGE && w.filters[1].age_pct==101.67);
+    assert(w.filters[2].valid==GMR_FILTER_DAYS && w.filters[2].age_days==42);
+    gmr_water_store(&w,0);
+    assert(gmr_water_read(29999).filters[1].age_days==182 && !gmr_water_read(30000).filters[1].valid);
+    for(auto invalid:{"-1","null","true","1e999","\"80\""}){
+        assert(parse(base+"true,\"filter1_volume_l\":"+invalid+",\"filter1_age_days\":1.5}"));
+        assert(!w.filters[0].valid && w.leak==GMR_WATER_WET);
+    }
+    assert(parse(base+R"(true,"filter1_model":"TEST-123","filter1_capacity_l":25000,"filter1_lifetime_days":150,"filter1_price_cents":2399,"filter1_due_date":"2028-02-29","filter2_volume_pct":null,"filter3_model":"C9"})"));
+    const auto &spec=w.filters[0];
+    assert(!strcmp(spec.model,"TEST-123") && !strcmp(spec.due_date,"2028-02-29"));
+    assert(spec.capacity_l==25000 && spec.lifetime_days==150 && spec.price_cents==2399);
+    assert(spec.valid==(GMR_FILTER_CAPACITY|GMR_FILTER_LIFETIME|GMR_FILTER_PRICE));
+    assert(!w.filters[1].valid && !strcmp(w.filters[2].model,"C9"));
+    gmr_water_store(&w,0);
+    assert(!gmr_water_read(30000).filters[0].model[0]);
+    assert(parse(base+R"(true,"filter1_model":"FOO\nBAR","filter1_capacity_l":0,"filter1_lifetime_days":1.5,"filter1_price_cents":-1,"filter1_due_date":"2027-02-29","filter2_model":"AAAAAAAAAAAAAAAAAAAAAAAA","filter3_due_date":null})"));
+    assert(w.leak==GMR_WATER_WET && !spec.valid && !spec.model[0] && !spec.due_date[0]);
+    assert(!w.filters[1].model[0] && !w.filters[2].due_date[0]);
+    assert(parse(base+R"(false,"filter1_age_pct":101.67})"));
+    assert(w.filters[0].valid==GMR_FILTER_AGE);
+    assert(!w.softener.valid && !w.softener.enabled && !w.softener.holiday);
+    const auto full=base+R"(true,"softener_salt_pct":7,"softener_available_l":8000,"softener_flow_lpm":0.0,"softener_regen_days":1,"softener_regen_pct":0,"softener_regen_enabled":false,"softener_holiday":true,"softener_salt_added_kg":0,"softener_refill_days":0,"filter2_volume_l":4.5})";
+    assert(parse(full) && w.leak==GMR_WATER_WET && w.filters[1].volume_l==4.5);
+    const auto &soft=w.softener;
+    assert(soft.valid==127 && soft.salt_pct==7 && soft.available_l==8000 && !soft.flow_lpm);
+    assert(soft.regen_days==1 && !soft.regen_pct && !soft.added_kg && !soft.refill_days);
+    assert(soft.enabled==GMR_SOFT_OFF && soft.holiday==GMR_SOFT_ON);
+    gmr_water_store(&w,0);
+    assert(gmr_water_read(29999).softener.valid==127);
+    assert(!gmr_water_read(30000).softener.valid && !gmr_water_read(30000).softener.enabled);
+    assert(parse(base+R"(false,"softener_salt_pct":0,"softener_regen_pct":100,"softener_regen_enabled":null,"softener_holiday":0})"));
+    assert(soft.valid==(GMR_SOFT_SALT|GMR_SOFT_PROGRESS) && !soft.enabled && !soft.holiday);
+    for(auto invalid:{"-1","null","true","101","1e999","\"80\""}) {
+        assert(parse(base+"true,\"softener_salt_pct\":"+invalid+",\"softener_regen_pct\":"+invalid+",\"softener_refill_days\":0.5}"));
+        assert(!soft.valid && w.leak==GMR_WATER_WET);
+    }
+    assert(parse(base+R"(false,"softener_salt_pct":null,"softener_salt_added_kg":0})"));
+    assert(soft.valid==GMR_SOFT_ADDED && !soft.added_kg);
     gmr_water_store(nullptr,30101);
     assert(!gmr_water_read(30102).valid && !gmr_water_read(30102).leak);
 }
