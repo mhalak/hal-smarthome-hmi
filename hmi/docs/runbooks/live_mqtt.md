@@ -1,4 +1,4 @@
-# Initial live MQTT Energy commissioning (#68)
+# Live MQTT commissioning for Energy and Water
 
 The CI live variant runs the real telemetry adapter, not the development
 simulator. The device accepts MQTT without a named management prefix. Configure
@@ -9,7 +9,7 @@ certificate checks. Never commit the credentials, private topic map,
 generated image or board backups. The NVS image is **not encrypted** by
 this tool; protect it and the physical device accordingly.
 
-## Source contract
+## Energy source contract
 
 All energy values arrive in **one MQTT topic**, chosen by the operator and
 entered in **Settings → Sensors → Energy topic**. Every message on it is one
@@ -61,6 +61,24 @@ L3, and the three phase currents in the chart:
 Set the fuse in **Settings → Energy → Phase fuse** (default 25 A, 6 to
 63 A in 1 A steps) and Apply; it survives a reboot.
 
+## Water subscription and troubleshooting
+
+The live build uses the same broker for a separate, read-only subscription to
+`hmi/water` at QoS 0. Keep the configured Energy topic distinct. Grant the
+panel read access to both topics when commissioning both dashboards. The
+Water publisher sends a complete, non-retained [Water v1 snapshot](../architecture/water-update-contract.md)
+every five seconds.
+
+A green MQTT badge can coexist with stale Water readings. Water subscription
+failure does not block Energy, and Water messages cannot refresh Energy.
+
+| Observation | What to check |
+| --- | --- |
+| Energy updates but Water stays blank | Look for `HMI_WATER subscription=granted` in the local UART log. For `refused`, check the broker permissions. For `failed`, check the client connection and subscription attempt. |
+| Subscription granted but no readings | Check the publisher topic, retain flag and payload against the contract. Look for `HMI_WATER accepted=1` and an increasing count. Successful messages are logged for the first four acceptances and then every 60th. |
+| Only one value is missing | Check for a null field and inspect the valid bits in the Water contract. A measured zero is valid. |
+| Water shows STALE | At 30 seconds without a replacement, readings expire and the leak state becomes unknown. Check the publisher cadence. A disconnect invalidates the snapshot immediately. |
+
 ## Live history chart
 
 The live firmware records its own chart history in one rolling buffer per
@@ -83,6 +101,12 @@ buffer, so zooming in keeps the detail:
 The firmware starts on 24 hours. The axis is relative (for example "-60m"
 to "Now"). The current slot is shown as its running average; right after a
 first boot it is a single dot.
+
+Tap a marker or shaded interval to inspect the affected signals. Amber
+OFFLINE and red INVALID interrupt the affected traces. Green ONLINE or
+VALID marks recovery. A timeout alone cannot identify the cause of an
+outage. See [signal quality on the live chart](../design/energy_overview_v3.md#signal-quality-on-the-live-chart)
+for sampling and checkpoint limits.
 
 The history survives restarts and app reflashes (#100). Once Wi-Fi is up
 the device sets its clock over SNTP (Kconfig `HMI_TIME_NTP_SERVER`, default
