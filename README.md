@@ -55,7 +55,7 @@ SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can follow power a
 
 <table>
   <tr>
-    <td width="132" valign="middle"><a href="docs/features/cabinet.md"><img src="docs/assets/illustrations/cabinet.webp" width="120" alt="A tiny robot tames a towering electrical cabinet with breaker teeth and cable tentacles using the touchscreen"></a></td>
+    <td width="132" valign="middle"><a href="docs/features/cabinet.md"><img src="docs/assets/illustrations/cabinet-monster.webp" width="120" alt="A tiny robot tames a towering electrical cabinet with breaker teeth and cable tentacles using the touchscreen"></a></td>
     <td valign="middle">
       <h3>Cabinet — Tame the beast behind the door.</h3>
       <p>It has a hundred teeth, a thousand cable tentacles and one weakness. You can search it. Use the HMI to trace a circuit from a familiar appliance back to its breaker and meter.</p>
