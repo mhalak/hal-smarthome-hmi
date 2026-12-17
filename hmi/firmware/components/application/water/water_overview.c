@@ -20,6 +20,7 @@ enum { REGULATOR, VALVE, METER, FILTER_1, FILTER_2, FILTER_3, SOFTENER, HOUSE, N
 static const char *const names[NODES]={"Regulator","Valve","Meter","Filter 1","Filter 2","Filter 3","Softener","House"};
 static unsigned selected;
 static lv_obj_t *overview,*details,*node_states[NODES],*detail_title,*detail_labels[NODES];
+static lv_obj_t *detail_body,*detail_alarm,*detail_status;
 static lv_obj_t *metric[5],*alarm,*leak_list,*filter_state[3],*filter_bar[3],*log_list,*banner;
 static unsigned node_ids[NODES]={REGULATOR,VALVE,METER,FILTER_1,FILTER_2,FILTER_3,SOFTENER,HOUSE};
 
@@ -242,6 +243,11 @@ static void number(char *out,size_t size,water_reading_t r,const char *unit)
     if(water_reading_valid(r))snprintf(out,size,"%.3f %s",r.value,unit);
     else snprintf(out,size,"-- %s",unit);
 }
+static void service_number(char *out,size_t size,water_reading_t r,const char *unit)
+{
+    if(water_reading_valid(r)&&r.value==floor(r.value))snprintf(out,size,"%.0f %s",r.value,unit);
+    else number(out,size,r,unit);
+}
 static const char *valve_text(water_valve_t v)
 {
     switch(v){
@@ -275,6 +281,15 @@ static uint32_t life_color(water_filter_state_t s)
     return s==WATER_FILTER_NORMAL?GREEN:
         s==WATER_FILTER_CRITICAL||s==WATER_FILTER_OVERDUE?RED:YELLOW;
 }
+static void refresh_summary(void)
+{
+    lv_obj_t *state=node_states[selected];
+    lv_label_set_text(detail_status,lv_label_get_text(state));
+    lv_obj_set_style_text_color(detail_status,lv_obj_get_style_text_color(state,0),0);
+    lv_label_set_text(detail_alarm,lv_label_get_text(alarm));
+    lv_obj_set_style_text_color(detail_alarm,lv_obj_get_style_text_color(alarm,0),0);
+}
+
 static void update_details(void)
 {
     for(unsigned i=0;i<NODES;i++){
@@ -282,12 +297,12 @@ static void update_details(void)
         else lv_obj_add_flag(detail_labels[i],LV_OBJ_FLAG_HIDDEN);
     }
     lv_label_set_text(detail_title,names[selected]);
+    refresh_summary();
 }
 void water_overview_close_details(void)
 {
     if(!details)return;
     lv_obj_add_flag(details,LV_OBJ_FLAG_HIDDEN);
-    lv_obj_remove_flag(overview,LV_OBJ_FLAG_HIDDEN);
 }
 static void back(lv_event_t *e)
 {
@@ -299,8 +314,8 @@ static void select_node(lv_event_t *e)
 {
     selected=*(unsigned *)lv_event_get_user_data(e);
     update_details();
-    lv_obj_add_flag(overview,LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(details,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_scroll_to_y(detail_body,0,LV_ANIM_OFF);
     product_ui_note_input();
 }
 static lv_obj_t *button(lv_obj_t *p,const char *title,lv_event_cb_t cb,void *arg)
@@ -321,6 +336,51 @@ static lv_obj_t *scroll_list(lv_obj_t *parent)
     lv_obj_set_scroll_dir(o,LV_DIR_VER);
     return o;
 }
+static void create_details(lv_obj_t *parent)
+{
+    /* Float inside Water content so page navigation remains reachable. */
+    details=box(parent,0x03090F,LV_FLEX_FLOW_COLUMN,0,0);
+    lv_obj_add_flag(details,LV_OBJ_FLAG_FLOATING|LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(details,lv_pct(100),lv_pct(100));
+    lv_obj_set_style_bg_opa(details,LV_OPA_60,0);
+    lv_obj_set_flex_align(details,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_add_event_cb(details,back,LV_EVENT_CLICKED,NULL);
+
+    lv_obj_t *card=box(details,CARD,LV_FLEX_FLOW_COLUMN,16,10);
+    lv_obj_add_flag(card,LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_size(card,510,308);
+    lv_obj_set_style_radius(card,14,0);
+    lv_obj_set_style_border_width(card,1,0);
+    lv_obj_set_style_border_color(card,lv_color_hex(STEEL),0);
+
+    lv_obj_t *head=box(card,CARD,LV_FLEX_FLOW_ROW,0,12);
+    lv_obj_set_size(head,lv_pct(100),48);
+    lv_obj_set_flex_align(head,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    detail_title=label(head,"",TEXT);
+    lv_obj_set_style_text_font(detail_title,&lv_font_montserrat_22,0);
+    detail_status=line(head,"",BLUE);
+    lv_obj_set_width(detail_status,0);
+    lv_obj_set_flex_grow(detail_status,1);
+    lv_obj_t *close_button=button(head,"Close",back,NULL);
+    lv_obj_set_size(close_button,108,48);
+    lv_obj_set_style_shadow_width(close_button,0,0);
+    lv_obj_set_style_bg_color(close_button,lv_color_hex(STEEL),0);
+
+    detail_body=scroll_list(card);
+    lv_obj_set_style_bg_color(detail_body,lv_color_hex(HEADER),0);
+    lv_obj_set_style_pad_all(detail_body,12,0);
+    for(unsigned i=0;i<NODES;i++){
+        detail_labels[i]=label(detail_body,"Unknown",TEXT);
+        lv_obj_set_width(detail_labels[i],lv_pct(100));
+        lv_obj_set_style_text_line_space(detail_labels[i],5,0);
+        lv_label_set_long_mode(detail_labels[i],LV_LABEL_LONG_WRAP);
+        lv_obj_add_flag(detail_labels[i],LV_OBJ_FLAG_HIDDEN);
+    }
+    detail_alarm=line(card,"",YELLOW);
+    lv_obj_set_style_text_font(detail_alarm,&lv_font_montserrat_14,0);
+    water_overview_close_details();
+}
+
 static water_reading_t reading(const gmr_water_t *w,unsigned bit,double value)
 {
     return (water_reading_t){w->state==GMR_WATER_LIVE && (w->valid&bit)?WATER_VALID:WATER_MISSING,value};
@@ -354,6 +414,7 @@ void water_overview_snapshot(const gmr_water_t *w)
         w->state==GMR_WATER_STALE?"Water supply  /  STALE - no update for 30 s":
         w->state==GMR_WATER_INVALID?"Water supply  /  Data unavailable":"Water supply  /  Waiting for data");
     color(banner,live?MUTED:YELLOW);
+    if(selected==VALVE&&!lv_obj_has_flag(details,LV_OBJ_FLAG_HIDDEN))refresh_summary();
 }
 
 void water_overview_render(const water_display_data_t *d)
@@ -438,17 +499,21 @@ void water_overview_render(const water_display_data_t *d)
         lv_bar_set_value(filter_bar[i],percent<0?0:percent>100?100:(int32_t)percent,LV_ANIM_OFF);
         lv_obj_set_style_bg_color(filter_bar[i],lv_color_hex(life_color(s)),LV_PART_INDICATOR);
         char volume[40],vlimit[40],age[40],alimit[40];
-        number(volume,sizeof volume,f->volume_l,"L");
-        number(vlimit,sizeof vlimit,f->volume_limit_l,"L");
-        number(age,sizeof age,f->age_days,"days");
-        number(alimit,sizeof alimit,f->age_limit_days,"days");
+        service_number(volume,sizeof volume,f->volume_l,"L");
+        service_number(vlimit,sizeof vlimit,f->volume_limit_l,"L");
+        service_number(age,sizeof age,f->age_days,"days");
+        service_number(alimit,sizeof alimit,f->age_limit_days,"days");
+        char usage[48]="Unknown";
+        if(percent>=0)snprintf(usage,sizeof usage,"%.1f%% used%s",percent,
+            water_filter_incomplete(f)?" (incomplete)":"");
         lv_label_set_text_fmt(detail_labels[FILTER_1+i],
-            "Cartridge: %s\nLast replacement: %s\nLife estimate: %s%s\nVolume: %s / %s\nAge: %s / %s\nService recording not configured.",
+            "Cartridge: %s\nLast replacement: %s\nFilter life: %s\nVolume: %s / %s\nAge: %s / %s\nService recording not configured.",
             f->cartridge?f->cartridge:"Unknown",f->last_service?f->last_service:"Unknown",
-            life_text(s),water_filter_incomplete(f)?" (incomplete)":"",
+            usage,
             f->volume_enabled?volume:"Disabled",f->volume_enabled?vlimit:"--",
             f->time_enabled?age:"Disabled",f->time_enabled?alimit:"--");
     }
+    if(!lv_obj_has_flag(details,LV_OBJ_FLAG_HIDDEN))refresh_summary();
     lv_obj_clean(log_list);
     if(!d->services||!d->service_count)line(log_list,"No service records",MUTED);
     else for(size_t i=0;i<d->service_count;i++){
@@ -581,17 +646,7 @@ void water_overview_create(lv_obj_t *parent)
         lv_bar_set_range(filter_bar[i],0,100);
     }
     line(panels[2],"Maintenance log",TEXT);log_list=scroll_list(panels[2]);
-    details=box(parent,CARD,LV_FLEX_FLOW_COLUMN,12,8);
-    lv_obj_set_width(details,lv_pct(100));lv_obj_set_flex_grow(details,1);
-    detail_title=line(details,"Details",TEXT);
-    for(unsigned i=0;i<NODES;i++){
-        detail_labels[i]=label(details,"Unknown",TEXT);
-        lv_obj_set_width(detail_labels[i],lv_pct(100));
-        lv_label_set_long_mode(detail_labels[i],LV_LABEL_LONG_WRAP);
-        lv_obj_add_flag(detail_labels[i],LV_OBJ_FLAG_HIDDEN);
-    }
-    lv_obj_t *b=button(details,"Back",back,NULL);lv_obj_set_size(b,120,48);
-    water_overview_close_details();
+    create_details(parent);
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     bench(0);
 #else

@@ -76,6 +76,15 @@ def main():
     with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
         lvgl = list(pool.map(compile_one, enumerate(sources)))
     check_settings(cc, includes, lvgl, out)
+    water = out / "water_preview"
+    raw = out / "water_filter.bgrx"
+    subprocess.run(cc + ["-std=gnu99", "-Wall", "-Wextra", "-Werror", "-O1", *includes,
+                         "-I", str(APP / "water"), "-I", str(APP.parent / "gmr/include"),
+                         str(HERE / "water_preview.c"), str(APP / "water/water_overview.c"),
+                         *lvgl, "-lm", "-o", str(water)], check=True)
+    subprocess.run([str(water), str(raw)], check=True)
+    png(raw.with_suffix(".png"), raw.read_bytes())
+    raw.unlink()
     exe = out / "energy_preview"
     app = [HERE / "energy_preview.c", APP / "energy/energy_overview.c",
            APP / "energy/energy_bench_scenarios.c", APP / "gui_framework/hmi_view_header.c"]
