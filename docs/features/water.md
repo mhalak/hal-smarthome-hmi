@@ -9,6 +9,12 @@
   </tr>
 </table>
 
+## Inside the simulator
+
+![Synthetic Water screen with the pipe layout, flow, filters, leak sensors and maintenance examples](../assets/screenshots/water.png)
+
+The **SIMULATION - NOT LIVE** banner matters here. The bench scenario illustrates filter life, service records, multiple detectors and equipment states. Live Water v1 supplies meter readings, period totals, one detector and optional relay state. It cannot confirm valve position.
+
 ## Read the meter
 
 Open **Water** on the live build. Flow is measured in litres per minute. The cumulative total and day, month and year counters use cubic metres. A steady 2 L/min for ten minutes adds 20 litres, or 0.020 m³. A period counter can be partial if collection began mid-period.

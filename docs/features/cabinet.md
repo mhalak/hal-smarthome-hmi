@@ -4,8 +4,8 @@
 
 <table>
   <tr>
-    <td width="32%"><img src="../assets/illustrations/cabinet.webp" width="100%" alt="A robot wrestles with a roll of cabinet labels"></td>
-    <td valign="middle"><h3>Somewhere, a label maker is feeling threatened.</h3><p>Search the electrical inventory and follow a branch to its meter. Check the source banner before trusting a familiar-looking label.</p></td>
+    <td width="32%"><img src="../assets/illustrations/cabinet.webp" width="100%" alt="A tiny robot tames a towering electrical cabinet with breaker teeth and cable tentacles using the touchscreen"></td>
+    <td valign="middle"><h3>Tame the beast behind the door.</h3><p>It has a hundred teeth, a thousand cable tentacles and one weakness. You can search it. Use the HMI to trace a circuit from a familiar appliance back to its breaker and meter.</p></td>
   </tr>
 </table>
 
@@ -15,6 +15,16 @@
 2. Search by ID or name. Cycle the type filter if the list is long. Clear the query and broaden the filter if a result disappears.
 3. Select an asset. Follow the available branch links to related equipment and inspect the meter details where present.
 4. Go back to the previous asset to follow another branch. If a reading is missing, check the inventory association and measurement source.
+
+![Cabinet simulator with the synthetic BENCH v1 inventory](../assets/screenshots/cabinet.png)
+
+## The case of the suspicious kettle
+
+In the simulator, search for **X150A** and select the kitchen kettle. The inventory traces it through relay **R150**, meter **M 1**, breaker **B 2** and **FID 1** back to phase **L1**.
+
+![X150A selected in the synthetic cabinet with its branch and shared meter](../assets/screenshots/kettle.png)
+
+The coffee machine on **X150** shares that meter. The reading narrows the search to the kitchen branch. The kettle has an accomplice, and both are asking for a lawyer.
 
 ## What a result proves
 
@@ -26,4 +36,4 @@ The page is read-only. MANUAL refers to navigation. A diagram or zero reading ca
 
 ---
 
-← [Water](water.md) · [Diagnostics](diagnostics.md) →
+← [Water](water.md) · [Climate Lab](climate.md) →

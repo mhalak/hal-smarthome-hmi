@@ -11,6 +11,8 @@ The cabinet touchscreen runs ESP-IDF and LVGL on a Waveshare ESP32-S3-Touch-LCD-
 | Base configuration | Energy, Cabinet, Diagnostics |
 | [Live configuration](firmware/sdkconfig.live.defaults) | Energy, Water, Cabinet, Diagnostics |
 
+Diagnostics is an [internal panel development tool](../docs/development/panel-diagnostics.md). The Wi-Fi indicator measures the panel’s own connection.
+
 Heating and VRF are disabled by default. Page availability is set at build time. If Water is missing from navigation, check the build configuration before troubleshooting MQTT.
 
 ## Reading the live panel

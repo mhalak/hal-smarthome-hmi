@@ -5,9 +5,23 @@
 <table>
   <tr>
     <td width="32%"><img src="../assets/illustrations/climate.webp" width="100%" alt="A robot between a warm upstairs and a cold downstairs"></td>
-    <td valign="middle"><h3>Upstairs has declared its own climate.</h3><p>Compare floors in Home Assistant, then open a room to see when the temperatures started to drift apart.</p></td>
+    <td valign="middle"><h3>Upstairs has declared its own climate.</h3><p>Compare floors in Home Assistant today. The plan pairs each Heating, Cooling and Ventilation dashboard on the panel with its own Home Assistant dashboard. Your slippers can stay on.</p></td>
   </tr>
 </table>
+
+## Three dashboards, two ways to open each one
+
+The plan is to give each system a dedicated panel view and a matching Home Assistant dashboard. Check a detail from the sofa instead of walking back to the electrical cabinet.
+
+| System | On the HMI | In Home Assistant |
+| --- | --- | --- |
+| Heating | Heating dashboard | Dedicated Heating dashboard |
+| Cooling | Cooling dashboard | Dedicated Cooling dashboard |
+| Ventilation | Ventilation dashboard | Dedicated Ventilation dashboard |
+
+These pairs are planned. The current Home Assistant preview covers room and floor comparisons. The screenshot below uses the synthetic two-floor example.
+
+![Climate Lab demo showing a 0.7 degree difference between two example floors](../assets/screenshots/climate.png)
 
 ## Start with the house
 
@@ -29,4 +43,4 @@ Start with the [synthetic profile](../../examples/site/README.md). Keep your own
 
 ---
 
-← [Diagnostics](diagnostics.md) · [Troubleshooting →](../troubleshooting.md)
+← [Cabinet](cabinet.md) · [Troubleshooting →](../troubleshooting.md)
