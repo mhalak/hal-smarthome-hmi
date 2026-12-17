@@ -4,7 +4,7 @@
 
 <table>
   <tr>
-    <td width="32%"><img src="../assets/illustrations/cabinet.webp" width="100%" alt="A tiny robot tames a towering electrical cabinet with breaker teeth and cable tentacles using the touchscreen"></td>
+    <td width="32%"><img src="../assets/illustrations/cabinet-monster.webp" width="100%" alt="A tiny robot tames a towering electrical cabinet with breaker teeth and cable tentacles using the touchscreen"></td>
     <td valign="middle"><h3>Tame the beast behind the door.</h3><p>It has a hundred teeth, a thousand cable tentacles and one weakness. You can search it. Use the HMI to trace a circuit from a familiar appliance back to its breaker and meter.</p></td>
   </tr>
 </table>
