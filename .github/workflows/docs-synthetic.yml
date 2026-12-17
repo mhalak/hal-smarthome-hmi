@@ -44,16 +44,19 @@ jobs:
           src+='''
               if(argc>2)water_overview_create(view_content(view));
               else cabinet_overview_create(view_content(view));
+              extern void example_select(void); if(argc==2)example_select();
               lv_screen_load(view);
               lv_obj_update_layout(view);
               lv_refr_now(display);
-              return write_frame(prefix,argc>2?"water":"cabinet")?0:1;
+              return write_frame(prefix,argc>2?"water":"kettle")?0:1;
           }
           '''
           Path('/tmp/demo.c').write_text(src)
           PY
           app=hmi/firmware/components/application
-          cc -std=gnu99 -O1 -ffunction-sections -Wl,--gc-sections -Ihmi/preview -I"$RUNNER_TEMP/lvgl" -DLV_CONF_INCLUDE_SIMPLE -I$app/{energy,water,cabinet,gui_framework} -I$app/../gmr/include /tmp/demo.c $app/gui_framework/{hmi_view_header,hmi_split_keyboard}.c $app/water/water_overview.c $app/cabinet/cabinet_overview.c build/preview/obj/*.o -lm -o /tmp/views
+          cp $app/cabinet/cabinet_overview.c /tmp/cab.c
+          echo 'void example_select(void){lv_textarea_set_text(query,"X150A");render_results();lv_obj_send_event(lv_obj_get_child(results,0),LV_EVENT_CLICKED,NULL);}' >> /tmp/cab.c
+          cc -std=gnu99 -O1 -ffunction-sections -Wl,--gc-sections -Ihmi/preview -I"$RUNNER_TEMP/lvgl" -DLV_CONF_INCLUDE_SIMPLE -I$app/{energy,water,cabinet,gui_framework} -I$app/../gmr/include /tmp/demo.c $app/gui_framework/{hmi_view_header,hmi_split_keyboard}.c $app/water/water_overview.c /tmp/cab.c build/preview/obj/*.o -lm -o /tmp/views
           /tmp/views /tmp/demo
           /tmp/views /tmp/demo water
           PYTHONPATH=hmi/preview python - <<'PY'
@@ -61,6 +64,6 @@ jobs:
           for p in Path('/tmp').glob('demo_*.bgrx'):
               png(p.with_suffix('.png'),p.read_bytes())
           PY
-          for n in water cabinet; do
+          for n in kettle; do
             base64 -w 2048 "/tmp/demo_$n.png" | sed "s/^/FRAME-$n /"
           done
