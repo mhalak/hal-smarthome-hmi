@@ -172,9 +172,18 @@ def public_closure(comps: dict[str, Component], name: str) -> set[str]:
     return seen
 
 
-def resolve(comps: dict[str, Component], source: Component, include: str, closure: set[str]):
+def resolve(comps: dict[str, Component], source: Component, include: str, closure: set[str], *, including_file: str | None = None):
     """(component name, relative path) of the project header an include names, or None. Own files win."""
     inc = include.replace("\\", "/")
+    if including_file and "/" in inc:
+        # Quoted includes search the including file's directory first.
+        target = (source.path / including_file).parent.joinpath(inc).resolve()
+        for owner in comps.values():
+            root = owner.path.resolve()
+            if target.is_relative_to(root):
+                relative = target.relative_to(root).as_posix()
+                if relative in owner.files:
+                    return owner.name, relative
     base = inc.rsplit("/", 1)[-1]
     def matches(rel: str) -> bool:
         return rel == inc or rel.endswith("/" + inc) or (rel.rsplit("/", 1)[-1] == base and "/" not in inc)
@@ -223,7 +232,8 @@ def check(components_dir: Path, rules: dict, baseline: dict, extra_dirs: list[Pa
             for kind, include in INCLUDE_RE.findall(comp.files[rel]):
                 if kind == "<" and "/" not in include and not include.endswith(".h"):
                     continue                                   # C++ standard library headers
-                hit = resolve(comps, comp, include, closure) if kind == '"' or True else None
+                hit = resolve(comps, comp, include, closure,
+                              including_file=rel if kind == '"' else None)
                 vend = next((c for pat, c in vendor if pat.search(include)), None)
                 if hit and hit[0] != name:
                     other, other_rel = hit
