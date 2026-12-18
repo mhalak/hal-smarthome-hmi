@@ -110,3 +110,15 @@ spans time the respective largest-block queries. Do not add overlapping spans.
 Keep status, fault, climate and task sampling unchanged until hardware traces
 show consistent timing correlation. A shared reporting window alone cannot
 establish causation.
+
+Run `python hmi/scripts/perf_capture_summary.py capture.txt --timeline` for JSON
+with one entry per detail window in each scenario. Compare `max_us` (longest
+frame interval) and `ui_chart` (chart draws) with each sampling operation's
+peak and end timestamp. A chart draw alone does not identify a history rollover.
+Use a steady scenario and verify slot changes separately for #143.
+
+Only records between a valid HMI_PERF and its matching HMI_PERF_DETAIL with
+the same known uptime are attached. A missing operation is omitted, while
+zero samples or a duplicate operation give null. A timestamp of zero is valid
+at wrap. An unmeasured window has null interval and chart fields. This mode
+counts HMI_SAMPLE lines too. Without it, the summary retains its existing schema.

@@ -29,6 +29,36 @@ def perf(up, fps="30.0", frames=100):
 
 
 class SummaryTests(unittest.TestCase):
+    def test_sampling_windows_match_firmware_order_and_keep_wrap_timestamp(self):
+        tasks = "HMI_SAMPLE name=tasks n=2 sum_us=15 max_us=12 at_us=0"
+        state = "HMI_SAMPLE name=state n=0 sum_us=0 max_us=0 at_us=0"
+        lines = ["SCENARIO live", perf(5), tasks, state,
+                 detail(5, {100: 1}, over=1, mx=154000) + " ui_chart=1",
+                 perf(10), detail(10, {4: 1}) + " ui_chart=0"]
+        self.assertNotIn("timeline", tool.summarize(lines)["scenarios"][0])
+        a, b = tool.summarize(lines, timeline=True)["scenarios"][0]["timeline"]
+        self.assertEqual((a["up_s"], a["max_us"], a["ui_chart"]), (5, 154000, 1))
+        self.assertEqual(a["sampling"]["tasks"], {"n": 2, "sum_us": 15, "max_us": 12, "at_us": 0})
+        self.assertIsNone(a["sampling"]["state"])
+        self.assertEqual((b["ui_chart"], b["sampling"]), (0, {}))
+
+    def test_missing_and_invalid_records_cannot_cross_windows(self):
+        line = "HMI_SAMPLE name=tasks n=1 sum_us=5 max_us=5 at_us=100"
+        for boundary in ([perf(10)], ["SCENARIO other"], [], [perf(10), line.replace("n=1", "n=x")],
+                         [perf(10), line, "HMI_PERF_DETAIL bad"]):
+            s = tool.summarize([perf(5), line, *boundary, detail(10, {1: 1})], timeline=True)
+            window = s["scenarios"][-1]["timeline"][0]
+            self.assertEqual(window["sampling"], {})
+            self.assertIsNone(window["ui_chart"])
+        duplicate = tool.summarize([perf(5), line, line, detail(5, {1: 1})], timeline=True)
+        self.assertEqual(duplicate["malformed"], 1)
+        self.assertEqual(duplicate["scenarios"][0]["timeline"][0]["sampling"], {"tasks": None})
+
+    def test_reject_nonfinite_rates_duplicate_fields_and_reset_cadence_on_boot(self):
+        s = tool.summarize([perf(1, "nan"), perf(1, "inf"), perf(1) + " frames=23",
+                            perf(10), perf(11), perf(1), perf(6), perf(11)])
+        self.assertEqual((s["malformed"], s["gaps"], s["reboots"]), (3, 0, 1))
+
     def test_histograms_combine_before_percentiles(self):
         # Two windows: 90 samples in 10 ms, then 10 samples in 50 ms. Combined P95 is in the 50 ms bin;
         # averaging the per-window P95 values (11 ms and 51 ms) would give 31 ms.
@@ -113,6 +143,9 @@ class SummaryTests(unittest.TestCase):
             out = io.StringIO()
             tool.main([str(log), "--json"], out)
             self.assertEqual(json.loads(out.getvalue())["scenarios"][0]["samples"], 3)
+            out = io.StringIO()
+            tool.main([str(log), "--timeline"], out)
+            self.assertEqual(json.loads(out.getvalue())["scenarios"][0]["timeline"][0]["max_us"], 33500)
             import sys
             old = sys.stdin
             sys.stdin = io.StringIO("SCENARIO s\n" + detail(1, {10: 1}) + "\n")
