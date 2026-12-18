@@ -8,6 +8,7 @@ and missing samples are reported, never silently dropped.
 """
 import argparse
 import json
+import math
 import re
 import statistics
 import sys
@@ -37,7 +38,7 @@ def parse_fields(text):
     fields = {}
     for token in text.split():
         key, sep, value = token.partition("=")
-        if not sep or not key:
+        if not sep or not key or key in fields:
             return None
         fields[key] = value
     return fields
@@ -90,23 +91,53 @@ def new_scenario():
             "bins": [0] * (BINS + 1), "fps": [], "unmeasured": 0, "ui": {}, "spans": {}}
 
 
-def summarize(lines):
+SAMPLE = re.compile(r"\bHMI_SAMPLE\s+(.*)$")
+
+
+def add_sample(records, text):
+    fields = parse_fields(text)
+    if not fields or fields.get("name") not in ("tasks", "state", "internal", "psram"):
+        raise ValueError("sampling record")
+    name = fields["name"]
+    if name in records:
+        records[name] = None
+        raise ValueError("duplicate sampling record")
+    values = {key: parse_uint(fields[key]) for key in ("n", "sum_us", "max_us", "at_us")}
+    if max(values.values()) > 0xffffffff:
+        raise ValueError("sampling range")
+    records[name] = values if values["n"] else None
+
+
+def summarize(lines, timeline=False):
     scenarios, order = {}, []
     stats = {"lines": 0, "malformed": 0, "reboots": 0, "gaps": 0, "counter_resets": 0}
     current = "unlabeled"
     last_up = last_frames = None
     boot_steps = []
+    pending_up, records = None, {}
 
     def scenario():
         if current not in scenarios:
             scenarios[current] = new_scenario()
+            if timeline:
+                scenarios[current]["timeline"] = []
             order.append(current)
         return scenarios[current]
 
     for raw in lines:
         mark = MARK.search(raw)
         if mark:
+            pending_up = None
             current = mark.group(1)
+            continue
+        if timeline and (sample := SAMPLE.search(raw)):
+            stats["lines"] += 1
+            try:
+                if pending_up is None:
+                    raise ValueError("orphan sampling record")
+                add_sample(records, sample.group(1))
+            except (KeyError, ValueError):
+                stats["malformed"] += 1
             continue
         match = LINE.search(raw)
         if not match:
@@ -123,16 +154,18 @@ def summarize(lines):
             if not match.group(1):
                 if fields["fps"] != "na":
                     fps = float(fields["fps"])
-                    if fps < 0:
+                    if not math.isfinite(fps) or fps < 0:
                         raise ValueError("fps")
                     frames = parse_uint(fields["frames"])
         except (KeyError, ValueError):
+            pending_up = None
             stats["malformed"] += 1
             continue
         if up is not None:
             if last_up is not None and up < last_up:
                 stats["reboots"] += 1
                 last_frames = None
+                boot_steps.clear()
             elif last_up is not None and up > last_up:
                 step = up - last_up
                 if boot_steps and step > 1.5 * statistics.median(boot_steps):
@@ -140,8 +173,19 @@ def summarize(lines):
                 else:
                     boot_steps.append(step)
             last_up = up
+        # Firmware emits PERF, zero or more SAMPLE records, then DETAIL with the same uptime.
+        if timeline and not match.group(1):
+            pending_up, records = up, {}
         target = scenario()
         if match.group(1):
+            if timeline:
+                paired = pending_up is not None and pending_up == up
+                target["timeline"].append({
+                    "up_s": up, "max_us": detail["max_us"] if detail else None,
+                    "ui_chart": detail["ui"].get("ui_chart") if detail else None,
+                    "sampling": records if paired else {},
+                })
+                pending_up = None
             if detail is None:
                 target["unmeasured"] += 1
                 continue
@@ -166,6 +210,8 @@ def summarize(lines):
         row = {"scenario": name, "windows": s["windows"], "unmeasured_windows": s["unmeasured"],
                "samples": s["samples"], "overflow": s["overflow"], "idle_gaps": s["idle_gaps"],
                "max_us": s["max_us"], "fps_median": statistics.median(s["fps"]) if s["fps"] else None}
+        if timeline:
+            row["timeline"] = s["timeline"]
         row["ui"] = s["ui"]
         row["spans"] = {k: {"sum_us": t, "count": c, "mean_us": (t // c if c else None), "max_us": m}
                         for k, (t, c, m) in s["spans"].items()}
@@ -201,13 +247,14 @@ def main(argv=None, stdout=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("log", help="serial capture file ('-' for standard input)")
     parser.add_argument("--json", action="store_true", help="print JSON instead of a table")
+    parser.add_argument("--timeline", action="store_true", help="include per-window sampling records in JSON")
     args = parser.parse_args(argv)
     if args.log == "-":
-        summary = summarize(sys.stdin)
+        summary = summarize(sys.stdin, args.timeline)
     else:
         with open(args.log, encoding="utf-8", errors="replace") as handle:
-            summary = summarize(handle)
-    stdout.write((json.dumps(summary, indent=2) if args.json else render(summary)) + "\n")
+            summary = summarize(handle, args.timeline)
+    stdout.write((json.dumps(summary, indent=2) if args.json or args.timeline else render(summary)) + "\n")
     return 0
 
 
