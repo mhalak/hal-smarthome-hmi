@@ -315,7 +315,7 @@ whole-partition factory provisioning flash is **not** an atomic restore.
 Physical readback, restoration, and ordinary firmware flash persistence
 remain hardware acceptance items.
 
-### Staged import protocol (transport integration pending)
+### Staged USB import (live firmware)
 
 Prepare the private binary envelope from a complete YAML backup:
 
@@ -332,9 +332,22 @@ The configuration editor validates the complete frame, and stages it only
 in an open editor session. Invalid frames leave the draft unchanged. Apply
 remains the sole commit path; cancel discards the draft, and restart is
 required for activation. Empty password inputs retain the imported secrets.
-The checksum detects corruption, not authenticity. The future wired receive
-path must be explicitly armed on the physical HMI, bounded and time-limited,
-never echo credentials, and clear the received buffer on every exit.
-The preparation command does not send data or flash anything; USB transport
-and UI confirmation integration are pending. This is not a hardware-ready
-import feature and does not block initial live telemetry commissioning.
+The checksum detects corruption only. Use a trusted computer and a direct
+USB connection. Close serial monitors. Install pyserial on the host. Open
+Settings → Communication → USB Import on the panel, then send within 30 seconds
+using the native USB Serial/JTAG port (replace COM4 with your device).
+
+```
+python tools/live_device_import.py /private/current.yaml --port COM4
+```
+
+This sends one frame without a binary file. A successful host write does
+not confirm receipt. Check SSID, broker, user, client ID, timeout and Energy
+topic on the panel. Apply import replaces the entire connection record,
+including both credentials. Cancel / Back discards unsaved edits. After a
+timeout or invalid frame close the page and start again. Keep the prior
+private backup for rollback by the same procedure.
+
+Physical acceptance pending. Verify masked entry, cancel, interrupted transfer,
+restart, failed credentials, reconnect, unrelated settings and persistence
+across two app-only updates preserving comm_cfg. Keep hardware logs private.

@@ -38,6 +38,14 @@ bool hmi_live_editor_set(hmi_live_field_t field,const char *text);
 #define HMI_LIVE_IMPORT_V1_SIZE (4u+HMI_LIVE_CONFIG_V1_SIZE+4u)
 #define HMI_LIVE_IMPORT_V2_SIZE (4u+HMI_LIVE_CONFIG_V2_SIZE+4u)
 bool hmi_live_editor_stage_import(const uint8_t *frame,size_t size);
+/* GUI-thread only. NULL/0 prepares the port and discards queued input.
+ * Otherwise read at most capacity bytes without blocking. Negative means failure. */
+typedef int (*hmi_import_read_fn)(uint8_t *out,size_t capacity);
+typedef enum { HMI_IMPORT_WAIT,HMI_IMPORT_READY,HMI_IMPORT_ERROR,HMI_IMPORT_TIMEOUT } hmi_import_result_t;
+void hmi_import_bind(hmi_import_read_fn read_bytes);
+bool hmi_import_start(void);
+hmi_import_result_t hmi_import_poll(uint32_t elapsed_ms);
+void hmi_import_stop(void);
 hmi_live_edit_result_t hmi_live_editor_apply(void);
 bool hmi_live_editor_saved(bool wifi);
 hmi_live_edit_result_t hmi_live_editor_apply_section(bool wifi);

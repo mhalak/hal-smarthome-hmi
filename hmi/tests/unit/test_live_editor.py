@@ -128,6 +128,23 @@ static hmi_live_test_result_t test_link(hmi_live_test_t connection){
     if(connection==HMI_TEST_MQTT)return HMI_TEST_DISCONNECTED;
     return HMI_TEST_UNAVAILABLE;
 }
+static const uint8_t *input;
+static size_t available;
+static int receive(uint8_t *out,size_t cap){
+    if(!out){available=0;return 0;}
+    size_t n=available<cap?available:cap;
+    if(n>31)n=31;
+    if(n){memcpy(out,input,n);input+=n;available-=n;}
+    return (int)n;
+}
+static hmi_import_result_t stream(const uint8_t *data,size_t size){
+    assert(hmi_import_start());
+    input=data;available=size;
+    hmi_import_result_t r;
+    unsigned ms=0;
+    do {r=hmi_import_poll(ms);ms+=25;} while(r==HMI_IMPORT_WAIT && ms<31000);
+    return r;
+}
 int main(int argc,char **argv){
     assert(argc==4);
     FILE *file=fopen(argv[1],"rb"); assert(file);
@@ -210,12 +227,26 @@ int main(int argc,char **argv){
     assert(!hmi_live_editor_stage_import(frame,sizeof frame));
     frame[10]^=1;
     assert(!strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_SSID),"Example"));
-    assert(hmi_live_editor_stage_import(frame,sizeof frame));
+    assert(!hmi_import_start());
+    hmi_import_bind(receive);
+    assert(stream(frame,0)==HMI_IMPORT_TIMEOUT);
+    assert(stream(frame,sizeof frame-1)==HMI_IMPORT_TIMEOUT);
+    assert(stream(bad,sizeof bad)==HMI_IMPORT_ERROR);
+    uint8_t extra[sizeof frame+1]={0};memcpy(extra,frame,sizeof frame);
+    assert(stream(extra,sizeof extra)==HMI_IMPORT_ERROR);
+    assert(hmi_import_start());
+    input=frame;available=sizeof frame;
+    assert(hmi_import_poll(50)==HMI_IMPORT_WAIT);
+    hmi_import_stop();
+    assert(hmi_import_poll(100)==HMI_IMPORT_ERROR);
+    assert(!strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_SSID),"Example"));
+    assert(stream(legacy,sizeof legacy)==HMI_IMPORT_READY);
+    assert(stream(frame,sizeof frame)==HMI_IMPORT_READY);
     assert(writes==4 && !strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_SSID),"Imported"));
     assert(!strcmp(hmi_live_editor_text(HMI_LIVE_WIFI_PASS),""));
     hmi_live_editor_cancel(); assert(writes==4);
     assert(hmi_live_editor_begin()==HMI_LIVE_CONFIG_ABSENT);
-    assert(hmi_live_editor_stage_import(frame,sizeof frame));
+    assert(stream(frame,sizeof frame)==HMI_IMPORT_READY);
     assert(hmi_live_editor_set(HMI_LIVE_WIFI_PASS,""));
     assert(hmi_live_editor_set(HMI_LIVE_MQTT_PASS,""));
     assert(hmi_live_editor_apply()==HMI_LIVE_EDIT_SAVED && writes==5);
@@ -300,7 +331,7 @@ int main(int argc,char **argv){
                 ["-std=c11", "-Wall", "-Wextra", "-Werror", "-pedantic",
                  "-I", str(BSP), "-I", str(CFG), str(src), str(BSP / "storage_port.c"),
                  str(CFG / "hmi_record_store.c"), str(CFG / "hmi_live_config.c"),
-                 str(CFG / "hmi_live_editor.c"), "-o", str(exe)], check=True)
+                 str(CFG / "hmi_live_editor.c"), str(CFG / "hmi_live_import.c"), "-o", str(exe)], check=True)
             frame = encode_import(dict(wifi_ssid="Imported", wifi_pass="imported-password",
                 mqtt_uri="mqtts://broker.example", mqtt_user="reader", mqtt_pass="imported-secret",
                 t_energy="imported/energy"))
@@ -339,3 +370,18 @@ int main(int argc,char **argv){
             self.assertNotIn(GOOD["mqtt_pass"], r.stdout + r.stderr)
             self.assertEqual(dest.read_bytes(), encode_import(GOOD))
             self.assertNotEqual(subprocess.run(cmd, capture_output=True).returncode, 0)
+
+    def test_explicit_usb_send(self):
+        from unittest.mock import MagicMock, patch
+        from live_device_import import send_import
+        port = MagicMock()
+        port.write.return_value = 5
+        with patch.dict(sys.modules, {"serial": MagicMock(Serial=lambda **kwargs: port)}):
+            send_import("COM4", b"frame")
+            port.write.assert_called_once_with(b"frame")
+            port.close.assert_called_once()
+            self.assertFalse(port.dtr or port.rts)
+            port.write.return_value = 2
+            with self.assertRaises(OSError):
+                send_import("COM4", b"frame")
+            self.assertEqual(port.close.call_count, 2)

@@ -965,6 +965,22 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "hmi_import_bind",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_import_start",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_import_poll",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_import_stop",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "hmi_live_editor_stage_import",
           "state": "IMPLEMENTED"
         },

@@ -10,6 +10,7 @@
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
 #include "hmi_live_config.h"
 #include "hmi_live_editor.h"
+#include "hmi_usb_import.h"
 /* Keep the boot record (secrets included) off the main task's stack. */
 static hmi_live_config_t live_config;
 
@@ -560,6 +561,7 @@ void system_manager_start(void)
         product_ui_configure_energy(energy,energy,energy);
     }
     hmi_live_editor_bind(hmi_storage_comm_nvs());
+    hmi_import_bind(hmi_usb_import_read);
 #endif
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     /* Energy chart history survives restarts once UTC is known (#100). */
