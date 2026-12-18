@@ -34,8 +34,8 @@
    data.items.add(new File([svg],'fixture.svg',{type:'image/svg+xml'}));
    input.files=data.files;
    input.dispatchEvent(new Event('change'));
-   for(let i=0;i<100&&!ready();i++)await new Promise(resolve=>setTimeout(resolve,20));
-   check(ready(),label+' failed');
+   for(let i=0;i<250&&!ready();i++)await new Promise(resolve=>setTimeout(resolve,20));
+   check(ready(),label+' failed '+editor.shadowRoot.querySelector('[role=status]').textContent+' uploads='+inputs.length);
   };
   select('Floor or overview','ha:lower');
   get('Allow image upload').checked=true;

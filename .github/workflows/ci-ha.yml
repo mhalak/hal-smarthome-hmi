@@ -30,9 +30,5 @@ jobs:
       - run: node --test ha/tests/*.test.cjs
       - name: Exercise the built registry editor in Chrome
         run: |
-          google-chrome --headless --disable-gpu --virtual-time-budget=12000 --dump-dom \
-            "file://$GITHUB_WORKSPACE/ha/tests/editor-browser.html" > "$RUNNER_TEMP/editor.html"
-          grep -F '<body>EDITOR_BROWSER_PASS</body>' "$RUNNER_TEMP/editor.html" || {
-            tail -c 350 "$RUNNER_TEMP/editor.html"
-            exit 1
-          }
+          npm install --prefix "$RUNNER_TEMP/editor" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          NODE_PATH="$RUNNER_TEMP/editor/node_modules" node ha/tests/check-editor.cjs
