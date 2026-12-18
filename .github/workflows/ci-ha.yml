@@ -28,3 +28,11 @@ jobs:
       - run: node --check dist/ha/www/smarthome-climate.js
       - run: python -m unittest discover -s ha/tests -v
       - run: node --test ha/tests/*.test.cjs
+      - name: Exercise the built registry editor in Chrome
+        run: |
+          google-chrome --headless --disable-gpu --virtual-time-budget=12000 --dump-dom \
+            "file://$GITHUB_WORKSPACE/ha/tests/editor-browser.html" > "$RUNNER_TEMP/editor.html"
+          grep -F '<body>EDITOR_BROWSER_PASS</body>' "$RUNNER_TEMP/editor.html" || {
+            tail -c 350 "$RUNNER_TEMP/editor.html"
+            exit 1
+          }
