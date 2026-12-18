@@ -65,3 +65,33 @@ static inline energy_chevron_t energy_cable_at(const energy_flow_point_t *path,s
     }
     return c;
 }
+
+typedef struct { uint32_t pv,grid,battery,house; } energy_density_t;
+
+/* Use a common scale even when local generation takes the combined load
+ * above the grid limit. Never turn missing telemetry into an active link. */
+static inline energy_density_t energy_density(const energy_display_data_t *d,double limit)
+{
+    const energy_flows_t f=energy_flows(d);
+    const double pv=f.pv?d->pv.watts:0;
+    const double grid=f.grid?d->grid.watts:0;
+    const double battery=f.battery?d->battery.watts:0;
+    double house=f.house?d->house.watts:0;
+    const double net=pv+grid+battery;
+    if(f.house&&f.pv&&f.grid&&(!d->battery_installed||energy_display_valid(d->battery))&&
+       net>0&&isfinite(net))house=net;
+    if(house>limit)limit=house;
+    energy_density_t q={energy_pulse_spacing(pv,limit),energy_pulse_spacing(grid,limit),
+                        energy_pulse_spacing(battery,limit),energy_pulse_spacing(house,limit)};
+    /* Round the combined spacing once so equal inputs interleave exactly. */
+    if(pv>0&&pv==grid&&!battery&&q.house){
+        if(q.house>ENERGY_PULSE_MAX_SPACING/2)q.house=ENERGY_PULSE_MAX_SPACING/2;
+        q.grid=q.pv=2*q.house;
+    }
+    return q;
+}
+
+static inline uint32_t energy_grid_shift(energy_flows_t f,uint32_t pv,uint32_t grid,uint32_t house)
+{
+    return f.pv&&f.grid==ENERGY_FLOW_TO_BUS&&!f.battery&&pv==grid&&grid==2*house?house:0;
+}

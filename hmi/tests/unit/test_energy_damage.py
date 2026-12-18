@@ -24,6 +24,33 @@ int main(void){
     const energy_flow_point_t path[]={{0,0},{80,0},{80,60}};
     const energy_flow_point_t grid[]={{76,246},{221,246},{221,169}};
     const energy_flow_point_t house[]={{261,169},{221,169}};
+    energy_display_data_t data={0};
+    data.grid=data.pv=(energy_display_reading_t){ENERGY_DISPLAY_VALID,5000};
+    data.house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,10000};
+    for(unsigned limit=6000;limit<=20000;limit+=100){
+        energy_density_t q=energy_density(&data,limit);
+        assert(q.grid==q.pv&&q.grid==2*q.house&&q.house>=10);
+        unsigned arrivals=0,departures=0;
+        for(unsigned t=0;t<q.grid;t++){
+            bool pv=t%q.pv==0,import=(t+energy_grid_shift(energy_flows(&data),q.pv,q.grid,q.house))%q.grid==0;
+            assert(!(pv&&import));
+            arrivals+=pv+import;
+            departures+=t%q.house==0;
+            assert(arrivals==departures);
+        }
+        assert(departures==2);
+    }
+    data.battery_installed=true;
+    data.battery=(energy_display_reading_t){ENERGY_DISPLAY_VALID,-2000};
+    data.house.watts=8000;
+    assert(energy_density(&data,16000).house==20);
+    data.grid.watts=-1000;
+    data.house.watts=2000;
+    assert(energy_density(&data,16000).house==80);
+    data.pv.state=ENERGY_DISPLAY_STALE;
+    assert(energy_density(&data,16000).pv==0&&energy_density(&data,16000).house==80);
+    data.house.state=ENERGY_DISPLAY_INVALID;
+    assert(energy_density(&data,16000).house==0);
     const unsigned spacing=energy_pulse_spacing(1390,13200);
     assert(energy_cable_length(grid,3)==216);
     assert(energy_cable_length(house,2)==40);

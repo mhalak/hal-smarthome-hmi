@@ -199,14 +199,22 @@ static const pt_t PV_PATH[]={{70,FLOW_TOP},{221,FLOW_TOP},{221,FLOW_MID}};
 static const pt_t GRID_PATH[]={{76,FLOW_BOTTOM},{221,FLOW_BOTTOM},{221,FLOW_MID}};
 static const pt_t BAT_PATH[]={{78,FLOW_MID},{221,FLOW_MID}};
 static const pt_t LOAD_PATH[]={{261,FLOW_MID},{221,FLOW_MID}};
-#define PATH(p,link) {p,sizeof p/sizeof *p,s->flows.link,s->spacing_##link}
-typedef struct { const pt_t *p; size_t n; energy_flow_t flow; uint32_t spacing; } path_t;
+#define PATH(p,link) {p,sizeof p/sizeof *p,s->flows.link,s->spacing_##link,0}
+typedef struct { const pt_t *p; size_t n; energy_flow_t flow; uint32_t spacing,shift; } path_t;
+
+static uint32_t grid_shift(const draw_state_t *s)
+{
+    return energy_grid_shift(s->flows,s->spacing_pv,s->spacing_grid,s->spacing_house);
+}
 
 static size_t pulse_paths(const draw_state_t *s,path_t out[4])
 {
     size_t n=0;
     if(s->spacing_pv)out[n++]=(path_t)PATH(PV_PATH,pv);
-    if(s->spacing_grid)out[n++]=(path_t)PATH(GRID_PATH,grid);
+    if(s->spacing_grid){
+        out[n]=(path_t)PATH(GRID_PATH,grid);
+        out[n++].shift=grid_shift(s);
+    }
     if(s->spacing_battery)out[n++]=(path_t)PATH(BAT_PATH,battery);
     if(s->spacing_house)out[n++]=(path_t)PATH(LOAD_PATH,house);
     return n;
@@ -258,7 +266,7 @@ static void invalidate_pulses(const draw_state_t *s)
 static void pulse(lv_layer_t *l,path_t path,uint32_t phase)
 {
     const uint32_t total=energy_cable_length(path.p,path.n);
-    const uint32_t first=energy_cable_first(total,path.flow,path.spacing,phase);
+    const uint32_t first=energy_cable_first(total,path.flow,path.spacing,phase+path.shift);
     for(uint32_t d=first;d<total;d+=path.spacing){
         const energy_chevron_t c=energy_cable_at(path.p,path.n,path.flow,d);
         if(c.p.x<94||c.p.x>254)continue;
@@ -312,8 +320,8 @@ static bool invalidate_dots(uint32_t next)
     for(size_t i=0;i<count;i++){
         const path_t a=paths[i];
         area+=(2*PULSE_PAD+1)*energy_flow_path_length(a.p,a.n);
-        if(!energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,painted_phase)||
-           !energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,next))return false;
+        if(!energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,painted_phase+a.shift)||
+           !energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,next+a.shift))return false;
     }
     if(!energy_damage_worthwhile(&damage,area))return false;
     for(size_t i=0;i<damage.count;i++){
@@ -955,6 +963,25 @@ static void render_history(const energy_display_data_t *d,draw_state_t *n)
     }
 }
 
+/* A value change can move markers even when the timer hasn't ticked.
+ * Repaint only their previous and next footprints on sparse tracks. */
+static void invalidate_spacing(path_t a,path_t b)
+{
+    energy_damage_t damage={0};
+    const uint32_t area=(2*PULSE_PAD+1)*energy_cable_length(a.p,a.n);
+    if(pulse_pending||
+       !energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,painted_phase+a.shift)||
+       !energy_damage_add(&damage,b.p,b.n,b.flow,b.spacing,flow_phase.phase+b.shift)||
+       !energy_damage_worthwhile(&damage,area)){
+        invalidate_track(a.p,a.n,PULSE_PAD);
+        return;
+    }
+    for(size_t i=0;i<damage.count;i++){
+        const energy_box_t box=damage.box[i];
+        invalidate_design(box.x1,box.y1,box.x2,box.y2);
+    }
+}
+
 /* Topology changes take the full fallback. With fixed topology a path has
  * identical bounds in both directions, including endpoints, arrows and bus. */
 static void invalidate_link(const pt_t *points,size_t count)
@@ -991,17 +1018,14 @@ static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
     if(diff.mask&ENERGY_DIFF_CARD)invalidate_design(441,CARD_TOP,789,CARD_TOP+CARD_H-1);
     if((diff.mask&ENERGY_DIFF_LEGEND)&&!(diff.mask&ENERGY_DIFF_CHART_ALL))
         invalidate_design(340,LEGEND_Y-6,658,LEGEND_Y+6);
-    if(diff.mask&ENERGY_DIFF_PULSES){
-        /* A direction change already repaints the track. Only the tracks
-         * whose spacing changed in place need the old train cleared. */
-        if(old->spacing_pv!=now->spacing_pv&&old->flows.pv==now->flows.pv)
-            invalidate_track(PV_PATH,3,PULSE_PAD);
-        if(old->spacing_grid!=now->spacing_grid&&old->flows.grid==now->flows.grid)
-            invalidate_track(GRID_PATH,3,PULSE_PAD);
-        if(old->spacing_battery!=now->spacing_battery&&old->flows.battery==now->flows.battery)
-            invalidate_track(BAT_PATH,2,PULSE_PAD);
-        if(old->spacing_house!=now->spacing_house&&old->flows.house==now->flows.house)
-            invalidate_link(LOAD_PATH,2);
+    if((diff.mask&ENERGY_DIFF_PULSES)||grid_shift(old)!=grid_shift(now)){
+        path_t before[4],after[4];
+        const size_t nb=pulse_paths(old,before),na=pulse_paths(now,after);
+        for(size_t i=0;i<nb;i++)
+            for(size_t j=0;j<na;j++)
+                if(before[i].p==after[j].p&&before[i].flow==after[j].flow&&
+                   (before[i].spacing!=after[j].spacing||before[i].shift!=after[j].shift))
+                    invalidate_spacing(before[i],after[j]);
     }
     if(diff.mask&ENERGY_DIFF_RING){
         const pt_t c=HOUSE_C;
@@ -1074,10 +1098,11 @@ void energy_overview_render(const energy_display_data_t *d)
     n.status_grid=(uint8_t)energy_source_status(bound_grid,d->grid);
     n.status_house=(uint8_t)energy_source_status(bound_house,d->house);
     n.status_battery=(uint8_t)energy_source_status(n.battery,d->battery);
-    n.spacing_pv=n.flows.pv?energy_pulse_spacing(d->pv.watts,grid_limit_w):0;
-    n.spacing_grid=n.flows.grid?energy_pulse_spacing(d->grid.watts,grid_limit_w):0;
-    n.spacing_battery=n.flows.battery?energy_pulse_spacing(d->battery.watts,grid_limit_w):0;
-    n.spacing_house=n.flows.house?energy_pulse_spacing(d->house.watts,grid_limit_w):0;
+    const energy_density_t density=energy_density(d,grid_limit_w);
+    n.spacing_pv=density.pv;
+    n.spacing_grid=density.grid;
+    n.spacing_battery=density.battery;
+    n.spacing_house=density.house;
     show(no_flow_data,!energy_any_power_available(d));
     n.soc=energy_battery_soc(d);
     const char *grid=n.flows.grid==ENERGY_FLOW_FROM_BUS?"Grid export":
