@@ -442,15 +442,21 @@ static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *v
     lv_indev_t *pointer=lv_indev_create();
     lv_indev_set_type(pointer,LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(pointer,read_touch);
+    /* The popup overlaps the animated junction. Compare open and closed
+     * views at the same phase so moving arrows cannot change the baseline. */
     const size_t before=color_count(220,140,570,285,0x1D2835);
     tap_at(pointer,392,360);
-    redraw(display,view,100);
+    redraw(display,view,0);
     ok=color_count(220,140,570,285,0x1D2835)>before+20000 &&
        write_frame(prefix,"history_detail");
     tap_at(pointer,300,270);
-    redraw(display,view,100);
+    redraw(display,view,0);
     lv_indev_delete(pointer);
-    return ok&&color_count(220,140,570,285,0x1D2835)==before;
+    if(!ok||color_count(220,140,570,285,0x1D2835)!=before){
+        fprintf(stderr,"Event detail did not open or restore the same frame on close\n");
+        return false;
+    }
+    return true;
 }
 
 /* kW: the card lists consumers largest first, whatever the input order,
@@ -530,6 +536,29 @@ static bool phases_over_frame(const char *prefix,lv_display_t *display,lv_obj_t 
 
 /* Replay mixed updates against a full redraw at the same tick (#118, #122).
  * Seeded for the same topology, disconnects and reversals on every CI run. */
+static bool junction_frames(lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_data_t d={0};
+    energy_overview_configure_solar(true);
+    energy_overview_configure_battery(false);
+    d.grid=d.pv=(energy_display_reading_t){ENERGY_DISPLAY_VALID,5000};
+    d.house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,10000};
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    for(unsigned i=0;i<60;i++){
+        if(i==12){
+            d.pv.watts=0;
+            d.grid.watts=d.house.watts=1390;
+            energy_overview_render(&d);
+        }
+        lv_tick_inc(100);
+        lv_timer_handler();
+        lv_refr_now(display);
+        if(!matches_full_redraw(display,view,"grid bend and junction"))return false;
+    }
+    return true;
+}
+
 static bool replay_damage(lv_display_t *display,lv_obj_t *view)
 {
     uint32_t seed=1234567;
@@ -650,6 +679,7 @@ int main(int argc, char **argv)
     if(!status_frame(prefix,display,view))return 1;
     if(!partial_frame(prefix,display,view))return 1;
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
+    if(!junction_frames(display,view))return 1;
     if(!replay_damage(display,view))return 1;
     return 0;
 }

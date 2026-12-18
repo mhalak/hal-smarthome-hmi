@@ -117,12 +117,14 @@ static void polyline(lv_layer_t *l,const pt_t *p,size_t n,uint32_t color,int32_t
     for(size_t i=1;i<n;i++)line(l,p[i-1],p[i],color,width);
 }
 
-/* A travelling chevron fits the same damage box in all four directions. */
+/* A travelling chevron fits the same damage box throughout the turn. */
 static void arrow(lv_layer_t *l,pt_t p,int dx,int dy)
 {
     if(!visible(l,energy_box_pad(origin.x1+p.x,origin.y1+p.y,origin.x1+p.x,origin.y1+p.y,PULSE_PAD)))return;
-    const pt_t v[]={{p.x-2*dx-4*dy,p.y-2*dy+4*dx},{p.x+2*dx,p.y+2*dy},
-                    {p.x-2*dx+4*dy,p.y-2*dy-4*dx}};
+    const pt_t v[]={
+        {p.x+energy_vector_pixel(-2*dx-4*dy),p.y+energy_vector_pixel(-2*dy+4*dx)},
+        {p.x+energy_vector_pixel(2*dx),p.y+energy_vector_pixel(2*dy)},
+        {p.x+energy_vector_pixel(-2*dx+4*dy),p.y+energy_vector_pixel(-2*dy-4*dx)}};
     polyline(l,v,3,0x122334,5);
     polyline(l,v,3,C_WHITE,3);
 }
@@ -197,16 +199,24 @@ static const pt_t PV_PATH[]={{70,FLOW_TOP},{221,FLOW_TOP},{221,FLOW_MID}};
 static const pt_t GRID_PATH[]={{76,FLOW_BOTTOM},{221,FLOW_BOTTOM},{221,FLOW_MID}};
 static const pt_t BAT_PATH[]={{78,FLOW_MID},{221,FLOW_MID}};
 static const pt_t LOAD_PATH[]={{261,FLOW_MID},{221,FLOW_MID}};
-#define PATH(p,link,offset) {p,sizeof p/sizeof *p,s->flows.link,s->spacing_##link,offset}
-typedef struct { const pt_t *p; size_t n; energy_flow_t flow; uint32_t spacing,offset; } path_t;
+#define PATH(p,link) {p,sizeof p/sizeof *p,s->flows.link,s->spacing_##link,0}
+typedef struct { const pt_t *p; size_t n; energy_flow_t flow; uint32_t spacing,shift; } path_t;
+
+static uint32_t grid_shift(const draw_state_t *s)
+{
+    return energy_grid_shift(s->flows,s->spacing_pv,s->spacing_grid,s->spacing_house);
+}
 
 static size_t pulse_paths(const draw_state_t *s,path_t out[4])
 {
     size_t n=0;
-    if(s->spacing_pv)out[n++]=(path_t)PATH(PV_PATH,pv,0);
-    if(s->spacing_grid)out[n++]=(path_t)PATH(GRID_PATH,grid,28);
-    if(s->spacing_battery)out[n++]=(path_t)PATH(BAT_PATH,battery,56);
-    if(s->spacing_house)out[n++]=(path_t)PATH(LOAD_PATH,house,12);
+    if(s->spacing_pv)out[n++]=(path_t)PATH(PV_PATH,pv);
+    if(s->spacing_grid){
+        out[n]=(path_t)PATH(GRID_PATH,grid);
+        out[n++].shift=grid_shift(s);
+    }
+    if(s->spacing_battery)out[n++]=(path_t)PATH(BAT_PATH,battery);
+    if(s->spacing_house)out[n++]=(path_t)PATH(LOAD_PATH,house);
     return n;
 }
 
@@ -228,34 +238,39 @@ static void invalidate_design(int32_t x1,int32_t y1,int32_t x2,int32_t y2)
     lv_obj_invalidate_area(body,&a);
 }
 
+/* A rounded turn reaches inside the two perpendicular damage strips. */
+static void invalidate_track(const pt_t *points,size_t count,int pad)
+{
+    for(size_t i=1;i<count;i++){
+        const pt_t a=points[i-1],b=points[i];
+        const energy_box_t box=energy_box_pad(a.x,a.y,b.x,b.y,pad);
+        invalidate_design(box.x1,box.y1,box.x2,box.y2);
+    }
+    if(count==3){
+        const pt_t corner=points[1];
+        const int inward=corner.y<FLOW_MID?ENERGY_BEND_RADIUS:-ENERGY_BEND_RADIUS;
+        const energy_box_t box=energy_box_pad(corner.x-ENERGY_BEND_RADIUS,corner.y+inward,
+                                               corner.x,corner.y,pad);
+        invalidate_design(box.x1,box.y1,box.x2,box.y2);
+    }
+}
+
 static void invalidate_pulses(const draw_state_t *s)
 {
     path_t paths[4];
     const size_t count=pulse_paths(s,paths);
-    for(size_t i=0;i<count;i++)
-        for(size_t j=1;j<paths[i].n;j++){
-            const pt_t a=paths[i].p[j-1],b=paths[i].p[j];
-            invalidate_design((a.x<b.x?a.x:b.x)-PULSE_PAD,(a.y<b.y?a.y:b.y)-PULSE_PAD,
-                              (a.x>b.x?a.x:b.x)+PULSE_PAD,(a.y>b.y?a.y:b.y)+PULSE_PAD);
-        }
+    for(size_t i=0;i<count;i++)invalidate_track(paths[i].p,paths[i].n,PULSE_PAD);
 }
 
-/* Pulse locations and damage share the same orthogonal path. Avoid
- * drawing over connectors or the rounded part of a bend. */
+/* Half-open distances hand off at the junction without painting twice. */
 static void pulse(lv_layer_t *l,path_t path,uint32_t phase)
 {
-    const uint32_t total=energy_flow_path_length(path.p,path.n);
-    for(uint32_t d=(phase+path.offset)%path.spacing;d<total;d+=path.spacing){
-        pt_t p;
-        if(!energy_flow_pulse_point(path.p,path.n,path.flow,d,&p))continue;
-        const int sign=path.flow==ENERGY_FLOW_TO_BUS?1:-1;
-        if(p.x==JUNCTION.x){
-            if(abs(p.y-path.p[0].y)<14||abs(p.y-FLOW_MID)<14)continue;
-            arrow(l,p,0,p.y<FLOW_MID?sign:-sign);
-        }else{
-            if(p.x<94||abs(p.x-JUNCTION.x)<14||p.x>254)continue;
-            arrow(l,p,p.x<JUNCTION.x?sign:-sign,0);
-        }
+    const uint32_t total=energy_cable_length(path.p,path.n);
+    const uint32_t first=energy_cable_first(total,path.flow,path.spacing,phase+path.shift);
+    for(uint32_t d=first;d<total;d+=path.spacing){
+        const energy_chevron_t c=energy_cable_at(path.p,path.n,path.flow,d);
+        if(c.p.x<94||c.p.x>254)continue;
+        arrow(l,c.p,c.dx,c.dy);
     }
 }
 
@@ -305,8 +320,8 @@ static bool invalidate_dots(uint32_t next)
     for(size_t i=0;i<count;i++){
         const path_t a=paths[i];
         area+=(2*PULSE_PAD+1)*energy_flow_path_length(a.p,a.n);
-        if(!energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,painted_phase+a.offset)||
-           !energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,next+a.offset))return false;
+        if(!energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,painted_phase+a.shift)||
+           !energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,next+a.shift))return false;
     }
     if(!energy_damage_worthwhile(&damage,area))return false;
     for(size_t i=0;i<damage.count;i++){
@@ -416,9 +431,9 @@ static void band(lv_layer_t *l,pt_t start,int offset,int width,uint32_t color)
         return;
     }
     const bool top=start.y<FLOW_MID;
-    const int cx=JUNCTION.x-14-offset,cy=y+(top?14:-14);
+    const int cx=JUNCTION.x-ENERGY_BEND_RADIUS-offset,cy=y+(top?ENERGY_BEND_RADIUS:-ENERGY_BEND_RADIUS);
     line(l,(pt_t){start.x,y},(pt_t){cx,y},color,width);
-    arc(l,(pt_t){cx,cy},14+width/2,width,top?0:90,top?90:180,color);
+    arc(l,(pt_t){cx,cy},ENERGY_BEND_RADIUS+width/2,width,top?0:90,top?90:180,color);
     line(l,(pt_t){x,cy},(pt_t){x,FLOW_MID},color,width);
 }
 
@@ -948,25 +963,30 @@ static void render_history(const energy_display_data_t *d,draw_state_t *n)
     }
 }
 
-/* Topology changes take the full fallback. With fixed topology a path has
- * identical bounds in both directions, including endpoints, arrows and bus. */
-static void invalidate_link(const pt_t *points,size_t count)
+/* A value change can move markers even when the timer hasn't ticked.
+ * Repaint only their previous and next footprints on sparse tracks. */
+static void invalidate_spacing(path_t a,path_t b)
 {
-    for(size_t i=1;i<count;i++){
-        const pt_t a=points[i-1],b=points[i];
-        const energy_box_t box=energy_box_pad(a.x,a.y,b.x,b.y,9);
+    energy_damage_t damage={0};
+    const uint32_t area=(2*PULSE_PAD+1)*energy_cable_length(a.p,a.n);
+    if(pulse_pending||
+       !energy_damage_add(&damage,a.p,a.n,a.flow,a.spacing,painted_phase+a.shift)||
+       !energy_damage_add(&damage,b.p,b.n,b.flow,b.spacing,flow_phase.phase+b.shift)||
+       !energy_damage_worthwhile(&damage,area)){
+        invalidate_track(a.p,a.n,PULSE_PAD);
+        return;
+    }
+    for(size_t i=0;i<damage.count;i++){
+        const energy_box_t box=damage.box[i];
         invalidate_design(box.x1,box.y1,box.x2,box.y2);
     }
 }
 
-/* Only the straight runs can contain a chevron. */
-static void invalidate_train(int y)
+/* Topology changes take the full fallback. With fixed topology a path has
+ * identical bounds in both directions, including endpoints, arrows and bus. */
+static void invalidate_link(const pt_t *points,size_t count)
 {
-    invalidate_design(94-PULSE_PAD,y-PULSE_PAD,207+PULSE_PAD,y+PULSE_PAD);
-    if(y==FLOW_MID)return;
-    const int top=y<FLOW_MID?y:FLOW_MID;
-    const int bottom=y>FLOW_MID?y:FLOW_MID;
-    invalidate_design(221-PULSE_PAD,top+14-PULSE_PAD,221+PULSE_PAD,bottom-14+PULSE_PAD);
+    invalidate_track(points,count,9);
 }
 
 static void invalidate_node(pt_t c)
@@ -998,17 +1018,14 @@ static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
     if(diff.mask&ENERGY_DIFF_CARD)invalidate_design(441,CARD_TOP,789,CARD_TOP+CARD_H-1);
     if((diff.mask&ENERGY_DIFF_LEGEND)&&!(diff.mask&ENERGY_DIFF_CHART_ALL))
         invalidate_design(340,LEGEND_Y-6,658,LEGEND_Y+6);
-    if(diff.mask&ENERGY_DIFF_PULSES){
-        /* A direction change already repaints the track. Only the tracks
-         * whose spacing changed in place need the old train cleared. */
-        if(old->spacing_pv!=now->spacing_pv&&old->flows.pv==now->flows.pv)
-            invalidate_train(FLOW_TOP);
-        if(old->spacing_grid!=now->spacing_grid&&old->flows.grid==now->flows.grid)
-            invalidate_train(FLOW_BOTTOM);
-        if(old->spacing_battery!=now->spacing_battery&&old->flows.battery==now->flows.battery)
-            invalidate_train(FLOW_MID);
-        if(old->spacing_house!=now->spacing_house&&old->flows.house==now->flows.house)
-            invalidate_link(LOAD_PATH,2);
+    if((diff.mask&ENERGY_DIFF_PULSES)||grid_shift(old)!=grid_shift(now)){
+        path_t before[4],after[4];
+        const size_t nb=pulse_paths(old,before),na=pulse_paths(now,after);
+        for(size_t i=0;i<nb;i++)
+            for(size_t j=0;j<na;j++)
+                if(before[i].p==after[j].p&&before[i].flow==after[j].flow&&
+                   (before[i].spacing!=after[j].spacing||before[i].shift!=after[j].shift))
+                    invalidate_spacing(before[i],after[j]);
     }
     if(diff.mask&ENERGY_DIFF_RING){
         const pt_t c=HOUSE_C;
@@ -1081,15 +1098,11 @@ void energy_overview_render(const energy_display_data_t *d)
     n.status_grid=(uint8_t)energy_source_status(bound_grid,d->grid);
     n.status_house=(uint8_t)energy_source_status(bound_house,d->house);
     n.status_battery=(uint8_t)energy_source_status(n.battery,d->battery);
-    n.spacing_pv=n.flows.pv?energy_pulse_spacing(d->pv.watts,grid_limit_w):0;
-    n.spacing_grid=n.flows.grid?energy_pulse_spacing(d->grid.watts,grid_limit_w):0;
-    n.spacing_battery=n.flows.battery?energy_pulse_spacing(d->battery.watts,grid_limit_w):0;
-    n.spacing_house=n.flows.house?energy_pulse_spacing(d->house.watts,grid_limit_w):0;
-    /* Keep at least one moving marker on each active horizontal run. */
-    if(n.spacing_grid>110)n.spacing_grid=110;
-    if(n.spacing_pv>110)n.spacing_pv=110;
-    if(n.spacing_battery>110)n.spacing_battery=110;
-    if(n.spacing_house>20)n.spacing_house=20;
+    const energy_density_t density=energy_density(d,grid_limit_w);
+    n.spacing_pv=density.pv;
+    n.spacing_grid=density.grid;
+    n.spacing_battery=density.battery;
+    n.spacing_house=density.house;
     show(no_flow_data,!energy_any_power_available(d));
     n.soc=energy_battery_soc(d);
     const char *grid=n.flows.grid==ENERGY_FLOW_FROM_BUS?"Grid export":
