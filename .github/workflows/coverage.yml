@@ -16,6 +16,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Check public site isolation
+        run: python -c 'from tools.site_profile import check_public_checkout; check_public_checkout()'
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
