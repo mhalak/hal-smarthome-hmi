@@ -2,6 +2,8 @@
 #include "gmr_explorer_view.h"
 #include "gmr_explorer_model.h"
 #include "diagnostics_status_model.h"
+#include "diagnostic_history.h"
+#include "diagnostic_core_esp.h"
 #include "gmr_data.h"
 #include "product_ui.h"
 #include "esp_attr.h"
@@ -17,6 +19,9 @@ static hmi_split_keyboard_t keyboard;
 static lv_obj_t *mode,*panels,*health_panel,*health_text,*health_button_label;
 static EXT_RAM_BSS_ATTR hmi_diag_snapshot_t health_snapshot;
 static bool health_known,show_health;
+static lv_obj_t *history_text;
+static EXT_RAM_BSS_ATTR char history_buffer[3072];
+static EXT_RAM_BSS_ATTR hmi_dcore_dtc_t history_rows[HMI_DCORE_DTCS];
 static EXT_RAM_BSS_ATTR char health_buffer[HMI_DIAG_TEXT_CAP];
 static lv_obj_t *buttons[GMR_EXPLORER_ROWS],*names[GMR_EXPLORER_ROWS],*values[GMR_EXPLORER_ROWS];
 static bool (*clock_ms)(uint64_t *);
@@ -146,6 +151,10 @@ static void refresh(int direction)
         const bool formatted=health_known&&
             hmi_diag_format_status(&health_snapshot,health_buffer,sizeof health_buffer);
         set_text(health_text,formatted?health_buffer:"Diagnostics unavailable");
+        const size_t count=hmi_dtc_history_rows(diagnostic_core_global(),history_rows);
+        const bool ok=hmi_diag_format_history(history_rows,count,hmi_dtc_history_available(),
+                                              history_buffer,sizeof history_buffer);
+        set_text(history_text,ok?history_buffer:"DTC history unavailable");
         return;
     }
     uint64_t now=0;
@@ -275,6 +284,9 @@ void gmr_explorer_view_create(lv_obj_t *parent,bool (*clock)(uint64_t *))
     health_text=label(health_panel,"Diagnostics unavailable",TEXT);
     lv_obj_set_width(health_text,lv_pct(100));
     lv_label_set_long_mode(health_text,LV_LABEL_LONG_WRAP);
+    history_text=label(health_panel,"DTC history",TEXT);
+    lv_obj_set_width(history_text,lv_pct(100));
+    lv_label_set_long_mode(history_text,LV_LABEL_LONG_WRAP);
     lv_obj_add_flag(health_panel,LV_OBJ_FLAG_HIDDEN);
     show_health=false;
     hmi_split_keyboard_create(&keyboard,root,176);

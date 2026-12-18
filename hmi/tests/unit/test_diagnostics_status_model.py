@@ -57,6 +57,14 @@ int main(void)
     assert(strstr(text,"Communication / 2 / Warning"));
     assert(strstr(text,"source lost") && strstr(text,"first 100 ms / last 200 ms"));
     assert(strstr(text,"16. Communication"));
+    hmi_dcore_dtc_t rows[HMI_DCORE_DTCS]={0};
+    rows[0].id=0x058002;rows[0].active=true;rows[0].count=3;
+    rows[0].last.time_known=true;rows[0].last.boot_id=2;
+    assert(hmi_diag_format_history(rows,HMI_DCORE_DTCS,false,text,sizeof text));
+    assert(strstr(text,"RAM only") && strstr(text,"058002 active x3") && strstr(text,"history x0"));
+    assert(strstr(text,"boot 2 +0 ms") && strstr(text,"unknown"));
+    assert(!hmi_diag_format_history(rows,1,true,text,7) && !text[0]);
+    assert(hmi_diag_format_history(rows,0,true,text,sizeof text) && strstr(text,"No recorded"));
     char short_text[8];
     assert(!hmi_diag_format_status(&snapshot,short_text,sizeof short_text));
     assert(short_text[0]==0);

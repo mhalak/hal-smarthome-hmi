@@ -1078,6 +1078,7 @@
       "headers": [
         "platform_services/diagnostics/include/diagnostics_manager.h",
         "platform_services/diagnostics/include/diagnostic_core.h",
+        "platform_services/diagnostics/include/diagnostic_history.h",
         "platform_services/diagnostics/include/diagnostic_ids.h",
         "platform_services/diagnostics/include/diagnostic_legacy.h",
         "platform_services/diagnostics/include/diagnostic_core_esp.h",
@@ -1157,6 +1158,22 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "hmi_dtc_history_restore",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dtc_history_available",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dtc_history_rows",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_dtc_history_tick",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "hmi_dcore_query_history",
           "state": "IMPLEMENTED"
         },
@@ -1193,6 +1210,7 @@
         "hmi/tests/unit/test_diagnostics_manager.py",
         "hmi/tests/unit/test_diagnostics_status_model.py",
         "hmi/tests/unit/test_diagnostic_core.py",
+        "hmi/tests/unit/test_dtc_history.py",
         "hmi/tests/unit/test_diagnostic_ids.py",
         "hmi/tests/unit/test_diagnostic_migration.py",
         "hmi/tests/unit/test_diagnostics_log.py"
