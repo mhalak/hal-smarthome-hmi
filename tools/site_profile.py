@@ -66,6 +66,20 @@ def _read_json(path, what):
         raise ProfileError("%s unreadable: %s" % (what, e))
 
 
+def check_public_checkout(root=ROOT):
+    """Fail before CI builds, hashes or runs tests against local site inputs."""
+    local = root / "site"
+    if local.is_symlink() or local.exists():
+        raise ProfileError("public checkout must exclude site/")
+    example = root / "examples/site"
+    if (example.parent.is_symlink() or example.is_symlink()
+            or any(path.is_symlink() for path in example.rglob("*"))):
+        raise ProfileError("example profile must not contain symbolic links")
+    meta = _read_json(example / "profile.json", "example profile")
+    if not isinstance(meta, dict) or meta.get("private") is not False:
+        raise ProfileError("public CI requires a synthetic profile marked private=false")
+
+
 def load(profile_dir):
     d = Path(profile_dir)
     meta_path = d / "profile.json"

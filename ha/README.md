@@ -44,4 +44,16 @@ Shared bands: below 8 °C blue; 8–15 light blue; 15–20 teal; 20–22 cool gr
 Upload site-specific illustrations and temperature masks using the geometry configuration. Keep original artwork outside the public repository and preserve the image aspect ratio and mask alignment.
 
 ## Site profiles
-Everything specific to one building (floor plans, zone ids and names, overview artwork, simulated temperatures, entity bindings) lives in a site profile directory, not in the product. `python tools/build_ha.py` resolves it as `--site DIR`, then `$SMARTHOME_SITE_DIR`, then `site/`, then the synthetic `examples/site/`. See [examples/site/README.md](../examples/site/README.md) for the layout and how to add your own, and `tools/site_profile.py` for the validation rules. The generic tests in `ha/tests` run against whichever profile is resolved, and CI also runs them against the example.
+Everything specific to one building (floor plans, zone ids and names, overview artwork, simulated temperatures, entity bindings) lives in a site profile directory, not in the product. `python tools/build_ha.py` resolves it as `--site DIR`, then `$SMARTHOME_SITE_DIR`, then `site/`, then the synthetic `examples/site/`. See [examples/site/README.md](../examples/site/README.md) for the layout and how to add your own, and `tools/site_profile.py` for the validation rules. The generic tests in `ha/tests` run against whichever profile is resolved, and public CI runs them only against the synthetic example.
+
+For a private migration, copy the example to a directory outside the checkout.
+Set `private` to `true` in its `profile.json` before replacing artwork, geometry,
+demo values and dashboard bindings. Run `python tools/build_ha.py --site /private/profile`
+and check `dist/ha/manifest.json` for the expected name and
+`contains_private_floorplan: true`. Keep the entire output directory private,
+including the preview and ZIP. See [legacy migration](docs/legacy-migration.md)
+for mapping existing zones to Home Assistant registry IDs.
+
+Public HA and coverage jobs reject a checkout containing `site/`, symbolic links
+in the example profile or a missing/invalid public flag. Review example content
+before committing. The flag alone cannot identify real building data.

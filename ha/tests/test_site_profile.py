@@ -177,5 +177,31 @@ class BuildUsesTheProfileTest(unittest.TestCase):
             self.assertNotEqual(before, build_ha.design_digest(ROOT, site=d))
 
 
+class PublicProfileTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.example = self.root / "examples/site"
+        shutil.copytree(EXAMPLE, self.example)
+
+    def test_only_synthetic_checkout_passes(self):
+        site_profile.check_public_checkout(self.root)
+        (self.root / "site").mkdir()
+        with self.assertRaisesRegex(site_profile.ProfileError, "site/"):
+            site_profile.check_public_checkout(self.root)
+
+    def test_private_flag_stops_build_before_loading_geometry(self):
+        (self.example / "profile.json").write_text('{"private": true}')
+        (self.example / "floorplans/zones.json").unlink()
+        with self.assertRaisesRegex(site_profile.ProfileError, "synthetic"):
+            site_profile.check_public_checkout(self.root)
+
+    def test_linked_inputs_are_rejected_even_for_digest_only_files(self):
+        (self.example / "extra").symlink_to(self.root / "missing")
+        with self.assertRaisesRegex(site_profile.ProfileError, "link"):
+            site_profile.check_public_checkout(self.root)
+
+
 if __name__ == "__main__":
     unittest.main()
