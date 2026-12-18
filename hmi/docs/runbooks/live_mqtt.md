@@ -309,9 +309,9 @@ storage (or encryption at rest); on Windows enforce directory ACLs.
 To restore without partition flashing, validate the complete YAML using the
 existing host provisioning schema, enter its fields in Communication
 Settings and explicitly Apply, then restart. This uses the device's verified
-transactional record write and leaves unrelated settings untouched. An
-automated YAML-to-device transactional import is not yet implemented; a
-whole-partition factory provisioning flash is **not** an atomic restore.
+transactional record write and leaves unrelated settings untouched. For a full
+record restore use the staged USB procedure below. Whole-partition
+factory provisioning cannot guarantee an atomic restore.
 Physical readback, restoration, and ordinary firmware flash persistence
 remain hardware acceptance items.
 

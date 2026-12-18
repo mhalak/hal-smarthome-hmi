@@ -145,6 +145,33 @@ unit test keeps the trace header identical to the catalog and every trace used a
 
 Portable logger tests exercise record validation, filtering, timestamp
 validity, text boundaries, literal format characters and sink failure.
-Host coverage is not target console or reset-retention coverage. The
-remaining checkpoint, DTC, persistent storage and GUI functionality is
-tracked in #56; this increment does not diagnose any specific hardware fault.
+Host coverage is not target console or reset-retention coverage.
+
+## DTC persistence and System health
+
+After configuration and before starting graphics, System Manager reads the
+`hmi_dtc` namespace on default NVS. Each firmware family uses a separate key.
+The early core remains independent of storage. The diagnostics service owns
+the versioned DTC1 record, up to 553 bytes. Each row stores the stable ID,
+saturating count and first/last boot and uptime stamps. Raw contexts, active
+flags and checkpoint events stay in RAM. Boot numbers can restart at one
+after power loss. Uptime is local to that boot.
+
+The read-only System health view merges the immutable previous record with
+a copied current-boot snapshot. Current entries take priority over older
+entries at the 16-ID limit. Only current events can make a fault active.
+The original boot snapshot prevents double counting after a save or retry.
+
+The diagnostics task saves changes on its first eligible tick and then
+at most once per 60 one-second ticks. A graphics startup failure or a
+failure to start that task gets one synchronous attempt. A sudden reset
+can lose unsaved changes. Reads and writes stay outside the core lock and
+the LVGL task. Each commit is checked by readback, including ambiguous
+outcomes. Failed writes are retried at the same bounded rate. A corrupt,
+unknown or unreadable prior record disables writes for that boot to
+preserve evidence. Current diagnostics remain available in RAM. Recover
+the affected key from a verified backup before rebooting. Never erase
+the settings partition as a diagnostic recovery step.
+
+Physical retention, timing, stack headroom and the on-panel view remain
+bench checks under #171.

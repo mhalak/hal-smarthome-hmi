@@ -1,6 +1,8 @@
 #ifndef HMI_DIAGNOSTICS_STATUS_MODEL_H
 #define HMI_DIAGNOSTICS_STATUS_MODEL_H
 #include "diagnostics_manager.h"
+#include "diagnostic_core.h"
+bool hmi_diag_format_history(const hmi_dcore_dtc_t *rows,size_t count,bool storage,char *text,size_t cap);
 
 /* Enough for the bounded full snapshot, including all 16 active errors. */
 enum { HMI_DIAG_TEXT_CAP=6144 };

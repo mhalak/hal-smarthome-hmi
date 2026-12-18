@@ -183,3 +183,31 @@ fail:
     text[0]=0;
     return false;
 }
+
+static bool append_stamp(char **out,size_t *remaining,hmi_dcore_stamp_t at)
+{
+    if(!append(out,remaining,"boot %" PRIu32 " +",at.boot_id))return false;
+    return at.time_known?append(out,remaining,"%" PRIu64 " ms",at.time_ms):
+                         append(out,remaining,"unknown");
+}
+
+bool hmi_diag_format_history(const hmi_dcore_dtc_t *rows,size_t count,bool storage,char *text,size_t cap)
+{
+    if(!text || !cap)return false;
+    char *out=text;
+    size_t remaining=cap;
+    if((!rows && count) || count>HMI_DCORE_DTCS)goto fail;
+    if(!append(&out,&remaining,"DTC history%s\n",storage?"":" (RAM only)"))goto fail;
+    if(!count && !append(&out,&remaining,"No recorded faults"))goto fail;
+    for(size_t i=0;i<count;i++){
+        const hmi_dcore_dtc_t *d=&rows[i];
+        if(!append(&out,&remaining,"%06" PRIX32 " %s x%" PRIu32 "   first ",d->id,
+                   d->active?"active":"history",d->count) ||
+           !append_stamp(&out,&remaining,d->first) || !append(&out,&remaining,"   last ") ||
+           !append_stamp(&out,&remaining,d->last) || !append(&out,&remaining,"\n"))goto fail;
+    }
+    return true;
+fail:
+    text[0]=0;
+    return false;
+}

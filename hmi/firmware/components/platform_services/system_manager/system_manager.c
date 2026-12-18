@@ -6,6 +6,8 @@
 #include "communication_gmr.h"
 #include "gmr_data.h"
 #include "hmi_time_port.h"
+#include "hmi_storage_port.h"
+#include "diagnostic_history.h"
 #include "sdkconfig.h"
 #if CONFIG_HMI_LIVE_TELEMETRY_ONLY
 #include "hmi_live_config.h"
@@ -33,12 +35,10 @@ static comm_kv_result_t live_value(void *context,const char *key,char *out,size_
 #endif
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "hmi_climate_bench.h"
-#include "hmi_storage_port.h"
 static hmi_gmr_config_t *bench_config;
 #endif
 #if CONFIG_HMI_MANIFEST_TEST_MODE
 #include "test_manifest_owner.h"
-#include "hmi_storage_port.h"
 static test_manifest_owner_t manifest_owner;
 /* Explicit, bounded test-only address range; never seed production data. */
 static bool boot_manifest(void *ctx,gmr_t *registry,uint16_t static_handles,
@@ -443,13 +443,53 @@ static void log_performance(void)
     if(diagnostics_format_detail_line(snapshot.status.uptime_known,snapshot.status.uptime_ms,&detail,detail_line,
         sizeof detail_line))ESP_LOGI("hmi_perf","%s",detail_line);
 }
+/* One record per build family. Ordinary UI NVS is never erased on failure. */
+#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
+#define DTC_KEY "bench"
+#elif CONFIG_HMI_MANIFEST_TEST_MODE
+#define DTC_KEY "hwtest"
+#elif CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#define DTC_KEY "live"
+#else
+#define DTC_KEY "production"
+#endif
+
+static EXT_RAM_BSS_ATTR uint8_t history_readback[HMI_DTC_RECORD_CAP];
+
+static void restore_dtc_history(void)
+{
+    size_t n=0;
+    hmi_storage_result_t result=hmi_storage_read(hmi_storage_nvs(),"hmi_dtc",DTC_KEY,
+                                                history_readback,sizeof history_readback,&n);
+    if(result==HMI_STORAGE_NOT_FOUND){
+        (void)hmi_dtc_history_restore(NULL,0);
+        return;
+    }
+    if(result!=HMI_STORAGE_OK || !n || !hmi_dtc_history_restore(history_readback,n)){
+        (void)hmi_dtc_history_restore(NULL,1);
+        ESP_LOGW("hmi","DTC history unavailable, using RAM only");
+    }
+}
+
+static bool save_dtc_history(const uint8_t *record,size_t size)
+{
+    const hmi_storage_port_t *port=hmi_storage_nvs();
+    const hmi_storage_result_t result=hmi_storage_commit(port,"hmi_dtc",DTC_KEY,record,size);
+    if(result!=HMI_STORAGE_OK && result!=HMI_STORAGE_COMMIT_UNKNOWN)return false;
+    size_t n=0;
+    return hmi_storage_read(port,"hmi_dtc",DTC_KEY,history_readback,sizeof history_readback,&n)==HMI_STORAGE_OK
+        && n==size && memcmp(record,history_readback,n)==0;
+}
+
 static void diagnostics_task(void *context)
 {
     (void)context;
     unsigned seconds=0;
+    uint32_t history_seconds=0;
     for(;;){
         vTaskDelay(pdMS_TO_TICKS(1000));
         publish_status(true);
+        hmi_dtc_history_tick(core,++history_seconds,save_dtc_history);
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
         start_time_sync();
 #endif
@@ -567,12 +607,14 @@ void system_manager_start(void)
     /* Energy chart history survives restarts once UTC is known (#100). */
     product_ui_bind_energy_history(history_writer_start(trusted_utc_ms));
 #endif
+    restore_dtc_history();
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;
     if(graphics!=GRAPHICS_READY){
         status.system=HMI_COMPONENT_FAILED;
         fault_detail(HMI_DIAG_GRAPHICS,HMI_DIAG_ERR_BOOT,HMI_DIAG_CRITICAL,&(const int32_t){(int32_t)graphics});
         publish_status(false);
+        hmi_dtc_history_tick(core,0,save_dtc_history);
         ESP_LOGE("hmi","Graphics startup failed: %d",(int)graphics);
     }
     ESP_ERROR_CHECK(graphics==GRAPHICS_READY?ESP_OK:ESP_FAIL);
@@ -627,6 +669,7 @@ void system_manager_start(void)
         status.system=HMI_COMPONENT_DEGRADED;
         publish_performance(false);
         (void)diagnostics_publish_status(diag,&status);
+        hmi_dtc_history_tick(core,0,save_dtc_history);
         ESP_LOGW("hmi","Diagnostics task unavailable; initial snapshot only");
     }
     (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_STARTUP_COMPLETE);
