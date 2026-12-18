@@ -853,6 +853,7 @@
         "platform_services/configuration/hmi_climate_bench.h",
         "platform_services/configuration/hmi_manifest_wire.h",
         "platform_services/configuration/hmi_live_config.h",
+        "bsp/usb/hmi_usb_import.h",
         "platform_services/configuration/hmi_live_editor.h"
       ],
       "operations": [
@@ -962,6 +963,26 @@
         },
         {
           "name": "hmi_live_editor_set",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_usb_import_read",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_import_bind",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_import_start",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_import_poll",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "hmi_import_stop",
           "state": "IMPLEMENTED"
         },
         {

@@ -15,6 +15,10 @@ static lv_obj_t *communication_status,*communication_apply[3],*communication_tic
 static lv_obj_t *communication_fields[HMI_LIVE_FIELD_COUNT],*wifi_scan_button,*wifi_results;
 static lv_obj_t *mqtt_port,*mqtt_tls;
 static lv_timer_t *wifi_scan_timer;
+static lv_timer_t *import_timer;
+static uint32_t import_started;
+static bool import_ready;
+static lv_obj_t *import_panel,*import_preview,*import_apply;
 /* The driver shares one in-flight scan. Drain it on timeout or Back without
  * delivering its results to a newly opened session. */
 static bool scan_belongs_to_view;
@@ -64,6 +68,14 @@ void connection_view_dismiss(void)
 {
     if(!communication_open)return;
     scan_belongs_to_view=false;
+    if(import_timer)lv_timer_delete(import_timer);
+    import_timer=NULL;
+    import_ready=false;
+    hmi_import_stop();
+    lv_label_set_text(import_preview,"");
+    lv_obj_add_flag(import_panel,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(import_apply,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(communication_form,LV_OBJ_FLAG_HIDDEN);
     hmi_live_editor_cancel();
     clear_communication_fields();
     communication_open=false;
@@ -257,6 +269,72 @@ static void test_communication(lv_event_t *event)
             (result==HMI_TEST_CONNECTED?"MQTT broker connected.":"MQTT broker is not connected."));
 }
 
+static void apply_import(lv_event_t *event)
+{
+    (void)event;
+    product_ui_note_input();
+    if(!communication_open || !import_ready)return;
+    hmi_live_edit_result_t result=hmi_live_editor_apply();
+    if(result==HMI_LIVE_EDIT_RETRY){
+        lv_label_set_text(communication_status,"Previous settings verified. Retry Apply or cancel.");
+        return;
+    }
+    import_ready=false;
+    lv_obj_add_flag(import_apply,LV_OBJ_FLAG_HIDDEN);
+    if(result==HMI_LIVE_EDIT_SAVED){
+        communication_restart=true;
+        lv_label_set_text(communication_status,"Saved. Restart HMI to activate.");
+    }else{
+        lv_label_set_text(communication_status,"Could not verify settings. Check storage before restarting.");
+    }
+}
+
+static void poll_import(lv_timer_t *timer)
+{
+    hmi_import_result_t result=hmi_import_poll(lv_tick_elaps(import_started));
+    if(result==HMI_IMPORT_WAIT)return;
+    lv_timer_delete(timer);
+    import_timer=NULL;
+    if(result!=HMI_IMPORT_READY){
+        lv_label_set_text(communication_status,result==HMI_IMPORT_TIMEOUT?
+            "USB import timed out. Cancel and try again.":"Invalid USB data. Cancel and try again.");
+        return;
+    }
+    import_ready=true;
+    const char *topic=hmi_live_editor_text(HMI_LIVE_TOPIC_ENERGY);
+    lv_label_set_text_fmt(import_preview,
+        "Wi-Fi: %s\nBroker: %s\nUser: %s\nClient ID: %s\nTimeout: %s ms\nEnergy: %s",
+        hmi_live_editor_text(HMI_LIVE_WIFI_SSID),hmi_live_editor_text(HMI_LIVE_MQTT_URI),
+        hmi_live_editor_text(HMI_LIVE_MQTT_USER),hmi_live_editor_text(HMI_LIVE_MQTT_CID),
+        hmi_live_editor_text(HMI_LIVE_HEARTBEAT_MS),*topic?topic:"(unset)");
+    lv_label_set_text(communication_status,"Review before replacing all connection settings, including passwords.");
+    lv_obj_remove_flag(import_apply,LV_OBJ_FLAG_HIDDEN);
+}
+
+static void start_import(lv_event_t *event)
+{
+    (void)event;
+    if(!editing_enabled || import_timer || import_ready)return;
+    product_ui_note_input();
+    hide_communication_keyboard();
+    scan_belongs_to_view=false;
+    if(!hmi_import_start()){
+        lv_label_set_text(communication_status,"USB import unavailable.");
+        return;
+    }
+    import_started=lv_tick_get();
+    import_timer=lv_timer_create(poll_import,25,NULL);
+    if(!import_timer){
+        hmi_import_stop();
+        lv_label_set_text(communication_status,"Cannot start USB import.");
+        return;
+    }
+    lv_obj_add_flag(communication_form,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(communication_tab_bar,LV_OBJ_FLAG_HIDDEN);
+    lv_obj_remove_flag(import_panel,LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(communication_status,"Send one USB configuration within 30 seconds. Cancel to discard.");
+}
+
 static void create_communication_screen(void)
 {
     communication_screen=container(NULL,BACKGROUND,LV_FLEX_FLOW_COLUMN);
@@ -274,8 +352,17 @@ static void create_communication_screen(void)
         communication_tabs[i]=action_button(tabs,section_names[i],130,switch_communication_section,(void *)(uintptr_t)i);
         lv_obj_set_style_bg_color(communication_tabs[i],lv_color_hex(0x225C8B),LV_STATE_CHECKED);
     }
+    action_button(tabs,"USB Import",150,start_import,NULL);
     communication_status=label(communication_screen,"",MUTED,&lv_font_montserrat_16);
     lv_obj_set_width(communication_status,lv_pct(100));
+    import_panel=container(communication_screen,CARD,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(import_panel,lv_pct(100));
+    lv_obj_set_flex_grow(import_panel,1);
+    lv_obj_add_flag(import_panel,LV_OBJ_FLAG_HIDDEN|LV_OBJ_FLAG_SCROLLABLE);
+    import_preview=label(import_panel,"",TEXT,&lv_font_montserrat_16);
+    lv_obj_set_width(import_preview,lv_pct(100));
+    import_apply=action_button(import_panel,"Apply import",180,apply_import,NULL);
+    lv_obj_add_flag(import_apply,LV_OBJ_FLAG_HIDDEN);
     communication_form=container(communication_screen,CARD,LV_FLEX_FLOW_COLUMN);
     lv_obj_set_width(communication_form,lv_pct(100));
     lv_obj_set_flex_grow(communication_form,1);

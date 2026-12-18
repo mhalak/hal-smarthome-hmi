@@ -45,7 +45,7 @@ def check_settings(cc, includes, lvgl, out):
     sources = [test / "settings_flow.c",
                settings / "settings_view.c", settings / "connection_view.c",
                APP / "gui_framework/hmi_split_keyboard.c",
-               config / "hmi_live_editor.c", config / "hmi_live_config.c",
+               config / "hmi_live_editor.c", config / "hmi_live_import.c", config / "hmi_live_config.c",
                config / "hmi_record_store.c", storage / "storage_port.c"]
     exe = out / "settings_flow"
     subprocess.run(cc + ["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-O1", "-I", str(test), *includes,
