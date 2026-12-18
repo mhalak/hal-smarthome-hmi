@@ -54,9 +54,10 @@ def render(root=ROOT, site=None):
                 chart_names[zone["id"]] = zone["short"]
         floors[floor] = {"label": spec["label"], "svg": svg_theme(spec["svg"]), "zones": rooms}
     source = (root / "ha/src/smarthome-climate.template.js").read_text(encoding="utf-8")
-    geometry = (root / "ha/src/climate-geometry.js").read_text(encoding="utf-8")
-    history = (root / "ha/src/history.js").read_text(encoding="utf-8")
-    source = source.replace("class SmartHomeClimateCard", geometry + "\n" + history + "\nclass SmartHomeClimateCard", 1)
+    modules = ("climate-geometry", "history", "climate-svg-import", "climate-editor",
+               "climate-editor-panel", "climate-editor-dom", "climate-card-editor")
+    helpers = "\n".join((root / "ha/src" / (name + ".js")).read_text(encoding="utf-8") for name in modules)
+    source = source.replace("class SmartHomeClimateCard", helpers + "\nclass SmartHomeClimateCard", 1)
     if source.count("__CLIMATE_PALETTE__") != 1:
         raise ValueError("Missing or repeated palette marker")
     source = source.replace("__CLIMATE_PALETTE__", json.dumps(palette))

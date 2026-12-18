@@ -95,6 +95,11 @@ const needRegion=m=>needSurface(m)||(m.ui.selected?null:'no_region_selected');
 const count=(n,one,many)=>n+' '+(n===1?one:many);
 
 const INTENTS={
+ draw(m,i){
+  const kinds=['place_marker','remove_marker','begin_mask','begin_hole','add_vertex','undo_vertex','finish_draft','cancel_draft','delete_mask'];
+  if(!m.ui.surface||i.action?.surface!==m.ui.surface||!kinds.includes(i.action.type))return refuse(m,'unknown_action');
+  return viaEditor(m,i.action,next=>next.draft?'Tap preview to add points.':'Preview updated.');
+ },
  select_surface(m,i){
   if(typeof i.surface!=='string'||!own(m.state.zones,i.surface))return refuse(m,'unknown_surface');
   return accept(m,{ui:{surface:i.surface,selected:null,hover:null}},'Selected '+i.surface+'.');
@@ -125,6 +130,10 @@ const INTENTS={
  set_alignment(m,i){
   const bad_=needSurface(m);if(bad_)return refuse(m,bad_);
   return viaEditor(m,{type:'set_alignment',surface:m.ui.surface,zoom:i.zoom,pan_x:i.pan_x,pan_y:i.pan_y},'Alignment set.');
+ },
+ clear_image(m){
+  if(!m.ui.surface)return refuse(m,'no_surface');
+  return viaEditor(m,{type:'clear_image',surface:m.ui.surface},'Background cleared.');
  },
  set_image(m,i){
   const bad_=needSurface(m);if(bad_)return refuse(m,bad_);

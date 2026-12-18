@@ -195,3 +195,142 @@ test('clicking the preview during save cannot invalidate the saved revision',asy
  assert.equal(ed.view().dirty,false);
  assert.equal(byLabel(root,'Save').disabled,true);
 });
+
+function cardEditor(){
+ const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+ const filename=path.resolve(__dirname,'../../dist/ha/www/smarthome-climate.js');
+ const tags=new Map(),events=[],requests=[];
+ const sandbox={window:{},document:doc,customElements:{get:k=>tags.get(k),define:(k,v)=>tags.set(k,v)},
+  HTMLElement:class extends Node{attachShadow(){return this.shadowRoot=new Node('shadow');}dispatchEvent(ev){events.push(ev);return true;}},
+  CustomEvent:class{constructor(type,opts){Object.assign(this,{type},opts);}},
+  FormData:class{append(k,v){this[k]=v;}},createImageBitmap:async()=>({width:800,height:600,close(){}})};
+ sandbox.document={...doc,createElement:t=>{
+  if(t==='canvas')return {getContext:()=>({beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(rule){assert.equal(rule,'evenodd');},stroke(){}}),
+   toBlob:done=>done({type:'image/png',size:128})};
+  return tags.has(t)?new (tags.get(t))():doc.createElement(t);
+ }};
+ vm.runInNewContext(fs.readFileSync(filename,'utf8'),sandbox,{filename});
+ const editor=tags.get('smarthome-climate-card').getConfigElement();
+ const hass={floors:{f1:{floor_id:'f1',name:'Lower'}},areas:{room:{area_id:'room',floor_id:'f1',name:'Room'}},
+  fetchWithAuth:async(url,options)=>{requests.push([url,options]);return {status:200,json:async()=>({id:'synthetic'})};}};
+ return {editor,hass,events,requests};
+}
+test('bundled registry editor uploads only on confirmation and emits a complete card config',async()=>{
+ const {editor,hass,events,requests}=cardEditor();
+ const config={type:'custom:smarthome-climate-card',layout_version:2,zones:{room:{source:'pending'}}};
+ editor.setConfig(config);editor.hass=hass;
+ const root=editor.shadowRoot;
+ await pick(byLabel(root,'Floor or overview'),'ha:f1');
+ const image=file('image/png',42);
+ await choose(byLabel(root,'Background image'),image);
+ assert.equal(requests.length,0);
+ const allow=byLabel(root,'Allow image upload');allow.checked=true;
+ await choose(byLabel(root,'Background image'),image);
+ assert.equal(requests[0][0],'/api/image/upload');
+ assert.equal(requests[0][1].body.file,image);
+ await choose(byLabel(root,'Import SVG masks'),{...file('image/svg+xml',80),text:async()=>REGIONS});
+ await regionBtn(root,'lower').fire('click');
+ await pick(byLabel(root,'Bind selected region to'),'room');
+ editor.hass={...hass,states:{}};
+ assert.equal(events.length,0);
+ await byLabel(root,'Save').fire('click');
+ assert.equal(events.length,1);
+ const event=events[0],stored=event.detail.config;
+ assert.ok(event.bubbles && event.composed && event.type==='config-changed');
+ assert.equal(stored.geometry.surfaces['ha:f1'].image.ref,'/api/image/serve/synthetic/original');
+ assert.equal(stored.geometry.surfaces['ha:f1'].bindings.lower,'room');
+ assert.equal(stored.zones.room.source,'pending');assert.equal(config.geometry,undefined);
+ editor.setConfig(stored);
+ assert.equal(byLabel(root,'Save').disabled,true);
+});
+test('editor preserves legacy and unsupported layouts and rejects failed uploads',async()=>{
+ const {editor,hass,events}=cardEditor();editor.hass=hass;
+ editor.setConfig({zones:{}});
+ assert.match(editor.shadowRoot.textContent,/legacy/i);
+ editor.setConfig({layout_version:2,geometry:{geometry_version:9}});
+ assert.match(editor.shadowRoot.textContent,/unsupported/i);
+ editor.setConfig({layout_version:2});
+ await pick(byLabel(editor.shadowRoot,'Floor or overview'),'ha:f1');
+ byLabel(editor.shadowRoot,'Allow image upload').checked=true;
+ for(const response of [{status:403},{status:200,json:async()=>({id:'../bad'})}]){
+  hass.fetchWithAuth=async()=>response;
+  await choose(byLabel(editor.shadowRoot,'Background image'),file('image/jpeg',30));
+  assert.match(editor.shadowRoot.textContent,/Nothing was changed/);
+ }
+ assert.equal(events.length,0);
+});
+
+test('touch preview places markers, draws masks and holes, and preserves edits when HA refreshes',async()=>{
+ const {editor,hass,events}=cardEditor();
+ editor.hass=hass;editor.setConfig({layout_version:2});
+ const root=editor.shadowRoot;
+ const click=label=>byLabel(root,label).fire('click');
+ await pick(byLabel(root,'Floor or overview'),'ha:f1');
+ byLabel(root,'Allow image upload').checked=true;
+ await choose(byLabel(root,'Background image'),file('image/png',42));
+ assert.equal(all(root,n=>n.tag==='image').length,1);
+ await pick(byLabel(root,'Edit area'),'room');
+ function tap(x,y){
+  const stage=byLabel(root,'Mask preview');
+  stage.getBoundingClientRect=()=>({left:10,top:10,width:100,height:100});
+  stage.listeners.click[0]({clientX:x+10,clientY:y+10});
+ }
+ await click('Place marker');tap(30,60);
+ editor.hass={...hass,areas:{...hass.areas,more:{area_id:'other',name:'Other',floor_id:'f1'}}};
+ await click('Draw mask');tap(5,5);tap(95,5);tap(95,95);tap(5,95);
+ assert.equal(byLabel(root,'Save').disabled,true);
+ await click('Finish polygon');
+ await click('Add hole 1');tap(20,20);tap(40,20);tap(30,40);await click('Finish polygon');
+ await click('Delete mask 1');await click('Undo');
+ await click('Remove marker');await click('Undo');
+ await click('Save');
+ const stored=events[0].detail.config.geometry.surfaces['ha:f1'];
+ assert.equal(stored.markers.room.join(), '0.3,0.6');
+ assert.equal(stored.masks.room[0].holes[0].length,3);
+});
+
+test('draft points are reversible, invalid polygons cannot be saved and cancel restores the image',async()=>{
+ const {root,ed}=setup();
+ await pick(byLabel(root,'Floor or overview'),'ha:f1');
+ await pick(byLabel(root,'Edit area'),'room_b');
+ await byLabel(root,'Draw mask').fire('click');
+ for(const x of [10,20,30]){
+  const stage=byLabel(root,'Mask preview');
+  stage.getBoundingClientRect=()=>({left:0,top:0,width:100,height:100});
+  stage.listeners.click[0]({clientX:x,clientY:x});
+ }
+ await byLabel(root,'Finish polygon').fire('click');
+ assert.equal(ed.view().status.ok,false);
+ assert.equal(byLabel(root,'Save').disabled,true);
+ await byLabel(root,'Undo point').fire('click');
+ assert.equal(byLabel(root,'Finish polygon').disabled,true);
+ await byLabel(root,'Cancel drawing').fire('click');
+ assert.equal(ed.view().dirty,false);
+ assert.equal(byLabel(root,'Draw mask').disabled,false);
+});
+
+test('SVG background uploads generated PNG pixels only and rejects unsafe artwork',async()=>{
+ const {editor,hass,requests}=cardEditor();
+ editor.hass=hass;editor.setConfig({layout_version:2});
+ const root=editor.shadowRoot;
+ await pick(byLabel(root,'Floor or overview'),'ha:f1');
+ byLabel(root,'Allow image upload').checked=true;
+ for(const text of ['<svg onload="bad"></svg>',REGIONS]){
+  await choose(byLabel(root,'Background image'),{...file('image/svg+xml',200),text:async()=>text});
+ }
+ assert.equal(requests.length,1);
+ assert.equal(requests[0][1].body.file.type,'image/png');
+});
+
+test('clearing an aligned background keeps the reference and can be undone',async()=>{
+ const {root,ed}=setup();
+ await pick(byLabel(root,'Floor or overview'),'ha:f1');
+ await choose(byLabel(root,'Import SVG masks'),{...file('image/svg+xml',100),svg:REGIONS});
+ await choose(byLabel(root,'Background image'),file('image/png',100,'test'));
+ const before=ed.stored();
+ await byLabel(root,'Clear background').fire('click');
+ assert.equal(ed.view().background,null);
+ assert.equal(ed.view().alignment.aspect_ratio,4/3);
+ await byLabel(root,'Undo').fire('click');
+ assert.deepEqual(ed.stored(),before);
+});

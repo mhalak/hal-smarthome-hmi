@@ -465,6 +465,7 @@ class SmartHomeClimateCard extends HTMLElement {
   disconnectedCallback(){this.invalidateHistory();this.overviewToken={};this.overviewLoading=false;this.overviewAt=0;}
   connectedCallback(){if(this.selected&&!this.historyStarted)this.loadHistory();if(this.floor==='overview'&&this.config)this.refreshOverviewHistory();}
   getCardSize() {return this.floor==='overview'||this.mode==='map'?9:6;}
+  static getConfigElement(){return document.createElement("smarthome-climate-editor");}
   static getStubConfig(){return {layout_version:2,zones:{}};}
   reading(zone) {return reading(zone,this.selections,this._hass);}
   closeDetails(){this.invalidateHistory();this.selected=null;this.update();}
