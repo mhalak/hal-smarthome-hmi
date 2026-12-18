@@ -10,6 +10,7 @@ ENERGY = Path(__file__).resolve().parents[2] / "firmware/components/application/
 
 SOURCE = r"""
 #include <assert.h>
+#include <stdlib.h>
 #include "energy_damage.h"
 
 static int covered(const energy_damage_t *d,energy_flow_point_t p){
@@ -21,17 +22,37 @@ static int covered(const energy_damage_t *d,energy_flow_point_t p){
 }
 int main(void){
     const energy_flow_point_t path[]={{0,0},{80,0},{80,60}};
-    for(unsigned rev=1;rev<=2;rev++){
-        for(unsigned start=0;start<140;start++){
-            energy_damage_t d={0};
-            for(unsigned tick=0;tick<3;tick++){
-                unsigned phase=start+tick*5;
-                assert(energy_damage_add(&d,path,3,(energy_flow_t)rev,75,phase));
-                for(unsigned prev=start;prev<=phase;prev+=5){
-                    for(unsigned i=prev%75;i<140;i+=75){
-                        energy_flow_point_t p;
-                        assert(energy_flow_pulse_point(path,3,(energy_flow_t)rev,i,&p));
-                        assert(covered(&d,p));
+    const energy_flow_point_t grid[]={{76,246},{221,246},{221,169}};
+    const energy_flow_point_t house[]={{261,169},{221,169}};
+    const unsigned spacing=energy_pulse_spacing(1390,13200);
+    assert(energy_cable_length(grid,3)==216);
+    assert(energy_cable_length(house,2)==40);
+    for(unsigned t=0;t<spacing*4;t++){
+        const unsigned in=energy_cable_first(216,ENERGY_FLOW_TO_BUS,spacing,t);
+        const unsigned out=energy_cable_first(40,ENERGY_FLOW_FROM_BUS,spacing,t);
+        assert((in+spacing-216%spacing)%spacing==out);
+        assert(out==t%spacing);
+    }
+    for(int side=-1;side<=1;side+=2){
+        const energy_flow_point_t bend[]={{0,0},{80,0},{80,side*60}};
+        energy_flow_point_t last={0,0};
+        for(unsigned i=0;i<134;i++){
+            energy_chevron_t a=energy_cable_at(bend,3,ENERGY_FLOW_TO_BUS,i);
+            energy_chevron_t b=energy_cable_at(bend,3,ENERGY_FLOW_FROM_BUS,134-i);
+            assert(a.p.x==b.p.x&&a.p.y==b.p.y&&a.dx==-b.dx&&a.dy==-b.dy);
+            assert(abs(a.p.x-last.x)<=1&&abs(a.p.y-last.y)<=1);
+            if(i==77)assert(a.dx>0&&a.dy*side>0&&a.p.x==76&&a.p.y==4*side);
+            last=a.p;
+        }
+        for(unsigned rev=1;rev<=2;rev++){
+            for(unsigned start=0;start<140;start++){
+                energy_damage_t damage={0};
+                for(unsigned phase=start;phase<=start+10;phase+=5){
+                    assert(energy_damage_add(&damage,bend,3,(energy_flow_t)rev,75,phase));
+                    for(unsigned prev=start;prev<=phase;prev+=5){
+                        unsigned first=energy_cable_first(134,(energy_flow_t)rev,75,prev);
+                        for(unsigned i=first;i<134;i+=75)
+                            assert(covered(&damage,energy_cable_at(bend,3,(energy_flow_t)rev,i).p));
                     }
                 }
             }

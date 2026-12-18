@@ -1,5 +1,5 @@
 #pragma once
-#include "energy_overview_model.h"
+#include "energy_cable.h"
 #include "energy_cull.h"
 
 /* Design coordinates, inclusive. Keep headroom for labels and other widgets. */
@@ -30,10 +30,9 @@ static inline bool energy_damage_add(energy_damage_t *d,const energy_flow_point_
                                      energy_flow_t flow,uint32_t spacing,uint32_t phase)
 {
     if(!spacing||!flow)return true;
-    const uint32_t length=energy_flow_path_length(path,count);
-    for(uint32_t pos=phase%spacing;pos<length;pos+=spacing){
-        energy_flow_point_t p;
-        if(!energy_flow_pulse_point(path,count,flow,pos,&p))return false;
+    const uint32_t length=energy_cable_length(path,count);
+    for(uint32_t pos=energy_cable_first(length,flow,spacing,phase);pos<length;pos+=spacing){
+        const energy_flow_point_t p=energy_cable_at(path,count,flow,pos).p;
         if(!energy_damage_merge(d,(energy_box_t){p.x-PULSE_PAD,p.y-PULSE_PAD,
                                                  p.x+PULSE_PAD,p.y+PULSE_PAD}))return false;
         if(spacing>=length-pos)break;
