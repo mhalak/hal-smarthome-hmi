@@ -41,7 +41,17 @@ Shared bands: below 8 °C blue; 8–15 light blue; 15–20 teal; 20–22 cool gr
 
 ### Custom house artwork
 
-Upload site-specific illustrations and temperature masks using the geometry configuration. Keep original artwork outside the public repository and preserve the image aspect ratio and mask alignment.
+For a version 2 card, open the visual editor and choose a floor or Overview.
+Import a mask SVG with named absolute M/L/H/V/Z paths. Select a region and
+bind it to an area or floor. To draw manually, select an area, place a marker
+or tap around a polygon and finish it. You can also add holes and undo edits.
+
+**Allow image upload** sends a background to Home Assistant when you choose a
+file. Anyone with the resulting URL can view it, even after you cancel. Use
+a non-sensitive image. A simple SVG background becomes a neutral PNG drawing.
+Use the zoom and pan controls to align an image to the imported mask layer.
+Check the preview, press Save in the editor, then save the dashboard in HA.
+See the [geometry contract](docs/editor-geometry-contract.md) for limits.
 
 ## Site profiles
 Everything specific to one building (floor plans, zone ids and names, overview artwork, simulated temperatures, entity bindings) lives in a site profile directory, not in the product. `python tools/build_ha.py` resolves it as `--site DIR`, then `$SMARTHOME_SITE_DIR`, then `site/`, then the synthetic `examples/site/`. See [examples/site/README.md](../examples/site/README.md) for the layout and how to add your own, and `tools/site_profile.py` for the validation rules. The generic tests in `ha/tests` run against whichever profile is resolved, and public CI runs them only against the synthetic example.

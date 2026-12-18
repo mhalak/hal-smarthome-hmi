@@ -1,7 +1,7 @@
 # Climate Lab visual editor: geometry contract (proposal for #121/#122)
 
-Status: pure helpers merged first (`ha/src/climate-geometry.js`, tests in `ha/tests/climate_geometry.test.cjs`). Nothing is wired
-into the card yet; `smarthome-climate.template.js` and `tools/build_ha.py` are untouched (owned by the runtime track).
+The registry card bundles the editor, region parser, reducer and preview. Legacy
+cards keep their existing YAML configuration. Real Home Assistant acceptance is pending.
 
 ## Stored shape (`geometry_version: 1`)
 
@@ -25,22 +25,28 @@ surfaces:
 - Editing helpers (`movePoint`, `insertPoint`, `removePoint`) are immutable and return `null` when the result would be invalid.
   `pointerToNormalized` maps a touch/mouse position to the image and clamps it.
 
-## Persistence and upload: what still has to be verified on a real Home Assistant
+## Home Assistant integration
 
-Not verified here (no HA instance in this environment); these are the intended mechanisms to check first:
+The card exposes a custom editor via `getConfigElement`. Geometry is staged
+locally. Editor Save emits a bubbling, composed `config-changed` event that
+preserves other card fields. Save the dashboard in Home Assistant too.
 
-1. Layout: the card editor emits `config-changed` with the new card config, which HA stores in the dashboard. Open question:
-   size limits and whether images can stay out of the dashboard config (they do, by reference).
-2. Image upload: HA's own authenticated upload for the `image` integration (admin-only) with files served from
-   `/api/image/serve/<id>/<size>`; alternative is a user-placed file under `/config/www` served as `/local/`. The editor must
-   work with either, which is why `ref` is an opaque path.
-3. Private data: nothing in this module or its tests contains site data; `tools/export_public.py` scans it like any other file.
+The upload adapter requires a separate checkbox and uses the active Home
+Assistant session for a multipart POST to `/api/image/upload`. Its response
+must include an image ID. Stored geometry contains the image dimensions and
+`/api/image/serve/<id>/original`. **Anyone who knows that URL can see the
+image.** Uploads remain on the server if editing is cancelled. Only use
+artwork intended for that exposure. The adapter sends a neutral filename.
+SVG backgrounds are rasterized from the same constrained numeric rings as
+the mask importer. Styling and metadata are discarded. Raster images are
+uploaded as provided. Never submit private artwork for public CI.
 
-Proposal to the runtime track: connect the editor only through `normalizeLayout` and the registry's `{surface: [area ids]}` map.
+Verify upload permissions, reload, cancellation and touch on an isolated
+Home Assistant instance with synthetic images before rollout.
 
 ## Editor state (`ha/src/climate-editor.js`)
 
-A pure reducer, not bundled into the card yet (the DOM editor and persistence come next). `create(stored, zonesBySurface)`,
+A pure reducer bundled with the registry card. `create(stored, zonesBySurface)`,
 `reduce(state, action)`, `toGeometry(state)` (normalized view for rendering), `toStored(state)` (what to persist: it also
 keeps data of floors or areas the registry no longer knows, reported in `state.retained`), `isDirty(state)`.
 
@@ -95,7 +101,7 @@ The SVG viewBox is the fixed reference canvas; the surface image may have any ra
 
 ## Editor panel model (`ha/src/climate-editor-panel.js`, #32/#33)
 
-The DOM-free layer between the reducer and a future DOM editor; not bundled into the card. A host keeps one
+The DOM-free layer connects the reducer and the bundled editor. A host keeps one
 `model = {state, ui: {surface, selected, hover}, status}` from `create(stored, zonesBySurface)` and calls
 `dispatch(model, intent)` for every user action. A rejected intent returns the same `state` with `status = {ok: false, code,
 text, details}`; nothing half-valid is ever applied and the input model is never mutated.
@@ -117,14 +123,14 @@ default opacity, and `state` = selected | highlighted | bound | unbound. A faile
 beyond a sanitized command or element name. `describeError(code, detail)` maps every reducer and import code to an English
 sentence and never repeats arbitrary text.
 
-Not covered here, and verified separately on a real Home Assistant: rendering these paths in the DOM, the file picker and
+Pending verification on a real Home Assistant: rendering these paths in the DOM, the file picker and
 drag and drop, image upload and its authorization, and persisting `toStored(model)` through the card editor's config-changed
 event.
 
 
 ## Editor DOM layer (`ha/src/climate-editor-dom.js`, #32/#33)
 
-Draws the panel model and turns user actions into panel intents; not bundled into the card yet. `create({document, root,
+Draws the panel model and turns user actions into panel intents. `create({document, root,
 stored, zonesBySurface, readText, uploadImage, save})` renders into `root` and returns `{render, dispatch, model, view, stored}`.
 Everything environment-specific is injected: `readText(file)` (default `file.text()`), `uploadImage(file) -> {ref, width,
 height}` (the one place that talks to a Home Assistant upload endpoint; omitted = the image control is disabled) and

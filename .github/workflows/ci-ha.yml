@@ -28,3 +28,7 @@ jobs:
       - run: node --check dist/ha/www/smarthome-climate.js
       - run: python -m unittest discover -s ha/tests -v
       - run: node --test ha/tests/*.test.cjs
+      - name: Exercise the built registry editor in Chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/editor" --ignore-scripts --no-audit --no-fund playwright-core@1.56.1
+          NODE_PATH="$RUNNER_TEMP/editor/node_modules" node ha/tests/check-editor.cjs

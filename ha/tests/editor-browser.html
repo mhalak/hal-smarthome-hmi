@@ -1,0 +1,60 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Climate Lab browser check</title>
+<style>body{font:16px sans-serif;margin:0}</style>
+<script src="../../dist/ha/www/smarthome-climate.js"></script>
+<body>
+<script>
+(async()=>{
+ const check=(condition,message)=>{if(!condition)throw Error(message);};
+ for(const width of [380,800]){
+  const editor=customElements.get('smarthome-climate-card').getConfigElement();
+  editor.style.width=width+'px';
+  document.body.append(editor);
+  const inputs=[];
+  editor.hass={
+   floors:{lower:{floor_id:'lower',name:'Lower'}},
+   areas:{office:{area_id:'office',floor_id:'lower',name:'Office'}},
+   fetchWithAuth:async(url,{body})=>{
+    const file=body.get('file');
+    inputs.push([url,file.type,file.size]);
+    return new Response(JSON.stringify({id:'simulated'}));
+   }
+  };
+  editor.setConfig({layout_version:2,zones:{office:{source:'pending'}}});
+  let saved;
+  editor.addEventListener('config-changed',event=>{saved=event.detail.config;});
+  const get=label=>editor.shadowRoot.querySelector('[aria-label="'+label+'"]');
+  const select=(label,value)=>{
+   const el=get(label);el.value=value;el.dispatchEvent(new Event('change'));
+  };
+  const upload=async(label,ready)=>{
+   const input=get(label),data=new DataTransfer();
+   const svg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 400"><path id="office" d="M32 25 H600 V380 H32 Z"/></svg>';
+   data.items.add(new File([svg],'fixture.svg',{type:'image/svg+xml'}));
+   input.files=data.files;
+   input.dispatchEvent(new Event('change'));
+   for(let i=0;i<250&&!ready();i++)await new Promise(resolve=>setTimeout(resolve,20));
+   check(ready(),label+' failed '+editor.shadowRoot.querySelector('[role=status]').textContent+' uploads='+inputs.length);
+  };
+  select('Floor or overview','ha:lower');
+  get('Allow image upload').checked=true;
+  await upload('Background image',()=>get('Clear background'));
+  check(inputs.length===1&&inputs[0][0]==='/api/image/upload'&&inputs[0][1]==='image/png'&&inputs[0][2]>0,'PNG conversion');
+  const region=()=>editor.shadowRoot.querySelector('button[data-region="office"]');
+  await upload('Import SVG masks',region);
+  region().click();
+  select('Bind selected region to','office');
+  select('Edit area','office');
+  get('Place marker').click();
+  const stage=get('Mask preview'),box=stage.getBoundingClientRect();
+  check(box.width>0&&box.height>0&&editor.scrollWidth<=width+1,'layout '+width);
+  stage.dispatchEvent(new PointerEvent('click',{pointerType:'touch',clientX:box.left+box.width/2,clientY:box.top+box.height/2}));
+  get('Save').click();
+  const floor=saved.geometry.surfaces['ha:lower'];
+  check(floor.bindings.office==='office'&&floor.markers.office.every(n=>Math.abs(n-.5)<.02),'saved geometry');
+  editor.remove();
+ }
+ document.body.textContent='EDITOR_BROWSER_PASS';
+})().catch(error=>{document.body.textContent='EDITOR_BROWSER_FAIL '+error.message;});
+</script>
