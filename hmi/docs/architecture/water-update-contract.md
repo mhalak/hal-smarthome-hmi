@@ -104,3 +104,17 @@ With missing or stale telemetry the local label remains visible if configured.
 Otherwise only the position is shown.
 The live view signals stale data below the meter and keeps the leak warning
 in the sensor panel, including when a wet sensor has scrolled out of view.
+
+## Panel button v1
+
+The read-only telemetry topic stays unchanged. The live valve popup sends input events only to `hmi/water/disarm_button` at QoS 0 with retain false. Permit this panel identity to write the button topic only. Never grant the panel relay command access. Use a single authorized receiver.
+
+```json
+{"v":1,"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","state":"ON","phase":"press","ms":0,"ts_ms":1800000000000}
+```
+
+All frames share the gesture's random ID. Elapsed milliseconds come from touch samples and UTC milliseconds from the synchronized clock. The sender publishes ON/press, ON/hold approximately every 400 ms and, after 5200 ms of continuous contact, ON/complete followed by OFF/release. Neither a timer nor a short tap can produce a completion. Early release stops heartbeats. A changed broker session or stale queue entry invalidates the gesture. No retries.
+
+For a Home Assistant button bridge, preserve the ON timestamp across heartbeats, map release to OFF, and expire missing frames to unavailable (no automatic OFF). Reject retained, stale and out-of-order input. Restrict additional writers. Verify that a cancelled gesture expires before trying again. The controller independently requires a fresh press and a matching release in [5,7) seconds, and keeps protection armed until correlated relay readback.
+
+The system manager binds the touch port only for live Water builds. The communication worker publishes outside the graphics task and never waits on the network from a touch callback. A queued request is not an actuator acknowledgement. Keep the existing firmware image for rollback and verify touch, time, cancellation, input mapping and feedback under supervision before commissioning.

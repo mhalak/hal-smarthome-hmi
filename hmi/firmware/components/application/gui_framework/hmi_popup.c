@@ -109,7 +109,7 @@ void hmi_popup_create(hmi_popup_t *p,lv_obj_t *parent,const lv_font_t *font,void
     p->hint=label(p->footer,&lv_font_montserrat_14);
     lv_obj_set_width(p->hint,0);
     lv_obj_set_flex_grow(p->hint,1);
-    /* Informational only. No command handler or equipment binding. */
+    /* Disabled by default. Only a view with an input port may enable it. */
     lv_obj_t *button=lv_button_create(p->footer);
     lv_obj_remove_style_all(button);
     lv_obj_set_size(button,200,48);

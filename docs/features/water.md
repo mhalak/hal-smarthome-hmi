@@ -15,6 +15,12 @@
 
 The **SIMULATION - NOT LIVE** banner matters here. The example shows the downstream pipe in grey after a confirmed valve closure with no flow. Only physical feedback can confirm this state. Positive flow with closed feedback produces a red warning.
 
+## Disarm from the valve popup
+
+On the live Water screen, select **Valve** and hold **Hold to Disarm** until **Request queued** appears (about five seconds). Keep your finger on the button. Releasing early or sliding away cancels. The button requires fresh water telemetry, relay OFF, dry detector and measured zero flow. If it asks you to retry, check the broker connection and time synchronization.
+
+The panel sends only the button gesture. The controller checks protection and decides whether to open. **Request queued** does not confirm delivery or opening. Watch the relay feedback and verify physical position independently. See the [button contract](../../hmi/docs/architecture/water-update-contract.md#panel-button-v1).
+
 ## Inspect a component
 
 Tap any pipe element or filter row. The popup updates with the overview. Tap the cross or outside the card to close it. A leak warning stays visible even when the list of sensors scrolls.

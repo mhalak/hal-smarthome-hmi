@@ -1,4 +1,5 @@
 #include "water_overview.h"
+#include "water_hold.h"
 #include "hmi_popup.h"
 #include "water_unit_font.h"
 #include "product_ui.h"
@@ -331,8 +332,51 @@ static uint32_t life_color(water_filter_state_t s)
     default:return MUTED;
     }
 }
+static water_submit_t submit_button;
+static water_hold_t gesture;
+static bool button_available, gesture_failed;
+
+void product_ui_bind_water_button(bool (*submit)(uint32_t))
+{
+    submit_button=submit;
+}
+
+static void button_caption(void)
+{
+    if(gesture.active){
+        lv_label_set_text_fmt(popup.action,"Hold %u%%",(unsigned)(gesture.last_sent*100/5200));
+    }else{
+        lv_label_set_text(popup.action,gesture_failed?"Retry Disarm":
+                          gesture.sent?"Request queued":"Hold to Disarm");
+    }
+}
+
+static void disarm_touch(lv_event_t *event)
+{
+    if(selected!=VALVE || !hmi_popup_visible(&popup) || !button_available){
+        water_hold_cancel(&gesture);
+        return;
+    }
+    const lv_event_code_t code=lv_event_get_code(event);
+    if(code==LV_EVENT_PRESSED){
+        product_ui_note_input();
+        gesture_failed=!water_hold_begin(&gesture,lv_tick_get(),submit_button);
+    }else if(code==LV_EVENT_PRESSING && gesture.active){
+        uint32_t previous=gesture.last_sent;
+        water_hold_step(&gesture,lv_tick_get(),submit_button);
+        if(gesture.active && previous==gesture.last_sent)return;
+        gesture_failed=!gesture.active && !gesture.sent;
+        product_ui_note_input();
+    }else if((code==LV_EVENT_RELEASED || code==LV_EVENT_PRESS_LOST) && gesture.active){
+        water_hold_cancel(&gesture);
+    }else return;
+    button_caption();
+}
+
 void water_overview_close_details(void)
 {
+    water_hold_cancel(&gesture);
+    gesture_failed=false;
     hmi_popup_close(&popup);
 }
 static void select_node(lv_event_t *e)
@@ -433,6 +477,12 @@ void water_overview_snapshot(const gmr_water_t *w)
             dst->volume_l=(water_reading_t){WATER_VALID,src->volume_l};
         if(src->valid&GMR_FILTER_DAYS)
             dst->age_days=(water_reading_t){WATER_VALID,src->age_days};
+    }
+    button_available=live && w->relay==GMR_RELAY_OFF && leak.state==WATER_DRY &&
+                     water_reading_valid(data.flow_lpm) && data.flow_lpm.value==0;
+    if(!button_available){
+        water_hold_cancel(&gesture);
+        gesture_failed=false;
     }
     render_overview(&data);
     relay_state=live?w->relay:GMR_RELAY_UNKNOWN;
@@ -542,6 +592,11 @@ static void update_details(void)
         r[2]=(hmi_popup_row_t){.kind=HMI_POPUP_NOTE,.value="Adjusted by hand before the main valve."};
         break;
     case VALVE:
+        if(submit_button){
+            cfg.disabled_action="Hold to Disarm";
+            cfg.footer_hint=button_available?"Hold 5 s. Check relay feedback.":
+                "Requires relay OFF, dry and zero flow";
+        }
         cfg.name_width=184;
         r[0]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Main valve relay",
             .value=relay_state==GMR_RELAY_ON?"ON":relay_state==GMR_RELAY_OFF?"OFF":"UNKNOWN"};
@@ -567,6 +622,16 @@ static void update_details(void)
         break;
     }
     hmi_popup_show(&popup,&cfg);
+    lv_obj_t *action=lv_obj_get_parent(popup.action);
+    if(selected==VALVE && submit_button && button_available){
+        lv_obj_remove_state(action,LV_STATE_DISABLED);
+        lv_obj_set_style_bg_color(action,lv_color_hex(0x146B59),0);
+        if(gesture_failed)lv_label_set_text(popup.hint,"Check MQTT and time sync");
+        button_caption();
+    }else{
+        lv_obj_add_state(action,LV_STATE_DISABLED);
+        lv_obj_set_style_bg_color(action,lv_color_hex(BORDER),0);
+    }
 }
 
 static void filter_details(unsigned index,const water_filter_t *f,const char *litres,const char *days,bool simulated)
@@ -859,6 +924,11 @@ void water_overview_create(lv_obj_t *parent)
     lv_obj_set_style_text_font(filter_legend,&lv_font_montserrat_12,0);
     line(panels[2],"Maintenance log",TEXT);log_list=scroll_list(panels[2]);
     hmi_popup_create(&popup,parent,&water_detail_font,product_ui_note_input);
+    if(submit_button){
+        lv_obj_t *action=lv_obj_get_parent(popup.action);
+        lv_obj_remove_flag(action,LV_OBJ_FLAG_PRESS_LOCK);
+        lv_obj_add_event_cb(action,disarm_touch,LV_EVENT_ALL,NULL);
+    }
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     bench(0);
 #else

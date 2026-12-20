@@ -2,7 +2,7 @@
  *
  * This file is glue: it forwards client events to comm_mqtt_session (subscription plan,
  * session generations, fragment reassembly, all host tested) and the results to the
- * adapter. It only receives telemetry: nothing is published and nothing can command
+ * adapter. The button publisher sends only input frames and cannot command
  * equipment. Wi-Fi credentials are kept in RAM only (WIFI_STORAGE_RAM) and are never
  * logged. No automatic failover: this driver exists only when the MQTT transport is the
  * configured one, and the UART is never touched. */
@@ -27,6 +27,7 @@
 
 #include "communication_adapter_c.h"
 #include "comm_service_internal.h"
+#include "comm_service.h"
 #include "../src/communication_water.h"
 
 static const char *TAG = "comm_mqtt";
@@ -48,6 +49,92 @@ static uint32_t s_wifi_generation;
 static int32_t s_rssi;
 static uint64_t s_next_rssi_ms;
 static atomic_bool s_broker_connected;
+
+#if HMI_WATER_LIVE
+#include "esp_random.h"
+#include "freertos/queue.h"
+#include "../src/water_button_frame.h"
+
+typedef struct {
+    uint32_t generation, elapsed;
+    uint64_t queued;
+    int64_t utc;
+} button_event_t;
+
+static atomic_uint button_generation;
+static QueueHandle_t button_queue;
+
+static bool button_current(const button_event_t *event)
+{
+    return atomic_load(&s_broker_connected) &&
+           atomic_load(&button_generation)==event->generation &&
+           comm_service_now_ms()-event->queued<250;
+}
+
+/* QoS 0, no retain, no reconnect backlog. Never block the LVGL task on a socket. */
+static bool send_button(const button_event_t *event,const uint8_t id[16],bool release)
+{
+    char body[192];
+    return water_button_format(body,sizeof body,id,event->elapsed,event->utc,release) &&
+           button_current(event) &&
+           esp_mqtt_client_publish(s_client,WATER_BUTTON_TOPIC,body,0,0,0)>=0;
+}
+
+static void button_worker(void *arg)
+{
+    (void)arg;
+    uint8_t id[16];
+    uint32_t previous=0, generation=0;
+    bool active=false;
+    button_event_t event;
+    for(;;){
+        if(xQueueReceive(button_queue,&event,portMAX_DELAY)!=pdTRUE)continue;
+        if(!event.elapsed){
+            esp_fill_random(id,sizeof id);
+            generation=event.generation;
+            active=true;
+        }else if(generation!=event.generation || event.elapsed<=previous || event.elapsed-previous>=1000){
+            active=false;
+        }
+        previous=event.elapsed;
+        if(!active)continue;
+        active=send_button(&event,id,false);
+        if(active && event.elapsed>=5200){
+            /* Release is only emitted after a successful complete. A cancelled
+             * gesture expires on the receiver without a qualifying OFF edge. */
+            if(!send_button(&event,id,true))ESP_LOGW(TAG,"Panel release not sent");
+            active=false;
+        }
+    }
+}
+
+bool comm_service_water_button(uint32_t elapsed_ms,int64_t utc_ms)
+{
+    /* Single producer. Keep a press bound to the broker session that saw it. */
+    static unsigned generation;
+    if(!elapsed_ms)generation=atomic_load(&button_generation);
+    const button_event_t event={generation,elapsed_ms,comm_service_now_ms(),utc_ms};
+    if(!button_current(&event) || utc_ms<=0)return false;
+    if(!button_queue){
+        button_queue=xQueueCreate(1,sizeof event);
+        if(!button_queue)return false;
+        if(xTaskCreate(button_worker,"water_key",4096,NULL,4,NULL)!=pdPASS){
+            vQueueDelete(button_queue);
+            button_queue=NULL;
+            return false;
+        }
+    }
+    return xQueueSend(button_queue,&event,0)==pdTRUE;
+}
+#else
+bool comm_service_water_button(uint32_t elapsed_ms,int64_t utc_ms)
+{
+    (void)elapsed_ms;
+    (void)utc_ms;
+    return false;
+}
+#endif
+
 
 bool comm_service_mqtt_broker_connected(void) { return atomic_load(&s_broker_connected); }
 
@@ -83,6 +170,9 @@ static void session_lost(bool wifi_lost)
 {
     comm_service_lock();
     atomic_store(&s_broker_connected, false);
+#if HMI_WATER_LIVE
+    atomic_fetch_add(&button_generation,1);
+#endif
     if (wifi_lost) {
         s_wifi_ready = false;
         ++s_wifi_generation;
@@ -105,6 +195,9 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     switch ((esp_mqtt_event_id_t)id) {
     case MQTT_EVENT_CONNECTED: {
         comm_service_lock();
+#if HMI_WATER_LIVE
+    atomic_fetch_add(&button_generation,1);
+#endif
         atomic_store(&s_broker_connected, s_wifi_ready);
         comm_mqtt_session_begin(&s_session);
         const int n = comm_mqtt_session_topic_count(&s_session);

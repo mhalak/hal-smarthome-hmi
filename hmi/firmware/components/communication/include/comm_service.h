@@ -4,7 +4,7 @@
 /* ESP-IDF service around the CommunicationAdapter: loads settings from NVS, starts the
  * one configured transport driver and exposes the canonical data. Compiled into every
  * firmware build, but it does nothing unless CONFIG_HMI_COMM_ENABLE is set AND the
- * installation is assigned in storage. It only receives telemetry. */
+ * installation is assigned in storage. It does not issue equipment commands. */
 #include <stddef.h>
 
 #include "communication_types.h"
@@ -36,6 +36,8 @@ bool comm_service_running(void);
  * -2 indicates running, -1 failure, and nonnegative values are SSID counts. */
 bool comm_service_wifi_connected(void);
 bool comm_service_mqtt_broker_connected(void);
+/* Single GUI producer, zero wait. Only dedicated button events are accepted. */
+bool comm_service_water_button(uint32_t elapsed_ms,int64_t utc_ms);
 int comm_service_wifi_scan(bool start, char (*ssids)[33], size_t capacity);
 /* Thread safe. Without a running service every signal is missing. */
 void comm_service_snapshot(comm_live_data_t *out);

@@ -12,5 +12,5 @@ idf_component_register(
     INCLUDE_DIRS "include"
     REQUIRES gmr
     PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash log freertos
-                  esp_wifi esp_netif esp_event mqtt esp-tls
+                  esp_wifi esp_netif esp_event mqtt esp-tls esp_hw_support
 )

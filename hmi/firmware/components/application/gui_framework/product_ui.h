@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* The composition root supplies a non-blocking button input port before UI creation.
+ * Zero begins a gesture. A successful submission is not equipment feedback. */
+void product_ui_bind_water_button(bool (*submit)(uint32_t elapsed_ms));
+
 /* Serialized boot only: register fixed simulation power entities before dynamic inventory. */
 bool product_ui_prepare_bench(void);
 void product_ui_configure_energy(bool pv,bool grid,bool house);

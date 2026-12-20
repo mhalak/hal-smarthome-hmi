@@ -512,12 +512,23 @@ static void log_ui_heap(const char *phase)
         (unsigned long)heap_caps_get_free_size(external),
         (unsigned long)heap_caps_get_largest_free_block(external));
 }
+#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+static bool submit_water_button(uint32_t elapsed_ms)
+{
+    int64_t utc;
+    return trusted_utc_ms(NULL,&utc) && comm_service_water_button(elapsed_ms,utc);
+}
+#endif
+
 static bool create_ui(void *context)
 {
     (void)context;
     (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_UI_CREATE_BEGIN);
     ESP_LOGI("hmi","Create product UI");
     log_ui_heap("before");
+#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    product_ui_bind_water_button(submit_water_button);
+#endif
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     const bool created=product_ui_create(monotonic_ms,bench_config);
 #elif CONFIG_HMI_MANIFEST_TEST_MODE
