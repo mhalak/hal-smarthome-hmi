@@ -174,12 +174,6 @@ public:
                 else return !peek('{') && !peek('[') && capture(2,nullptr);
                 return true;
             }
-            if(equal(key,len,"main_valve_dry_run")){
-                if(literal("true"))out.dry_run=true;
-                else if(!literal("false"))return !peek('{') && !peek('[') && capture(2,nullptr);
-                out.dry_run_known=true;
-                return true;
-            }
             gmr_guard_flag_t *flag=nullptr;
             if(equal(key,len,"main_valve_gateway_ready"))flag=&out.gateway.ready;
             else if(equal(key,len,"main_valve_gateway_locked"))flag=&out.gateway.locked;

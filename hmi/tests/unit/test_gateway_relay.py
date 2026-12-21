@@ -21,6 +21,6 @@ class Gateway(unittest.TestCase):
             fixture = json.loads((COMM.parents[3]/"shared/fixtures/water-open-v1.json").read_text())
             self.assertEqual(lines[:2], [fixture["request_topic"], fixture["result_topic"]])
             self.assertEqual([json.loads(line) for line in lines[2:]], fixture["frames"])
-            self.assertEqual([f["phase"] for f in fixture["frames"]], ["press"] + ["hold"] * 19 + ["complete"])
+            self.assertEqual([f["phase"] for f in fixture["frames"]], ["press"] + ["hold"] * 19 + ["complete", "release"])
             for outcome in ("confirmed", "failed"):
                 self.assertEqual(fixture[outcome], fixture["frames"][0]["id"] + ":" + outcome)

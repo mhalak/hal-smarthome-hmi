@@ -540,11 +540,9 @@ static bool submit_valve(product_valve_command_t command)
         if(!gmr_water_live_request(&water))return false;
         action=COMM_MAIN_VALVE_OPEN_PRESS;
         break;
-    case PRODUCT_VALVE_PRESS:case PRODUCT_VALVE_HOLD:case PRODUCT_VALVE_DISARM:
-        if(!gmr_water_can_disarm(&water) &&
-           (command==PRODUCT_VALVE_PRESS || !gmr_water_live_request(&water)))return false;
-        action=command==PRODUCT_VALVE_PRESS?COMM_MAIN_VALVE_PRESS:
-               command==PRODUCT_VALVE_HOLD?COMM_MAIN_VALVE_HOLD:COMM_MAIN_VALVE_DISARM;
+    case PRODUCT_VALVE_HOLD:case PRODUCT_VALVE_DISARM:
+        if(!gmr_water_live_request(&water))return false;
+        action=command==PRODUCT_VALVE_HOLD?COMM_MAIN_VALVE_HOLD:COMM_MAIN_VALVE_DISARM;
         break;
     case PRODUCT_VALVE_RELEASE:action=COMM_MAIN_VALVE_RELEASE;break;
 #endif

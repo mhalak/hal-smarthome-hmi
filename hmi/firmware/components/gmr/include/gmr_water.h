@@ -39,7 +39,6 @@ typedef struct {
 } gmr_valve_gateway_t;
 typedef struct {
     gmr_protection_t protection;
-    bool dry_run,dry_run_known;
     gmr_valve_gateway_t gateway;
     gmr_water_leak_t group_leak;
     gmr_relay_t relay;
@@ -65,7 +64,7 @@ static inline bool gmr_water_all_dry(const gmr_water_t *w)
 }
 static inline bool gmr_water_gateway_idle(const gmr_water_t *w)
 {
-    return w->state==GMR_WATER_LIVE && w->dry_run_known &&
+    return w->state==GMR_WATER_LIVE &&
            w->gateway.ready==GMR_GUARD_YES && w->gateway.lock_pending==GMR_GUARD_NO &&
            w->gateway.open_pending==GMR_GUARD_NO;
 }
@@ -73,7 +72,7 @@ static inline bool gmr_water_gateway_idle(const gmr_water_t *w)
  * sensor nor an eligible physical button grants the panel an ON command. */
 static inline bool gmr_water_can_stop(const gmr_water_t *w)
 {
-    return gmr_water_gateway_idle(w) && !w->dry_run && w->protection==GMR_PROTECTION_DISARMED &&
+    return gmr_water_gateway_idle(w) && w->protection==GMR_PROTECTION_DISARMED &&
            w->gateway.locked==GMR_GUARD_NO && w->gateway.open_permitted==GMR_GUARD_NO;
 }
 static inline bool gmr_water_reset_context(const gmr_water_t *w)
@@ -84,16 +83,8 @@ static inline bool gmr_water_reset_context(const gmr_water_t *w)
 }
 static inline bool gmr_water_physical_ready(const gmr_water_t *w)
 {
-    return gmr_water_reset_context(w) && !w->dry_run && w->protection==GMR_PROTECTION_ARMED &&
+    return gmr_water_reset_context(w) && w->protection==GMR_PROTECTION_ARMED &&
            w->gateway.open_permitted==GMR_GUARD_YES;
-}
-static inline bool gmr_water_simulation(const gmr_water_t *w)
-{
-    return gmr_water_reset_context(w) && w->dry_run && w->gateway.open_permitted==GMR_GUARD_NO;
-}
-static inline bool gmr_water_can_disarm(const gmr_water_t *w)
-{
-    return gmr_water_simulation(w) && w->protection==GMR_PROTECTION_ARMED;
 }
 /* The panel can request a guarded reset, never a raw ON. The controller
  * independently verifies the gesture and the actual installation. */

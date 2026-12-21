@@ -54,10 +54,7 @@ bool gateway_dev_panel(const char *uri,const char *broker,const char *user,const
 
 static bool same_gesture(const gateway_relay_t *r,const gmr_water_t *w)
 {
-    if(r->request_only && (!r->known || r->on || !r->panel_button || !r->live_button))return false;
-    return r->panel_button==(w->gateway.hmi_open_permitted==GMR_GUARD_YES) &&
-           (!r->panel_button || (r->result_ready && r->live_channel==r->live_button)) &&
-           (r->live_button?gmr_water_live_request(w):gmr_water_can_disarm(w));
+    return r->result_ready && r->known && !r->on && gmr_water_live_request(w);
 }
 
 /* Only the result topic of the active profile reaches this function.
@@ -66,12 +63,12 @@ void gateway_receipt(gateway_relay_t *r,const char *id,const void *payload,size_
                      bool retained,uint64_t now)
 {
     gateway_expire(r,now);
-    if(retained || !r->result_ready || !r->panel_button || r->live_channel!=r->live_button ||
+    if(retained || !r->result_ready ||
        r->state!=COMM_ACTION_SENT || r->command!=COMM_MAIN_VALVE_DISARM ||
        !id || strlen(id)!=32 || !payload || length<33)return;
     const char *body=payload;
     if(memcmp(body,id,32) || body[32]!=':')return;
-    const char *expected=r->live_button?"confirmed":"simulated";
+    const char *expected="confirmed";
     if(length==33+6 && !memcmp(body+33,"failed",6))r->state=COMM_ACTION_REJECTED;
     else if(length==33+strlen(expected) && !memcmp(body+33,expected,length-33))r->receipt=true;
 }
@@ -86,10 +83,9 @@ void gateway_water(gateway_relay_t *r,const gmr_water_t *w,bool retained,uint64_
         gateway_button_cancel(r);
     if(!retained && r->state==COMM_ACTION_SENT && r->command==COMM_MAIN_VALVE_DISARM &&
        gmr_water_control_fresh(w,now) && w->revision!=r->sent_revision &&
-       w->protection==GMR_PROTECTION_DISARMED && (!r->panel_button || r->receipt)){
+       w->protection==GMR_PROTECTION_DISARMED && r->receipt){
         const bool live=gmr_water_can_stop(w) && w->relay==GMR_RELAY_ON && gmr_water_all_dry(w);
-        const bool test=gmr_water_simulation(w) && !(r->known && r->on);
-        if(r->live_button?live:test)r->state=COMM_ACTION_OBSERVED;
+        if(live)r->state=COMM_ACTION_OBSERVED;
     }
 }
 
@@ -97,7 +93,7 @@ static bool allowed(const gateway_relay_t *r,const gmr_water_t *w,comm_action_t 
 {
     if(!gmr_water_control_fresh(w,now))return false;
     if(cmd==COMM_MAIN_VALVE_OFF)return !r->request_only && gmr_water_can_stop(w);
-    if(cmd==COMM_MAIN_VALVE_PRESS || cmd==COMM_MAIN_VALVE_HOLD || cmd==COMM_MAIN_VALVE_DISARM)
+    if(cmd==COMM_MAIN_VALVE_OPEN_PRESS || cmd==COMM_MAIN_VALVE_HOLD || cmd==COMM_MAIN_VALVE_DISARM)
         return same_gesture(r,w) && !(r->known && r->on);
     return false;
 }
@@ -113,25 +109,20 @@ bool gateway_queue(gateway_relay_t *r,const gmr_water_t *w,comm_action_t command
         if(!gateway_completion_queued(r))r->button=r->following=0;
         return true;
     }
-    if(command==COMM_MAIN_VALVE_PRESS || command==COMM_MAIN_VALVE_OPEN_PRESS){
-        if(pending(r) || r->holding || r->button || r->release_pending || !w)return false;
-        r->live_button=command==COMM_MAIN_VALVE_OPEN_PRESS;
-        r->panel_button=w->gateway.hmi_open_permitted==GMR_GUARD_YES;
-        r->receipt=false;
-        command=COMM_MAIN_VALVE_PRESS;
-    }
     if(pending(r) || r->following || gateway_completion_queued(r) ||
        r->release_pending || !allowed(r,w,command,now))return false;
-    if(command==COMM_MAIN_VALVE_PRESS){
-        if(r->holding)return false;
+    if(command==COMM_MAIN_VALVE_OPEN_PRESS){
+        if(r->holding || r->button)return false;
+        r->receipt=false;
         r->holding=true;
         r->started=now;
         r->state=COMM_ACTION_IDLE;
     }else if(command==COMM_MAIN_VALVE_HOLD || command==COMM_MAIN_VALVE_DISARM){
         if(!r->holding || r->state!=COMM_ACTION_IDLE || now<=r->last_touch)return false;
         if(command==COMM_MAIN_VALVE_DISARM &&
-           (now-r->started<5000 || (r->panel_button && now-r->started>=5750)))return false;
-    }else if(r->holding)return false;
+           (now-r->started<5000 || now-r->started>=5750))return false;
+    }else if(r->holding || r->button)return false;
+        r->receipt=false;
     if(r->holding){
         if(r->button){
             if(now-r->button_time>=500)return false;
@@ -179,15 +170,14 @@ bool gateway_button_take(gateway_relay_t *r,const gmr_water_t *w,uint64_t now,
     r->button=r->following;
     r->button_time=r->last_touch;
     r->following=0;
-    /* Even a release can complete a timed HA binary-sensor gesture.
-     * Drop it on loss of the simulation interlock and let the sensor expire. */
+    /* The controller requires a matching release after completion. */
     if(now-sampled>=500 || !allowed(r,w,release?COMM_MAIN_VALVE_HOLD:phase,now)){
         gateway_button_cancel(r);
         r->state=COMM_ACTION_REJECTED;
         return false;
     }
     if(release)r->release_pending=false;
-    const char *name=release?"release":phase==COMM_MAIN_VALVE_PRESS?"press":
+    const char *name=release?"release":phase==COMM_MAIN_VALVE_OPEN_PRESS?"press":
                      phase==COMM_MAIN_VALVE_HOLD?"hold":"complete";
     const int n=snprintf(frame,size,"{\"v\":1,\"id\":\"%s\",\"state\":\"%s\",\"phase\":\"%s\","
                          "\"ms\":%llu,\"ts_ms\":%llu}",id,release?"OFF":"ON",name,

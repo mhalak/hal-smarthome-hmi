@@ -61,7 +61,7 @@ static bool water_held;
 static bool water_live,submit_failed,show_result,can_stop,can_disarm;
 static product_valve_command_t requested;
 static gmr_protection_t protection;
-static bool protection_dry_run,mode_known,physical_ready,live_request,panel_request;
+static bool physical_ready,live_request,panel_request;
 static gmr_valve_gateway_t gateway;
 static bool sensors_dry;
 static lv_obj_t *hold_panel,*hold_button,*hold_hint,*hold_caption;
@@ -474,8 +474,6 @@ void water_overview_snapshot(const gmr_water_t *w)
     const uint32_t previous=valve_color();
     protection=live?w->protection:GMR_PROTECTION_UNKNOWN;
     gateway=live?w->gateway:(gmr_valve_gateway_t){0};
-    mode_known=live && w->dry_run_known;
-    protection_dry_run=mode_known && w->dry_run;
     sensors_dry=live && gmr_water_all_dry(w);
     can_stop=gmr_water_can_stop(w);
     const bool next_live=gmr_water_live_request(w);
@@ -483,7 +481,7 @@ void water_overview_snapshot(const gmr_water_t *w)
     if(holding && (live_request!=next_live || panel_request!=next_panel))end_hold();
     live_request=next_live;
     panel_request=next_panel;
-    can_disarm=gmr_water_can_disarm(w) || live_request;
+    can_disarm=live_request;
     physical_ready=gmr_water_physical_ready(w);
     if(previous!=valve_color())lv_obj_invalidate(pipeline);
     poll_command();
@@ -723,25 +721,23 @@ static void update_hold(void)
     const char *hint;
     uint32_t tint=MUTED;
     if(holding){
-        static const char *const count[]={"Test in 5...","Test in 4...","Test in 3...",
-                                          "Test in 2...","Test in 1..."};
         static const char *const opening[]={"Open in 5...","Open in 4...","Open in 3...",
                                             "Open in 2...","Open in 1..."};
-        hint=(live_request?opening:count)[hold_progress/1000];
+        hint=opening[hold_progress<5000?hold_progress/1000:4];
         tint=0x70E1FF;
     }else if(leak_state==WATER_WET){hint="Leak detected - check sensors";tint=RED;}
     else if(!sensors_dry)hint="Waiting for dry sensors";
-    else if(waiting){hint=live_request?"Waiting for AppDaemon...":"Simulating...";tint=BLUE;}
+    else if(waiting){hint="Waiting for AppDaemon...";tint=BLUE;}
     else if(gateway.ready!=GMR_GUARD_YES || gateway.locked!=GMR_GUARD_YES ||
             gateway.lock_pending!=GMR_GUARD_NO || gateway.open_pending!=GMR_GUARD_NO ||
-            (!live_request && gateway.open_permitted!=GMR_GUARD_NO))hint="Check gateway and lock";
+            gateway.open_permitted!=GMR_GUARD_YES)hint="Check gateway and lock";
     else if(!can_disarm)hint="Check relay, position and flow";
     else if(!valve_port || !valve_port->supports_disarm)hint="Read only";
     else if(!enabled)hint=panel_request?"Check MQTT account or connection":"Control offline";
     else if(submit_failed){hint="Hold interrupted - try again";tint=YELLOW;}
     else if(show_result && requested==PRODUCT_VALVE_DISARM){
-        hint=live_request?"Opening unconfirmed":"Simulation unconfirmed";tint=YELLOW;
-    }else{hint=live_request?"Hold 5s to request opening":"Hold 5s to simulate disarm";tint=TEXT;}
+        hint="Opening unconfirmed";tint=YELLOW;
+    }else{hint="Hold 5s to request opening";tint=TEXT;}
     if(strcmp(lv_label_get_text(hold_hint),hint))lv_label_set_text(hold_hint,hint);
     color(hold_hint,tint);
     if(enabled)lv_obj_remove_state(hold_button,LV_STATE_DISABLED);
@@ -760,7 +756,7 @@ static void hold_touch(lv_event_t *e)
         if(holding || !permitted(PRODUCT_VALVE_DISARM))return;
         product_ui_note_input();
         show_result=false;
-        holding=valve_port->submit(live_request?PRODUCT_VALVE_OPEN_PRESS:PRODUCT_VALVE_PRESS);
+        holding=valve_port->submit(PRODUCT_VALVE_OPEN_PRESS);
         submit_failed=!holding;
         hold_started=hold_last=hold_pulse=lv_tick_get();
         hold_progress=0;
@@ -787,7 +783,7 @@ static void hold_touch(lv_event_t *e)
     hold_last=now;
     const uint32_t elapsed=now-hold_started;
     /* Allow for dispatch jitter. Both endpoints require at least five seconds. */
-    if(elapsed>=(panel_request?5250u:5000u)){
+    if(elapsed>=5250u){
         /* Complete one virtual press, then release even if the finger stays down. */
         request_valve(PRODUCT_VALVE_DISARM);
         end_hold();
@@ -827,7 +823,7 @@ static void bind_hold(void)
         lv_obj_set_style_border_width(hold_button,1,0);
         lv_obj_set_style_border_color(hold_button,lv_color_hex(0x478DB5),0);
         lv_obj_add_flag(hold_button,LV_OBJ_FLAG_PRESS_LOCK);
-        hold_caption=label(hold_button,"Disarm",TEXT);
+        hold_caption=label(hold_button,"Open valve",TEXT);
         lv_obj_center(hold_caption);
         lv_obj_add_event_cb(hold_button,draw_hold,LV_EVENT_DRAW_POST,NULL);
         lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_PRESSED,NULL);
@@ -835,7 +831,7 @@ static void bind_hold(void)
         lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_PRESS_LOST,NULL);
         lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_RELEASED,NULL);
     }
-    const char *caption=live_request?"Open valve":"Disarm";
+    const char *caption="Open valve";
     if(strcmp(lv_label_get_text(hold_caption),caption))lv_label_set_text(hold_caption,caption);
     lv_obj_remove_flag(hold_panel,LV_OBJ_FLAG_HIDDEN);
     update_hold();
@@ -851,13 +847,12 @@ static void valve_controls(hmi_popup_config_t *cfg)
                 valve_result==PRODUCT_VALVE_OBSERVED && relay_state==GMR_RELAY_ON)
             cfg->footer_hint="Relay confirmed";
         else if(valve_result==PRODUCT_VALVE_PENDING)cfg->footer_hint="Waiting for AppDaemon...";
-        else if(!water_live || !mode_known)cfg->footer_hint="Waiting for live data";
-        else if(protection_dry_run)cfg->footer_hint="AppDaemon in dry run";
+        else if(!water_live)cfg->footer_hint="Waiting for live data";
         else if(show_result && requested==PRODUCT_VALVE_DISARM)cfg->footer_hint="Opening unconfirmed";
         else cfg->footer_hint=relay_state==GMR_RELAY_ON?"Relay ON":"Opening not permitted";
         return;
     }
-    if(protection==GMR_PROTECTION_ARMED && (protection_dry_run || live_request))bind_hold();
+    if(protection==GMR_PROTECTION_ARMED && live_request)bind_hold();
     if(protection!=GMR_PROTECTION_DISARMED)return;
     cfg->commands[0].caption="ON";
     cfg->commands[0].color=0x13784C;
@@ -874,8 +869,6 @@ static void valve_controls(hmi_popup_config_t *cfg)
         submit_failed?"Not sent":
         show_result && valve_result==PRODUCT_VALVE_REJECTED?"Rejected":
         show_result && valve_result==PRODUCT_VALVE_UNKNOWN?"Unconfirmed":
-        !mode_known?"Mode unknown":
-        protection_dry_run?(observed && requested==PRODUCT_VALVE_DISARM?"Simulated":"Dry run"):
         show_result && requested==PRODUCT_VALVE_DISARM && valve_result==PRODUCT_VALVE_OBSERVED &&
             relay_state==GMR_RELAY_ON?"Relay confirmed":
         !can_stop?"Control blocked":
@@ -892,7 +885,7 @@ void water_overview_poll_valve(void)
 
 static void update_details(void)
 {
-    if(selected!=VALVE || protection!=GMR_PROTECTION_ARMED || (!live_request && (request_only() || !protection_dry_run))){
+    if(selected!=VALVE || protection!=GMR_PROTECTION_ARMED || !live_request){
         end_hold();
         if(hold_panel)lv_obj_add_flag(hold_panel,LV_OBJ_FLAG_HIDDEN);
     }
@@ -941,16 +934,13 @@ static void update_details(void)
         r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Leak sensors",
             .value=leak_state==WATER_WET?"Wet":sensors_dry?"Dry":"Unknown",
             .color=leak_state==WATER_WET?RED:sensors_dry?GREEN:YELLOW};
-        r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Protection mode",
-            .value=!mode_known?"Unknown":protection_dry_run?"Dry run":"Live",
-            .color=mode_known && !protection_dry_run?TEXT:YELLOW};
         r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Gateway",
             .value=gateway_status(),.color=can_stop || physical_ready || can_disarm?TEXT:YELLOW};
         r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Physical reset",
-            .value=physical_ready?"Eligible":!mode_known || !gateway.open_permitted?"Unknown":
-                protection_dry_run?"Simulation only":gateway.open_pending==GMR_GUARD_YES?"Pending":"Blocked",
+            .value=physical_ready?"Eligible":!gateway.open_permitted?"Unknown":
+                gateway.open_pending==GMR_GUARD_YES?"Pending":"Blocked",
             .color=physical_ready?GREEN:MUTED};
-        if(protection==GMR_PROTECTION_ARMED && !protection_dry_run && !live_request)
+        if(protection==GMR_PROTECTION_ARMED && !live_request)
             r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Panel opening",
                 .value=valve_result==PRODUCT_VALVE_PENDING?"Waiting for AppDaemon":
                     !gateway.hmi_open_permitted?"Unavailable":"Blocked",.color=YELLOW};
@@ -1014,7 +1004,7 @@ void water_overview_render(const water_display_data_t *d)
     relay_state=GMR_RELAY_UNKNOWN;
     if(protection!=GMR_PROTECTION_UNKNOWN)lv_obj_invalidate(pipeline);
     protection=GMR_PROTECTION_UNKNOWN;
-    protection_dry_run=mode_known=physical_ready=live_request=panel_request=false;
+    physical_ready=live_request=panel_request=false;
     gateway=(gmr_valve_gateway_t){0};
     sensors_dry=can_stop=can_disarm=false;
     softener=(gmr_softener_t){0};

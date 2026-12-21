@@ -53,7 +53,6 @@ gmr_water_t gmr_water_display_read(uint64_t now_ms)
     held.position=GMR_VALVE_UNKNOWN;
     held.leak=held.group_leak=GMR_WATER_UNKNOWN;
     held.protection=GMR_PROTECTION_UNKNOWN;
-    held.dry_run=held.dry_run_known=false;
     held.gateway={};
     held.softener.status=GMR_SOFT_NO_STATUS;
     return held;

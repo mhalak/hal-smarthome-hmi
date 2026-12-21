@@ -38,7 +38,7 @@ config HMI_GATEWAY_VALVE
         Separate site build for an existing gateway. Requires private broker
         and relay mapping, trusted network and explicit commissioning.
         Use MQTT_POLL_READ_TIMEOUT_MS=50 and MQTT_EVENT_QUEUE_SIZE=4
-        for the virtual Disarm button.
+        for the guarded Open valve button.
         No other relay, generic register write or arbitrary publish.
 
 config HMI_GATEWAY_VALVE_BASE
@@ -60,14 +60,6 @@ config HMI_PANEL_MQTT_USER
         must match the TLS account in settings. Keep its password in NVS.
         The broker must enforce exclusive request and result publishers.
 
-config HMI_PANEL_OPEN_LIVE
-    bool "Use commissioned live AppDaemon topics instead of test topics"
-    depends on HMI_GATEWAY_VALVE && HMI_PANEL_MQTT_USER != ""
-    default n
-    help
-        Enable only after verifying broker ACLs and isolated test results.
-        A test build cannot send or accept live panel messages.
-
 config HMI_PANEL_DEV_USER
     string "Private development LAN: live request-only account on MQTT 1883"
     depends on HMI_GATEWAY_VALVE && HMI_PANEL_MQTT_USER = ""
@@ -76,7 +68,7 @@ config HMI_PANEL_DEV_USER
         Empty disables this profile. Use only a dedicated development
         account on the commissioned development network. Configure the
         paired broker as mqtt://host without a port. No transport security.
-        Disables all direct relay writes and the legacy simulation button.
+        Disables all direct relay writes.
         Use an exclusive request ACL and independent controller validation.
 
 config HMI_PANEL_DEV_REQUEST_ONLY

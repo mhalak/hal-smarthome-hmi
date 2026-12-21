@@ -2,13 +2,11 @@
 #include <stdio.h>
 #include <string.h>
 #include "gateway_relay.h"
-static void ready(gmr_water_t *w,bool simulation)
+static void ready(gmr_water_t *w,bool armed)
 {
-    w->dry_run_known=true;
-    w->dry_run=simulation;
     w->gateway.ready=GMR_GUARD_YES;
-    w->gateway.locked=simulation?GMR_GUARD_YES:GMR_GUARD_NO;
-    w->gateway.lock_pending=w->gateway.open_pending=w->gateway.open_permitted=GMR_GUARD_NO;
+    w->gateway.locked=w->gateway.open_permitted=w->gateway.hmi_open_permitted=armed?GMR_GUARD_YES:GMR_GUARD_NO;
+    w->gateway.lock_pending=w->gateway.open_pending=GMR_GUARD_NO;
 }
 
 /* Reproduce a press while the MQTT task is inside its read poll. The first
@@ -16,12 +14,12 @@ static void ready(gmr_water_t *w,bool simulation)
 static void delayed_dispatch(void)
 {
     const char *id="11223344556677889900112233445566";
-    gateway_relay_t r={.subscribed=true,.known=true};
+    gateway_relay_t r={.subscribed=true,.known=true,.result_ready=true};
     gmr_water_t w={.state=GMR_WATER_LIVE,.relay=GMR_RELAY_OFF,.valid=GMR_WATER_FLOW,
         .leak=GMR_WATER_DRY,.group_leak=GMR_WATER_DRY,.protection=GMR_PROTECTION_ARMED};
     ready(&w,true);
     char frame[192];
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,1000));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,1000));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,1250));
     assert(gateway_button_take(&r,&w,1320,id,50000,frame,sizeof frame));
     assert(strstr(frame,"\"phase\":\"press\"") && strstr(frame,"\"ms\":0,"));
@@ -44,24 +42,24 @@ static void delayed_dispatch(void)
     assert(r.state==COMM_ACTION_SENT && !gateway_take(&r,&w,6023));
 
     gateway_disconnect(&r);
-    r.subscribed=true;
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,7000));
+    r.subscribed=r.known=r.result_ready=true;
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,7000));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,7250));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_RELEASE,7260));
     assert(gateway_button_take(&r,&w,7300,id,57000,frame,sizeof frame));
     assert(strstr(frame,"\"phase\":\"release\""));
     assert(!gateway_button_take(&r,&w,7301,id,57001,frame,sizeof frame));
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,7500));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,7500));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,7750));
     assert(!gateway_button_take(&r,&w,8000,id,58000,frame,sizeof frame)); /* stale press */
     assert(!gateway_button_take(&r,&w,8001,id,58001,frame,sizeof frame));
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,8500));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,8500));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,8750));
     w.group_leak=GMR_WATER_WET;
     assert(!gateway_button_take(&r,&w,8800,id,58800,frame,sizeof frame));
     w.group_leak=GMR_WATER_DRY;
     assert(!gateway_button_take(&r,&w,8801,id,58801,frame,sizeof frame));
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,9000));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,9000));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,9250));
     gateway_disconnect(&r);
     r.subscribed=true;
@@ -79,8 +77,6 @@ static void panel_request(void)
     w.gateway.hmi_open_permitted=GMR_GUARD_YES;
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,101)); /* result SUBACK */
     r.result_ready=true;
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,101)); /* test subscription */
-    r.live_channel=true;
     r.known=false;
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,101));
     r.known=true;
@@ -88,7 +84,6 @@ static void panel_request(void)
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,101));
     w.flow_lpm=0;
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,15000));
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,102)); /* old test button */
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,103));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,110));
     w.gateway.hmi_open_permitted=GMR_GUARD_NO;
@@ -96,11 +91,9 @@ static void panel_request(void)
     w.gateway.hmi_open_permitted=GMR_GUARD_YES;
     assert(!r.holding && !r.button);
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,120));
-    w.dry_run=true;
     w.gateway.open_permitted=GMR_GUARD_NO;
     gateway_water(&r,&w,false,122);
     assert(!r.holding);
-    w.dry_run=false;
     w.gateway.open_permitted=GMR_GUARD_YES;
     char frame[192];
     puts(PANEL_LIVE_REQUEST);
@@ -110,9 +103,12 @@ static void panel_request(void)
         if(t==5000)continue;
         assert(gateway_queue(&r,&w,cmd,200+t));
         assert(gateway_button_take(&r,&w,200+t,"11223344556677889900112233445566",1800000000000ULL+t,frame,sizeof frame));
-        assert(r.panel_button && r.live_button && !gateway_take(&r,&w,200+t));
+        assert(!gateway_take(&r,&w,200+t));
         puts(frame);
     }
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_RELEASE,5451));
+    assert(gateway_button_take(&r,&w,5451,"11223344556677889900112233445566",1800000005251ULL,frame,sizeof frame));
+    puts(frame);
     assert(r.state==COMM_ACTION_SENT);
     w.protection=GMR_PROTECTION_DISARMED;
     w.gateway.locked=w.gateway.open_permitted=w.gateway.hmi_open_permitted=GMR_GUARD_NO;
@@ -126,7 +122,7 @@ static void panel_request(void)
     gateway_receipt(&r,id,ok,strlen(ok),true,6001);
     gateway_receipt(&r,id,ok,strlen(ok)-1,false,6001);
     gateway_receipt(&r,id,wrong,strlen(wrong),false,6001);
-    gateway_receipt(&r,id,"11223344556677889900112233445566:simulated",42,false,6001);
+    gateway_receipt(&r,id,"11223344556677889900112233445566:unrelated",42,false,6001);
     gateway_receipt(&r,id,ok,strlen(ok)+1,false,6001);
     assert(!r.receipt);
     gateway_receipt(&r,id,ok,strlen(ok),false,6001);
@@ -138,12 +134,11 @@ static void panel_request(void)
     gateway_water(&r,&w,false,6200);
     assert(r.state==COMM_ACTION_OBSERVED);
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OFF,6300));
-    w.dry_run=true;
     w.protection=GMR_PROTECTION_ARMED;
     w.gateway.locked=GMR_GUARD_YES;
     w.relay=GMR_RELAY_OFF;
-    assert(gmr_water_can_disarm(&w));
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,6400));
+    assert(!gmr_water_live_request(&w));
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,6400));
     gateway_disconnect(&r);
     assert(!r.result_ready);
 }
@@ -234,31 +229,32 @@ int main(void)
     w.gateway.locked=GMR_GUARD_YES;
     w.gateway.open_permitted=GMR_GUARD_YES;
     assert(gmr_water_physical_ready(&w));
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,18001));
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,18001));
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,18001));
     w.gateway.open_pending=GMR_GUARD_UNKNOWN;
     assert(!gmr_water_physical_ready(&w));
     ready(&w,true);
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,18001));
-    w.dry_run=false;
+    r.result_ready=true;
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,18001));
+    w.gateway.hmi_open_permitted=GMR_GUARD_NO;
     char rejected[192];
     assert(!gateway_button_take(&r,&w,18002,"id",100000,rejected,sizeof rejected));
     assert(!r.holding);
     ready(&w,true);
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,18002));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,18002));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_RELEASE,18002));
-    w.dry_run_known=false;
+    w.gateway.hmi_open_permitted=GMR_GUARD_UNKNOWN;
     assert(!gateway_button_take(&r,&w,18002,"id",100000,rejected,sizeof rejected));
     ready(&w,true);
     w.gateway.ready=GMR_GUARD_UNKNOWN;
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,18002));
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,18002));
     ready(&w,true);
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,18001));
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_DISARM,18002));
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OFF,18002));
     char frame[192];
     const char *id="11223344556677889900112233445566";
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,18002));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,18002));
     assert(!gateway_take(&r,&w,18002));
     assert(gateway_button_take(&r,&w,18002,id,100000,frame,sizeof frame));
     assert(strstr(frame,"\"phase\":\"press\"") && strstr(frame,"\"state\":\"ON\""));
@@ -267,22 +263,22 @@ int main(void)
     assert(gateway_button_take(&r,&w,18100,id,100098,frame,sizeof frame));
     assert(strstr(frame,"\"phase\":\"release\"") && strstr(frame,"\"state\":\"OFF\""));
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,18200));
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,19000));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,19000));
     assert(gateway_button_take(&r,&w,19000,id,101000,frame,sizeof frame));
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,20000)); /* lost heartbeat */
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,21000));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,21000));
     w.group_leak=GMR_WATER_WET;
     assert(!gateway_button_take(&r,&w,21000,id,103000,frame,sizeof frame));
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,21001));
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,21001));
     w.group_leak=GMR_WATER_DRY;
     w.flow_lpm=1;
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,21010));
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,21010));
     w.flow_lpm=0;
     w.valid=0;
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,21020));
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,21020));
     w.valid=GMR_WATER_FLOW;
     for(unsigned t=0;t<=5000;t+=250){
-        const comm_action_t cmd=t==0?COMM_MAIN_VALVE_PRESS:t==5000?COMM_MAIN_VALVE_DISARM:COMM_MAIN_VALVE_HOLD;
+        const comm_action_t cmd=t==0?COMM_MAIN_VALVE_OPEN_PRESS:t==5000?COMM_MAIN_VALVE_DISARM:COMM_MAIN_VALVE_HOLD;
         assert(gateway_queue(&r,&w,cmd,22000+t));
         assert(gateway_button_take(&r,&w,22000+t,id,104000+t,frame,sizeof frame));
         assert(strstr(frame,id) && !strstr(frame,"lock"));
@@ -303,15 +299,23 @@ int main(void)
     gateway_water(&r,&w,true,27008);
     assert(r.state==COMM_ACTION_SENT);
     gateway_water(&r,&w,false,27009);
+    assert(r.state==COMM_ACTION_SENT);
+    const char *ok="11223344556677889900112233445566:confirmed";
+    gateway_receipt(&r,id,ok,strlen(ok),false,27009);
+    w.relay=GMR_RELAY_ON;
+    ready(&w,false);
+    gateway_water(&r,&w,false,27009);
     assert(r.state==COMM_ACTION_OBSERVED);
-    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,27010));
+    w.gateway.locked=GMR_GUARD_YES;
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,27010));
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,27011));
     assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_OFF,27011));
     w.protection=GMR_PROTECTION_ARMED;
     assert(!gateway_take(&r,&w,27012));
     assert(gateway_observe(&r,"0",1,false,27013));
     w.relay=GMR_RELAY_OFF;
-    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_PRESS,30999));
+    ready(&w,true);
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,30999));
     assert(!gateway_button_take(&r,&w,31000,id,113000,frame,sizeof frame));
     gateway_disconnect(&r);
     assert(!r.known && !r.subscribed && !r.holding);

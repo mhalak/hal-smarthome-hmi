@@ -73,14 +73,6 @@ static gateway_relay_t valve;
 static int valve_sub=-1;
 static char valve_id[33];
 static int result_sub=-1;
-#if defined(CONFIG_HMI_PANEL_OPEN_LIVE) || defined(CONFIG_HMI_PANEL_DEV_REQUEST_ONLY)
-#define PANEL_REQUEST PANEL_LIVE_REQUEST
-#define PANEL_RESULT PANEL_LIVE_RESULT
-#else
-#define PANEL_REQUEST PANEL_TEST_REQUEST
-#define PANEL_RESULT PANEL_TEST_RESULT
-#endif
-
 static bool valve_ready(void)
 {
     return s_wifi_ready && atomic_load(&s_broker_connected) && valve.subscribed;
@@ -92,7 +84,7 @@ static void valve_status(comm_action_result_t *out)
     const gmr_water_t w=gmr_water_read(comm_service_now_ms());
     const bool panel=w.protection==GMR_PROTECTION_ARMED &&
                       w.gateway.hmi_open_permitted==GMR_GUARD_YES;
-    out->ready=valve_ready() && (!panel || (valve.result_ready && valve.live_channel!=w.dry_run));
+    out->ready=valve_ready() && (!panel || (valve.result_ready && valve.known && !valve.on));
     if(valve.request_only)
         out->ready=out->ready && valve.result_ready && (!panel || (valve.known && !valve.on));
     out->state=gateway_completion_queued(&valve)?COMM_ACTION_QUEUED:valve.state;
@@ -120,7 +112,7 @@ bool comm_service_action_submit(comm_action_t kind,unsigned slot,comm_action_res
             gateway_button_cancel(&valve);
             valve.state=COMM_ACTION_REJECTED;
             ok=false;
-        }else if(kind==COMM_MAIN_VALVE_PRESS || kind==COMM_MAIN_VALVE_OPEN_PRESS || kind==COMM_MAIN_VALVE_OFF){
+        }else if(kind==COMM_MAIN_VALVE_OPEN_PRESS || kind==COMM_MAIN_VALVE_OFF){
             uint8_t bytes[16];
             esp_fill_random(bytes,sizeof bytes);
             for(unsigned i=0;i<16;i++)snprintf(valve_id+2*i,3,"%02x",(unsigned)bytes[i]);
@@ -148,9 +140,9 @@ static void valve_dispatch(esp_mqtt_client_handle_t client)
     const bool button=ready && gateway_button_take(&valve,&w,now,valve_id,utc_ms,frame,sizeof frame);
 #ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
     const char *topic=PANEL_LIVE_REQUEST;
-    const char *payload=button && valve.panel_button && valve.live_button?frame:NULL;
+    const char *payload=button?frame:NULL;
 #else
-    const char *topic=button?(valve.panel_button?PANEL_REQUEST:WATER_BUTTON_TOPIC):GATEWAY_SET;
+    const char *topic=button?PANEL_LIVE_REQUEST:GATEWAY_SET;
     const char *payload=button?frame:ready?gateway_take(&valve,&w,now):NULL;
 #endif
     comm_service_unlock();
@@ -166,7 +158,7 @@ static void valve_dispatch(esp_mqtt_client_handle_t client)
     if(!button || rc<0)ESP_LOGI(TAG,"HMI_VALVE publish=%s",rc<0?"failed":"sent");
     else if(phase!=COMM_MAIN_VALVE_HOLD || queued_ms>=250)
         ESP_LOGI(TAG,"HMI_VALVE button=%s queue_ms=%llu",
-                 phase==COMM_MAIN_VALVE_PRESS?"press":phase==COMM_MAIN_VALVE_HOLD?"hold":
+                 phase==COMM_MAIN_VALVE_OPEN_PRESS?"press":phase==COMM_MAIN_VALVE_HOLD?"hold":
                  phase==COMM_MAIN_VALVE_DISARM?"complete":"release",(unsigned long long)queued_ms);
 }
 #endif
@@ -279,13 +271,8 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 #else
             const bool panel=gateway_panel_identity(net->mqtt_uri,net->mqtt_user,CONFIG_HMI_PANEL_MQTT_USER);
 #endif
-            const int result=panel?esp_mqtt_client_subscribe_single(ev->client,PANEL_RESULT,0):-1;
+            const int result=panel?esp_mqtt_client_subscribe_single(ev->client,PANEL_LIVE_RESULT,0):-1;
             comm_service_lock();
-#if defined(CONFIG_HMI_PANEL_OPEN_LIVE) || defined(CONFIG_HMI_PANEL_DEV_REQUEST_ONLY)
-            valve.live_channel=true;
-#else
-            valve.live_channel=false;
-#endif
 #ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
             valve.request_only=true;
 #endif
@@ -347,7 +334,7 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                                        (size_t)ev->total_data_len, ev->retain, &msg) == COMM_MQTT_FRAG_MESSAGE) {
 #if HMI_WATER_LIVE
 #ifdef CONFIG_HMI_GATEWAY_VALVE
-            if(!strcmp(msg.topic,PANEL_RESULT)){
+            if(!strcmp(msg.topic,PANEL_LIVE_RESULT)){
                 gateway_receipt(&valve,valve_id,msg.payload,msg.length,msg.retained,comm_service_now_ms());
                 comm_service_unlock();
                 break;
