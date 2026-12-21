@@ -44,7 +44,7 @@ class EnergyAnimationRateTests(unittest.TestCase):
 
     def test_only_the_display_timer_changes_before_adapter_start(self):
         port = (FW / "components/graphics/graphics_port.c").read_text()
-        guard = "#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS == 25"
+        guard = "#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) && CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS == 25"
         block = port.split(guard)[-1].split("#endif")[0]
         self.assertIn(guard, port)
         self.assertIn("lv_display_get_refr_timer(display)", block)

@@ -33,5 +33,20 @@ typedef struct {
  * lifetime. Without one the chart history stays in RAM only. */
 void product_ui_bind_energy_history(const product_energy_history_port_t *port);
 
+/* Installed once before UI creation. Neither callback may wait for a network reply. */
+typedef enum {
+    PRODUCT_VALVE_OFFLINE, PRODUCT_VALVE_READY, PRODUCT_VALVE_PENDING,
+    PRODUCT_VALVE_REJECTED, PRODUCT_VALVE_OBSERVED, PRODUCT_VALVE_UNKNOWN
+} product_valve_state_t;
+typedef enum { PRODUCT_VALVE_OFF, PRODUCT_VALVE_ON, PRODUCT_VALVE_DISARM,
+               PRODUCT_VALVE_PRESS, PRODUCT_VALVE_HOLD, PRODUCT_VALVE_RELEASE, PRODUCT_VALVE_OPEN_PRESS } product_valve_command_t;
+typedef struct {
+    bool (*submit)(product_valve_command_t command);
+    product_valve_state_t (*poll)(void);
+    bool supports_disarm;
+    bool live_request_only;
+} product_valve_port_t;
+void product_ui_bind_main_valve(const product_valve_port_t *port);
+
 /* LVGL-thread-only: explicit interaction enters or extends MANUAL. */
 void product_ui_note_input(void);

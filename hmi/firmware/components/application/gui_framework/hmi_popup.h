@@ -13,8 +13,13 @@ typedef struct {
 
 typedef struct {
     lv_obj_t *overlay, *title, *status, *alert, *body, *footer, *hint, *action;
+    struct {
+        lv_obj_t *button, *caption;
+        void (*press)(void);
+    } commands[HMI_POPUP_COMMANDS];
     hmi_popup_slot_t slots[HMI_POPUP_MAX_ROWS];
     void (*on_input)(void);
+    void (*on_close)(void);
 } hmi_popup_t;
 
 /* LVGL thread only. Keep the instance alive until its screen is destroyed.

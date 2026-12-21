@@ -1,0 +1,32 @@
+#ifndef HMI_COMM_ACTIONS_H
+#define HMI_COMM_ACTIONS_H
+#include <stdbool.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum { COMM_MAIN_VALVE_ON = 4, COMM_MAIN_VALVE_OFF, COMM_MAIN_VALVE_DISARM,
+               COMM_MAIN_VALVE_PRESS, COMM_MAIN_VALVE_HOLD, COMM_MAIN_VALVE_RELEASE, COMM_MAIN_VALVE_OPEN_PRESS } comm_action_t;
+typedef enum {
+    COMM_ACTION_IDLE, COMM_ACTION_QUEUED, COMM_ACTION_SENT, COMM_ACTION_ACCEPTED,
+    COMM_ACTION_REJECTED, COMM_ACTION_OBSERVED, COMM_ACTION_TIMEOUT, COMM_ACTION_UNKNOWN
+} comm_action_state_t;
+
+typedef struct {
+    char request_id[33];
+    bool ready; /* Subscriptions granted in this session. */
+    comm_action_state_t state;
+} comm_action_result_t;
+
+/* A single outstanding intent. Only the main valve at slot 0 is supported.
+ * A true result means queued locally. Compare request_id when polling.
+ * Unavailable in all standard firmware profiles. */
+bool comm_service_action_submit(comm_action_t action, unsigned slot, comm_action_result_t *out);
+bool comm_service_action_status(comm_action_result_t *out);
+
+#ifdef __cplusplus
+}
+#endif
+#endif

@@ -166,6 +166,10 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "product_ui_bind_main_valve",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "product_ui_bind_energy_history",
           "state": "IMPLEMENTED"
         }
@@ -568,11 +572,20 @@
       "issue": "#54",
       "headers": [
         "communication/include/comm_service.h",
+        "communication/include/comm_actions.h",
         "communication/include/communication_adapter_c.h",
         "communication/include/communication_adapter.h",
         "communication/include/communication_manifest_handoff.h"
       ],
       "operations": [
+        {
+          "name": "comm_service_action_submit",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "comm_service_action_status",
+          "state": "IMPLEMENTED"
+        },
         {
           "name": "comm_service_start",
           "state": "IMPLEMENTED"
@@ -667,6 +680,7 @@
         }
       ],
       "tests": [
+        "hmi/tests/unit/test_gateway_relay.py",
         "hmi/tests/unit/test_communication_adapter.py"
       ]
     },

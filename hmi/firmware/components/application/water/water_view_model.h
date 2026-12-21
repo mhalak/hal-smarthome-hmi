@@ -8,7 +8,7 @@ typedef struct { water_quality_t state;double value; } water_reading_t;
 typedef enum { WATER_LEAK_UNKNOWN=0,WATER_DRY,WATER_WET } water_leak_state_t;
 typedef struct { const char *name;water_leak_state_t state; } water_leak_t;
 typedef enum { WATER_VALVE_UNKNOWN=0,WATER_VALVE_OPEN,WATER_VALVE_CLOSED,
-    WATER_VALVE_COMMAND_OPEN,WATER_VALVE_COMMAND_CLOSED } water_valve_t;
+    WATER_VALVE_COMMAND_OPEN,WATER_VALVE_COMMAND_CLOSED,WATER_RELAY_OFF } water_valve_t;
 typedef enum { WATER_FILTER_UNKNOWN=0,WATER_FILTER_NORMAL,WATER_FILTER_WARNING,
     WATER_FILTER_CRITICAL,WATER_FILTER_OVERDUE } water_filter_state_t;
 typedef struct {
@@ -39,7 +39,7 @@ typedef enum { WATER_IDLE, WATER_FLOWING, WATER_ISOLATED, WATER_CONFLICT } water
 static inline water_path_t water_path(water_valve_t valve,water_reading_t flow)
 {
     const bool flowing=water_reading_valid(flow)&&flow.value>0;
-    if(valve==WATER_VALVE_CLOSED)return flowing?WATER_CONFLICT:WATER_ISOLATED;
+    if(valve==WATER_VALVE_CLOSED||valve==WATER_RELAY_OFF)return flowing?WATER_CONFLICT:WATER_ISOLATED;
     return flowing?WATER_FLOWING:WATER_IDLE;
 }
 static inline water_reading_t water_remaining(water_reading_t used,water_reading_t limit)

@@ -9,7 +9,11 @@
 #include "hmi_storage_port.h"
 #include "diagnostic_history.h"
 #include "sdkconfig.h"
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if CONFIG_HMI_MAIN_VALVE_CONTROL
+#include "comm_actions.h"
+#include "gmr_water.h"
+#endif
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
 #include "hmi_live_config.h"
 #include "hmi_live_editor.h"
 #include "hmi_usb_import.h"
@@ -107,7 +111,7 @@ static bool trusted_utc_ms(void *context,int64_t *out)
  * live Wi-Fi link never start it, and the chart history then stays in RAM only. */
 static void start_time_sync(void)
 {
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     static bool started;
     if(started||!comm_service_running()||!comm_service_wifi_connected())return;
     started=hmi_time_sync_start(CONFIG_HMI_TIME_NTP_SERVER);
@@ -448,7 +452,7 @@ static void log_performance(void)
 #define DTC_KEY "bench"
 #elif CONFIG_HMI_MANIFEST_TEST_MODE
 #define DTC_KEY "hwtest"
-#elif CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#elif CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE
 #define DTC_KEY "live"
 #else
 #define DTC_KEY "production"
@@ -512,6 +516,71 @@ static void log_ui_heap(const char *phase)
         (unsigned long)heap_caps_get_free_size(external),
         (unsigned long)heap_caps_get_largest_free_block(external));
 }
+#if CONFIG_HMI_MAIN_VALVE_CONTROL
+static char valve_request_id[33];
+
+static bool submit_valve(product_valve_command_t command)
+{
+    uint64_t now;
+    if(!monotonic_ms(&now))return false;
+    const gmr_water_t water=gmr_water_read(now);
+    if(command!=PRODUCT_VALVE_RELEASE &&
+       (!hmi_time_utc_trusted() || !gmr_water_control_fresh(&water,now)))return false;
+    comm_action_result_t sent;
+    comm_action_t action;
+    switch(command){
+    case PRODUCT_VALVE_ON:
+        return false; /* Valve opening belongs to the physical protection controller. */
+    case PRODUCT_VALVE_OFF:
+        if(!gmr_water_can_stop(&water))return false;
+        action=COMM_MAIN_VALVE_OFF;
+        break;
+#if CONFIG_HMI_GATEWAY_VALVE
+    case PRODUCT_VALVE_OPEN_PRESS:
+        if(!gmr_water_live_request(&water))return false;
+        action=COMM_MAIN_VALVE_OPEN_PRESS;
+        break;
+    case PRODUCT_VALVE_PRESS:case PRODUCT_VALVE_HOLD:case PRODUCT_VALVE_DISARM:
+        if(!gmr_water_can_disarm(&water) &&
+           (command==PRODUCT_VALVE_PRESS || !gmr_water_live_request(&water)))return false;
+        action=command==PRODUCT_VALVE_PRESS?COMM_MAIN_VALVE_PRESS:
+               command==PRODUCT_VALVE_HOLD?COMM_MAIN_VALVE_HOLD:COMM_MAIN_VALVE_DISARM;
+        break;
+    case PRODUCT_VALVE_RELEASE:action=COMM_MAIN_VALVE_RELEASE;break;
+#endif
+    default:return false;
+    }
+    if(!comm_service_action_submit(action,0,&sent))return false;
+    memcpy(valve_request_id,sent.request_id,sizeof valve_request_id);
+    return true;
+}
+
+static product_valve_state_t poll_valve(void)
+{
+    comm_action_result_t status;
+    if(!comm_service_action_status(&status) || !status.ready)return PRODUCT_VALVE_OFFLINE;
+    if(!hmi_time_utc_trusted())return PRODUCT_VALVE_OFFLINE;
+    if(status.state==COMM_ACTION_QUEUED || status.state==COMM_ACTION_SENT ||
+       status.state==COMM_ACTION_ACCEPTED)return PRODUCT_VALVE_PENDING;
+    if(!valve_request_id[0])return PRODUCT_VALVE_READY;
+    if(strcmp(status.request_id,valve_request_id))return PRODUCT_VALVE_UNKNOWN;
+    switch(status.state){
+    case COMM_ACTION_REJECTED:return PRODUCT_VALVE_REJECTED;
+    case COMM_ACTION_OBSERVED:return PRODUCT_VALVE_OBSERVED;
+    default:return PRODUCT_VALVE_UNKNOWN;
+    }
+}
+static const product_valve_port_t valve_port={
+    .submit=submit_valve,.poll=poll_valve,
+#if CONFIG_HMI_GATEWAY_VALVE
+    .supports_disarm=true,
+#ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
+    .live_request_only=true,
+#endif
+#endif
+};
+#endif
+
 static bool create_ui(void *context)
 {
     (void)context;
@@ -589,10 +658,12 @@ void system_manager_start(void)
     ESP_LOGI("hmi","Start graphics: free heap=%lu, minimum free heap=%lu",
         (unsigned long)esp_get_free_heap_size(),(unsigned long)esp_get_minimum_free_heap_size());
     (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_GRAPHICS_START);
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) || CONFIG_HMI_MAIN_VALVE_CONTROL
     /* Leave internal RAM for Wi-Fi and task stacks. Capability-specific
      * allocations still use their explicit heap capabilities. */
     heap_caps_malloc_extmem_enable(0);
+#endif
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     /* Capture boot configuration before the editor becomes interactive. */
     const hmi_live_config_status_t loaded=hmi_live_config_load(hmi_storage_comm_nvs(),&live_config);
     if(loaded==HMI_LIVE_CONFIG_LOADED){
@@ -608,6 +679,9 @@ void system_manager_start(void)
     product_ui_bind_energy_history(history_writer_start(trusted_utc_ms));
 #endif
     restore_dtc_history();
+#if CONFIG_HMI_MAIN_VALVE_CONTROL
+    product_ui_bind_main_valve(&valve_port);
+#endif
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;
     if(graphics!=GRAPHICS_READY){
@@ -630,7 +704,7 @@ void system_manager_start(void)
     size_t reserved_count=0;
     const int *reserved_gpios=hmi_board_reserved_gpios(&reserved_count);
     /* Telemetry input is optional: a refusal to start never affects the display. */
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     comm_error_t comm;
     if(loaded==HMI_LIVE_CONFIG_LOADED){
         status.configuration=HMI_COMPONENT_READY;
@@ -653,12 +727,12 @@ void system_manager_start(void)
         ESP_LOGW("hmi","communication service not started: %s",comm_error_name(comm));
     }
     }else status.communication=HMI_COMPONENT_DISABLED;
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     hmi_live_editor_bind_scanner(comm_service_wifi_scan);
     hmi_live_editor_bind_test(test_live_connection);
 #endif
 #endif
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     /* The driver owns its validated snapshot; avoid retaining a second copy. */
     volatile unsigned char *secret=(volatile unsigned char *)&live_config;
     for(size_t i=0;i<sizeof live_config;i++)secret[i]=0;

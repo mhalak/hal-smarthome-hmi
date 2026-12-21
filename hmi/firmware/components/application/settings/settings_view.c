@@ -3,7 +3,7 @@
 #include "product_ui.h"
 #include "hmi_settings_store.h"
 #include "sdkconfig.h"
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
 #include "connection_view.h"
 #endif
 
@@ -20,7 +20,7 @@ bool settings_view_is_open(void)
 
 void settings_view_dismiss(void)
 {
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     connection_view_dismiss();
 #endif
     if(settings.open)hmi_settings_discard(&settings);
@@ -197,7 +197,7 @@ hmi_settings_t settings_view_create(settings_committed_fn committed)
     lv_obj_t *actions=container(settings_screen,HEADER,LV_FLEX_FLOW_ROW);
     lv_obj_set_size(actions,lv_pct(100),LV_SIZE_CONTENT);
     lv_obj_set_flex_align(actions,LV_FLEX_ALIGN_END,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     connection_view_add_actions(actions,settings_screen);
 #endif
     action_button(actions,"Cancel",120,cancel_settings,NULL);

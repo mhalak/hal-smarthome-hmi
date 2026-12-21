@@ -55,7 +55,27 @@ static void set_filter_type(unsigned i,const char *model)
     lv_label_set_text_fmt(filter_titles[i],"%s%s%s",names[FILTER_1+i],n?"\n":"",filter_types[i]);
 }
 static unsigned selected;
-static lv_obj_t *overview,*node_states[NODES];
+static const product_valve_port_t *valve_port;
+static product_valve_state_t valve_result;
+static bool water_held;
+static bool water_live,submit_failed,show_result,can_stop,can_disarm;
+static product_valve_command_t requested;
+static gmr_protection_t protection;
+static bool protection_dry_run,mode_known,physical_ready,live_request,panel_request;
+static gmr_valve_gateway_t gateway;
+static bool sensors_dry;
+static lv_obj_t *hold_panel,*hold_button,*hold_hint,*hold_caption;
+static bool holding,pulsing;
+static void end_hold(void);
+static uint32_t hold_started,hold_last,hold_pulse,hold_progress;
+static void poll_command(void);
+void product_ui_bind_main_valve(const product_valve_port_t *port)
+{
+    valve_port=port;
+    valve_result=PRODUCT_VALVE_OFFLINE;
+    submit_failed=false;
+}
+static lv_obj_t *overview,*node_states[NODES],*node_titles[NODES];
 static hmi_popup_t popup;
 static gmr_softener_t softener;
 static water_valve_t valve;
@@ -75,11 +95,33 @@ static void update_details(void);
 static unsigned node_ids[NODES]={REGULATOR,VALVE,METER,FILTER_1,FILTER_2,FILTER_3,SOFTENER,HOUSE};
 
 /* All coordinates are relative to the pipe centre at one touch target.
- * The illustrated hardware is static. Only measured flow enables arrows. */
+ * Only measured flow enables the moving highlights. */
 enum { PIPE=0x538BA8, EDGE=0x91D8F5, STEEL=0x355D75, INK=0x122334,
        PIPELINE_HEIGHT=144 };
 static lv_obj_t *pipeline;
 static water_path_t path_state;
+static lv_timer_t *flow_timer;
+static unsigned phase;
+
+static void move_water(lv_timer_t *timer)
+{
+    (void)timer;
+    if(path_state!=WATER_FLOWING || !lv_obj_is_visible(pipeline) || hmi_popup_visible(&popup))return;
+    phase=(lv_tick_get()/20)%48;
+    lv_area_t a;
+    lv_obj_get_coords(pipeline,&a);
+    a.y1+=60;
+    a.y2=a.y1+8;
+    lv_obj_invalidate_area(pipeline,&a);
+}
+
+enum { VALVE_RED=0xFF626D, VALVE_GREEN=0x56E2A2 };
+
+static uint32_t valve_color(void)
+{
+    return protection==GMR_PROTECTION_ARMED?VALVE_RED:
+           protection!=GMR_PROTECTION_DISARMED?MUTED:can_stop && sensors_dry?VALVE_GREEN:YELLOW;
+}
 
 typedef struct {
     lv_layer_t *layer;
@@ -127,12 +169,12 @@ static void coupling(drawing_t p,int x)
 static void regulator_icon(drawing_t p)
 {
     /* Knurled adjuster, spring chamber and inspection bowl. */
-    part(p,-13,-37,27,10,3,BLUE);
+    part(p,-13,-37,27,10,3,0xF5B968);
     for(int x=-8;x<=8;x+=4)part(p,x,-35,2,6,1,EDGE);
     part(p,-6,-27,13,5,1,PIPE);
     part(p,-16,-23,33,21,5,EDGE);
     part(p,-13,-21,27,16,3,INK);
-    for(int y=-18;y<=-10;y+=4)stroke(p,-7,y,7,y-2,2,EDGE);
+    for(int y=-18;y<=-10;y+=4)stroke(p,-7,y,7,y-2,2,0xFFD690);
     part(p,-22,-6,45,15,4,EDGE);
     part(p,-20,-4,41,10,2,STEEL);
     coupling(p,-25);
@@ -145,31 +187,44 @@ static void regulator_icon(drawing_t p)
 
 static void valve_icon(drawing_t p)
 {
-    part(p,-5,-26,11,26,2,PIPE);
-    part(p,-21,-32,43,9,4,BLUE);
-    part(p,-18,-30,37,2,1,EDGE);
-    part(p,-22,-12,45,25,5,EDGE);
-    part(p,-20,-10,41,21,4,STEEL);
+    const uint32_t accent=valve_color();
+    const bool red=accent==VALVE_RED,green=accent==VALVE_GREEN;
+    if(red || green){
+        lv_draw_rect_dsc_t d;
+        lv_draw_rect_dsc_init(&d);
+        d.radius=14;
+        d.bg_opa=LV_OPA_TRANSP;
+        d.shadow_color=paint(p,accent);
+        d.shadow_width=20;
+        d.shadow_opa=red?LV_OPA_70:LV_OPA_40;
+        lv_area_t a={p.x-22,p.y-25,p.x+22,p.y+13};
+        lv_draw_rect(p.layer,&d,&a);
+    }
+    part(p,-5,-26,11,26,2,accent);
+    part(p,-21,-32,43,9,4,accent);
+    part(p,-18,-30,37,2,1,TEXT);
+    part(p,-22,-12,45,25,5,accent);
+    part(p,-20,-10,41,21,4,red?0x81303F:green?0x185A48:STEEL);
     for(int side=-1;side<=1;side+=2){
         coupling(p,side*26);
         stroke(p,side*14,-7,0,0,3,TEXT);
         stroke(p,side*14,7,0,0,3,TEXT);
         stroke(p,side*14,-7,side*14,7,3,TEXT);
     }
-    part(p,-5,13,11,5,1,PIPE);
+    part(p,-5,13,11,5,1,accent);
 }
 
 static void meter_icon(drawing_t p)
 {
     part(p,-29,-31,59,63,30,PIPE);
-    part(p,-26,-28,53,57,27,EDGE);
+    part(p,-26,-28,53,57,27,0x57E3D8);
     part(p,-24,-26,49,53,25,INK);
     for(int i=-2;i<=2;i++){
         int y=-20+3*i*i;
         stroke(p,i*9,y,i*7,y+4,2,EDGE);
     }
     /* An uncalibrated dial pictogram, never a numeric meter reading. */
-    stroke(p,0,2,11,-10,3,BLUE);
+    stroke(p,0,2,11,-10,3,0x57E3D8);
     part(p,-4,-2,9,9,5,TEXT);
     part(p,-13,10,27,8,2,STEEL);
     for(int i=-2;i<=2;i++)part(p,i*5-1,12,3,4,1,EDGE);
@@ -181,8 +236,9 @@ static void cartridge_icon(drawing_t p,unsigned index)
     part(p,-16,-2,33,46,8,INK);
     part(p,-11,5,23,34,4,STEEL);
     /* Distinguish the three positions without implying cartridge type. */
-    for(int x=-8;x<=8;x+=4)part(p,x-1,8,2,28,1,EDGE);
-    part(p,-23,-10,47,15,3,BLUE);
+    static const uint32_t media[]={0xA6E5F8,0x77D9CD,0xBAC2DF};
+    for(int x=-8;x<=8;x+=4)part(p,x-1,8,2,28,1,media[index]);
+    part(p,-23,-10,47,15,3,media[index]);
     part(p,-21,-9,43,3,1,EDGE);
     part(p,-19,3,39,4,1,PIPE);
     for(int i=0;i<=(int)index;i++)
@@ -192,14 +248,14 @@ static void cartridge_icon(drawing_t p,unsigned index)
 static void softener_icon(drawing_t p)
 {
     part(p,-20,-17,41,62,12,PIPE);
-    part(p,-17,-15,35,57,10,STEEL);
+    part(p,-17,-15,35,57,10,0x544E80);
     part(p,-12,-12,4,49,2,EDGE);
     part(p,-8,-24,17,9,2,STEEL);
-    part(p,-19,-37,39,15,4,EDGE);
+    part(p,-19,-37,39,15,4,0xC5ACFF);
     part(p,-15,-34,19,9,2,INK);
     part(p,9,-32,6,6,3,STEEL);
     for(int i=0;i<3;i++)
-        stroke(p,-3,14+i*6,11,14+i*6,2,EDGE);
+        stroke(p,-3,14+i*6,11,14+i*6,2,0xD6C7FF);
 }
 
 static void house_icon(drawing_t p)
@@ -218,7 +274,13 @@ static void pipe_section(drawing_t p,int start,int end)
     part(p,start,-6,end-start,13,6,STEEL);
     part(p,start,-5,end-start,9,4,PIPE);
     part(p,start+2,-4,end-start-2,2,1,EDGE);
-    if(path_state==WATER_FLOWING)part(p,start+1,-2,end-start-1,6,2,BLUE);
+    if(path_state!=WATER_FLOWING)return;
+    part(p,start+1,-2,end-start-1,6,2,BLUE);
+    for(int x=(int)phase;x<end;x+=48){
+        if(x<start || x+16>end)continue;
+        part(p,x,-1,16,4,2,0x92E6FF);
+        part(p,x+7,-1,9,4,2,0xEEFCFF);
+    }
 }
 
 static void draw_pipeline(lv_event_t *e)
@@ -229,7 +291,7 @@ static void draw_pipeline(lv_event_t *e)
     int w=lv_area_get_width(&bounds);
     drawing_t p={lv_event_get_layer(e),bounds.x1,bounds.y1+64,false};
     const int split=(2*VALVE+1)*w/(2*NODES);
-    const bool closed=path_state==WATER_ISOLATED;
+    const bool closed=path_state==WATER_ISOLATED || path_state==WATER_CONFLICT;
     pipe_section(p,8,split);
     p.muted=closed;
     pipe_section(p,split,w-w/(2*NODES));
@@ -244,13 +306,10 @@ static void draw_pipeline(lv_event_t *e)
         case SOFTENER:softener_icon(p);break;
         case HOUSE:house_icon(p);break;
         }
-        if(i+1<NODES){
+        if(i+1<NODES && path_state!=WATER_FLOWING){
             p.x=bounds.x1+(int)(i+1)*w/NODES;
             p.muted=closed&&i>=VALVE;
-            if(path_state==WATER_FLOWING){
-                stroke(p,-3,-5,3,0,3,TEXT);
-                stroke(p,-3,5,3,0,3,TEXT);
-            }else coupling(p,0);
+            coupling(p,0);
         }
     }
 }
@@ -338,6 +397,9 @@ void water_overview_close_details(void)
 static void select_node(lv_event_t *e)
 {
     selected=*(unsigned *)lv_event_get_user_data(e);
+    if(selected==VALVE && valve_port)poll_command();
+    submit_failed=false;
+    show_result=false;
     water_overview_close_details();
     update_details();
     product_ui_note_input();
@@ -364,7 +426,7 @@ static lv_obj_t *scroll_list(lv_obj_t *parent)
 }
 static water_reading_t reading(const gmr_water_t *w,unsigned bit,double value)
 {
-    return (water_reading_t){w->state==GMR_WATER_LIVE && (w->valid&bit)?WATER_VALID:WATER_MISSING,value};
+    return (water_reading_t){(w->state==GMR_WATER_LIVE || w->state==GMR_WATER_HELD) && (w->valid&bit)?WATER_VALID:WATER_MISSING,value};
 }
 
 static const char *soft_flag(gmr_soft_flag_t state)
@@ -386,13 +448,19 @@ static void soft_value(char out[24],bool known,double value,const char *unit)
 
 static void show_softener(const gmr_water_t *w)
 {
-    softener=w->state==GMR_WATER_LIVE?w->softener:(gmr_softener_t){0};
+    softener=(w->state==GMR_WATER_LIVE || w->state==GMR_WATER_HELD)?w->softener:(gmr_softener_t){0};
     lv_obj_t *node=node_states[SOFTENER];
     char salt[24];
     soft_value(salt,softener.valid&GMR_SOFT_SALT,softener.salt_pct,"%");
-    if(w->state==GMR_WATER_STALE)lv_label_set_text(node,"STALE");
+    if(w->state==GMR_WATER_STALE || softener.status==GMR_SOFT_OFFLINE)lv_label_set_text(node,"OFFLINE");
+    else if(softener.status==GMR_SOFT_FAULT)lv_label_set_text(node,"FAULT");
+    else if(softener.status==GMR_SOFT_REGENERATING)lv_label_set_text(node,"REGEN");
+    else if(softener.status==GMR_SOFT_HOLIDAY)lv_label_set_text(node,"HOLIDAY");
+    else if(softener.status==GMR_SOFT_ONLINE && !(softener.valid&GMR_SOFT_SALT))lv_label_set_text(node,"ONLINE");
     else lv_label_set_text_fmt(node,"SALT %s",salt);
-    color(node,softener.valid&GMR_SOFT_SALT?(softener.salt_pct==0?RED:BLUE):YELLOW);
+    const bool alarm=softener.status==GMR_SOFT_FAULT || softener.status==GMR_SOFT_OFFLINE ||
+                     ((softener.valid&GMR_SOFT_SALT) && softener.salt_pct==0);
+    color(node,alarm?RED:softener.status || (softener.valid&GMR_SOFT_SALT)?BLUE:YELLOW);
 }
 
 static void render_overview(const water_display_data_t *d);
@@ -401,8 +469,30 @@ void water_overview_snapshot(const gmr_water_t *w)
 {
     if(!overview||!w)return;
     const bool live=w->state==GMR_WATER_LIVE;
-    const water_leak_t leak={"Mechanical room",!live?WATER_LEAK_UNKNOWN:
-        w->leak==GMR_WATER_WET?WATER_WET:w->leak==GMR_WATER_DRY?WATER_DRY:WATER_LEAK_UNKNOWN};
+    water_live=live;
+    relay_state=live?w->relay:GMR_RELAY_UNKNOWN;
+    const uint32_t previous=valve_color();
+    protection=live?w->protection:GMR_PROTECTION_UNKNOWN;
+    gateway=live?w->gateway:(gmr_valve_gateway_t){0};
+    mode_known=live && w->dry_run_known;
+    protection_dry_run=mode_known && w->dry_run;
+    sensors_dry=live && gmr_water_all_dry(w);
+    can_stop=gmr_water_can_stop(w);
+    const bool next_live=gmr_water_live_request(w);
+    const bool next_panel=live && w->gateway.hmi_open_permitted==GMR_GUARD_YES;
+    if(holding && (live_request!=next_live || panel_request!=next_panel))end_hold();
+    live_request=next_live;
+    panel_request=next_panel;
+    can_disarm=gmr_water_can_disarm(w) || live_request;
+    physical_ready=gmr_water_physical_ready(w);
+    if(previous!=valve_color())lv_obj_invalidate(pipeline);
+    poll_command();
+    water_held=w->state==GMR_WATER_HELD;
+    const water_leak_t leaks[]={
+        {"Mechanical room",!live?WATER_LEAK_UNKNOWN:w->leak==GMR_WATER_WET?WATER_WET:
+            w->leak==GMR_WATER_DRY?WATER_DRY:WATER_LEAK_UNKNOWN},
+        {"Leak group",w->group_leak==GMR_WATER_WET?WATER_WET:WATER_DRY}
+    };
     water_display_data_t data={
         .valve=!live?WATER_VALVE_UNKNOWN:w->position==GMR_VALVE_CLOSED?WATER_VALVE_CLOSED:
             w->position==GMR_VALVE_OPEN?WATER_VALVE_OPEN:WATER_VALVE_UNKNOWN,
@@ -411,8 +501,8 @@ void water_overview_snapshot(const gmr_water_t *w)
         .today_m3=reading(w,GMR_WATER_DAY,w->today_m3),
         .month_m3=reading(w,GMR_WATER_MONTH,w->month_m3),
         .year_m3=reading(w,GMR_WATER_YEAR,w->year_m3),
-        .leaks=&leak,.leak_count=1};
-    if(live)for(unsigned i=0;i<3;i++){
+        .leaks=leaks,.leak_count=live && w->group_leak!=GMR_WATER_UNKNOWN?2:1};
+    if(live || w->state==GMR_WATER_HELD)for(unsigned i=0;i<3;i++){
         const gmr_water_filter_t *src=&w->filters[i];
         water_filter_t *dst=&data.filters[i];
         if(src->model[0])dst->cartridge=src->model;
@@ -435,18 +525,23 @@ void water_overview_snapshot(const gmr_water_t *w)
             dst->age_days=(water_reading_t){WATER_VALID,src->age_days};
     }
     render_overview(&data);
-    relay_state=live?w->relay:GMR_RELAY_UNKNOWN;
     show_softener(w);
     const char *relay=!live?"UNKNOWN":w->relay==GMR_RELAY_ON?"RELAY ON":
         w->relay==GMR_RELAY_OFF?"RELAY OFF":"UNKNOWN";
     if(!water_valve_feedback(data.valve)){
         lv_label_set_text(node_states[VALVE],relay);
-        color(node_states[VALVE],live && w->relay!=GMR_RELAY_UNKNOWN?BLUE:YELLOW);
+        color(node_states[VALVE],valve_color());
     }
+    if(path_state==WATER_ISOLATED || path_state==WATER_CONFLICT)
+        color(node_states[SOFTENER],0xACACAC);
     if(!live){
-        lv_label_set_text(node_states[METER],w->state==GMR_WATER_STALE?"STALE":
-            w->state==GMR_WATER_INVALID?"NO DATA":"WAITING");
-        color(node_states[METER],YELLOW);
+        const bool offline=w->state==GMR_WATER_STALE;
+        const char *status=offline?"OFFLINE":w->state==GMR_WATER_HELD?"LAST":
+            w->state==GMR_WATER_INVALID?"NO DATA":"WAITING";
+        lv_label_set_text(node_states[METER],status);
+        lv_label_set_text(node_states[HOUSE],status);
+        color(node_states[METER],offline?RED:YELLOW);
+        color(node_states[HOUSE],offline?RED:YELLOW);
     }
     if(hmi_popup_visible(&popup))update_details();
 }
@@ -509,15 +604,306 @@ static void softener_rows(hmi_popup_config_t *cfg,char values[5][24])
     r[6]=(hmi_popup_row_t){.kind=HMI_POPUP_SECONDARY,.name="Next regeneration",.value=values[2]};
     r[7]=(hmi_popup_row_t){.kind=HMI_POPUP_SECONDARY,.name="Regeneration enabled",.value=soft_flag(s->enabled)};
     r[8]=(hmi_popup_row_t){.kind=HMI_POPUP_SECONDARY,.name="Holiday mode",.value=soft_flag(s->holiday)};
+    if(s->status){
+        static const char *const labels[]={"--","Online","Offline","Regenerating","Holiday","Fault"};
+        const bool alarm=s->status==GMR_SOFT_FAULT || s->status==GMR_SOFT_OFFLINE;
+        cfg->status=labels[s->status];
+        cfg->status_color=alarm?RED:BLUE;
+    }
+}
+
+static void poll_command(void)
+{
+    valve_result=valve_port && valve_port->submit && valve_port->poll?
+        valve_port->poll():PRODUCT_VALVE_OFFLINE;
+}
+
+static bool control_available(void)
+{
+    return water_live && valve_result!=PRODUCT_VALVE_OFFLINE &&
+           valve_result!=PRODUCT_VALVE_PENDING;
+}
+
+static bool request_only(void)
+{
+    return valve_port && valve_port->live_request_only;
+}
+
+static bool permitted(product_valve_command_t command)
+{
+    if(!control_available())return false;
+    if(request_only() && (command!=PRODUCT_VALVE_DISARM || !live_request))return false;
+    if(command==PRODUCT_VALVE_OFF)return can_stop;
+    if(command==PRODUCT_VALVE_DISARM)return valve_port->supports_disarm && can_disarm;
+    return false;
+}
+
+static void request_valve(product_valve_command_t command)
+{
+    if(!hmi_popup_visible(&popup) || selected!=VALVE || !permitted(command))return;
+    submit_failed=!valve_port->submit(command);
+    requested=command;
+    show_result=!submit_failed;
+    poll_command();
+    update_details();
+}
+
+static void relay_off(void){request_valve(PRODUCT_VALVE_OFF);}
+/* Trace the rounded 320 x 60 button clockwise from its top centre.
+ * The last coordinate of each point is distance along the outline. */
+static void draw_hold(lv_event_t *event)
+{
+    if(!hold_progress)return;
+    static const int points[][3]={
+        {160,2,0},{305,2,145},{311,4,151},{315,8,157},{317,14,163},
+        {317,45,194},{315,51,200},{311,55,206},{305,57,212},
+        {14,57,503},{8,55,509},{4,51,515},{2,45,521},
+        {2,14,552},{4,8,558},{8,4,564},{14,2,570},{160,2,716}
+    };
+    lv_area_t bounds;
+    lv_obj_get_coords(hold_button,&bounds);
+    drawing_t p={lv_event_get_layer(event),bounds.x1,bounds.y1,false};
+    const int limit=(int)hold_progress*716/5000;
+    for(unsigned i=1;i<sizeof points/sizeof points[0];i++){
+        const int *a=points[i-1],*b=points[i];
+        if(limit<=a[2])break;
+        const int span=b[2]-a[2],used=limit<b[2]?limit-a[2]:span;
+        stroke(p,a[0],a[1],a[0]+(b[0]-a[0])*used/span,a[1]+(b[1]-a[1])*used/span,4,0x70E1FF);
+    }
+}
+
+static void pulse_hold(void *obj,int32_t opacity)
+{
+    lv_obj_set_style_opa(obj,(lv_opa_t)opacity,0);
+}
+
+static void pulse_waiting(bool active)
+{
+    if(pulsing==active)return;
+    pulsing=active;
+    if(!active){
+        lv_anim_delete(hold_button,pulse_hold);
+        pulse_hold(hold_button,LV_OPA_COVER);
+        return;
+    }
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a,hold_button);
+    lv_anim_set_exec_cb(&a,pulse_hold);
+    lv_anim_set_values(&a,LV_OPA_COVER,LV_OPA_60);
+    lv_anim_set_duration(&a,650);
+    lv_anim_set_reverse_duration(&a,650);
+    lv_anim_set_repeat_count(&a,LV_ANIM_REPEAT_INFINITE);
+    lv_anim_start(&a);
+}
+
+static void end_hold(void)
+{
+    pulse_waiting(false);
+    if(holding && valve_port && valve_port->submit)valve_port->submit(PRODUCT_VALVE_RELEASE);
+    holding=false;
+    hold_progress=0;
+}
+
+static const char *gateway_status(void)
+{
+    if(gateway.ready==GMR_GUARD_NO)return "Offline";
+    if(gateway.ready!=GMR_GUARD_YES)return "Unknown";
+    if(gateway.lock_pending==GMR_GUARD_YES)return "Lock pending";
+    if(gateway.open_pending==GMR_GUARD_YES)return "Opening pending";
+    if(!gateway.lock_pending || !gateway.open_pending || !gateway.locked)return "Incomplete";
+    return gateway.locked==GMR_GUARD_YES?"Ready / Locked":"Ready / Unlocked";
+}
+
+static void update_hold(void)
+{
+    const bool waiting=valve_result==PRODUCT_VALVE_PENDING && requested==PRODUCT_VALVE_DISARM;
+    const bool enabled=permitted(PRODUCT_VALVE_DISARM);
+    if(!enabled && holding)end_hold();
+    const char *hint;
+    uint32_t tint=MUTED;
+    if(holding){
+        static const char *const count[]={"Test in 5...","Test in 4...","Test in 3...",
+                                          "Test in 2...","Test in 1..."};
+        static const char *const opening[]={"Open in 5...","Open in 4...","Open in 3...",
+                                            "Open in 2...","Open in 1..."};
+        hint=(live_request?opening:count)[hold_progress/1000];
+        tint=0x70E1FF;
+    }else if(leak_state==WATER_WET){hint="Leak detected - check sensors";tint=RED;}
+    else if(!sensors_dry)hint="Waiting for dry sensors";
+    else if(waiting){hint=live_request?"Waiting for AppDaemon...":"Simulating...";tint=BLUE;}
+    else if(gateway.ready!=GMR_GUARD_YES || gateway.locked!=GMR_GUARD_YES ||
+            gateway.lock_pending!=GMR_GUARD_NO || gateway.open_pending!=GMR_GUARD_NO ||
+            (!live_request && gateway.open_permitted!=GMR_GUARD_NO))hint="Check gateway and lock";
+    else if(!can_disarm)hint="Check relay, position and flow";
+    else if(!valve_port || !valve_port->supports_disarm)hint="Read only";
+    else if(!enabled)hint=panel_request?"Check MQTT account or connection":"Control offline";
+    else if(submit_failed){hint="Hold interrupted - try again";tint=YELLOW;}
+    else if(show_result && requested==PRODUCT_VALVE_DISARM){
+        hint=live_request?"Opening unconfirmed":"Simulation unconfirmed";tint=YELLOW;
+    }else{hint=live_request?"Hold 5s to request opening":"Hold 5s to simulate disarm";tint=TEXT;}
+    if(strcmp(lv_label_get_text(hold_hint),hint))lv_label_set_text(hold_hint,hint);
+    color(hold_hint,tint);
+    if(enabled)lv_obj_remove_state(hold_button,LV_STATE_DISABLED);
+    else lv_obj_add_state(hold_button,LV_STATE_DISABLED);
+    pulse_waiting(waiting && sensors_dry);
+    if(waiting)hold_progress=5000;
+    else if(!holding)hold_progress=0;
+    lv_obj_invalidate(hold_button);
+}
+
+static void hold_touch(lv_event_t *e)
+{
+    const lv_event_code_t event=lv_event_get_code(e);
+    if(selected!=VALVE || !hmi_popup_visible(&popup) || !lv_obj_is_visible(hold_button))return;
+    if(event==LV_EVENT_PRESSED){
+        if(holding || !permitted(PRODUCT_VALVE_DISARM))return;
+        product_ui_note_input();
+        show_result=false;
+        holding=valve_port->submit(live_request?PRODUCT_VALVE_OPEN_PRESS:PRODUCT_VALVE_PRESS);
+        submit_failed=!holding;
+        hold_started=hold_last=hold_pulse=lv_tick_get();
+        hold_progress=0;
+        update_hold();
+        return;
+    }
+    if(!holding)return;
+    const uint32_t now=lv_tick_get();
+    if(event!=LV_EVENT_PRESSING || now-hold_last>=750 || !permitted(PRODUCT_VALVE_DISARM)){
+        end_hold();
+        update_hold();
+        return;
+    }
+    lv_indev_t *indev=lv_indev_active();
+    if(indev && lv_indev_get_type(indev)==LV_INDEV_TYPE_POINTER){
+        lv_point_t pt;
+        lv_indev_get_point(indev,&pt);
+        if(!lv_obj_hit_test(hold_button,&pt)){
+            end_hold();
+            update_hold();
+            return;
+        }
+    }
+    hold_last=now;
+    const uint32_t elapsed=now-hold_started;
+    /* Allow for dispatch jitter. Both endpoints require at least five seconds. */
+    if(elapsed>=(panel_request?5250u:5000u)){
+        /* Complete one virtual press, then release even if the finger stays down. */
+        request_valve(PRODUCT_VALVE_DISARM);
+        end_hold();
+        update_hold();
+        return;
+    }
+    if(now-hold_pulse>=250 && elapsed<4850){
+        if(!valve_port->submit(PRODUCT_VALVE_HOLD)){
+            submit_failed=true;
+            end_hold();
+            update_hold();
+            return;
+        }
+        hold_pulse=now;
+    }
+    if(elapsed-hold_progress>=35){
+        hold_progress=elapsed<5000?elapsed:4999;
+        update_hold();
+    }
+}
+
+static void bind_hold(void)
+{
+    if(!hold_panel){
+        hold_panel=box(lv_obj_get_parent(popup.footer),CARD,LV_FLEX_FLOW_COLUMN,4,10);
+        lv_obj_set_size(hold_panel,lv_pct(100),LV_SIZE_CONTENT);
+        lv_obj_set_flex_align(hold_panel,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+        hold_hint=label(hold_panel,"",TEXT);
+        hold_button=lv_button_create(hold_panel);
+        lv_obj_remove_style_all(hold_button);
+        lv_obj_set_size(hold_button,320,60);
+        lv_obj_set_style_bg_opa(hold_button,LV_OPA_COVER,0);
+        lv_obj_set_style_bg_color(hold_button,lv_color_hex(0x176CB1),0);
+        lv_obj_set_style_bg_color(hold_button,lv_color_hex(0x15588D),LV_STATE_PRESSED);
+        lv_obj_set_style_bg_color(hold_button,lv_color_hex(0x293F55),LV_STATE_DISABLED);
+        lv_obj_set_style_radius(hold_button,14,0);
+        lv_obj_set_style_border_width(hold_button,1,0);
+        lv_obj_set_style_border_color(hold_button,lv_color_hex(0x478DB5),0);
+        lv_obj_add_flag(hold_button,LV_OBJ_FLAG_PRESS_LOCK);
+        hold_caption=label(hold_button,"Disarm",TEXT);
+        lv_obj_center(hold_caption);
+        lv_obj_add_event_cb(hold_button,draw_hold,LV_EVENT_DRAW_POST,NULL);
+        lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_PRESSED,NULL);
+        lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_PRESSING,NULL);
+        lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_PRESS_LOST,NULL);
+        lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_RELEASED,NULL);
+    }
+    const char *caption=live_request?"Open valve":"Disarm";
+    if(strcmp(lv_label_get_text(hold_caption),caption))lv_label_set_text(hold_caption,caption);
+    lv_obj_remove_flag(hold_panel,LV_OBJ_FLAG_HIDDEN);
+    update_hold();
+}
+
+static void valve_controls(hmi_popup_config_t *cfg)
+{
+    cfg->title="Main valve";
+    if(request_only()){
+        if(live_request){bind_hold();return;}
+        cfg->disabled_action="Open valve";
+        if(show_result && requested==PRODUCT_VALVE_DISARM &&
+                valve_result==PRODUCT_VALVE_OBSERVED && relay_state==GMR_RELAY_ON)
+            cfg->footer_hint="Relay confirmed";
+        else if(valve_result==PRODUCT_VALVE_PENDING)cfg->footer_hint="Waiting for AppDaemon...";
+        else if(!water_live || !mode_known)cfg->footer_hint="Waiting for live data";
+        else if(protection_dry_run)cfg->footer_hint="AppDaemon in dry run";
+        else if(show_result && requested==PRODUCT_VALVE_DISARM)cfg->footer_hint="Opening unconfirmed";
+        else cfg->footer_hint=relay_state==GMR_RELAY_ON?"Relay ON":"Opening not permitted";
+        return;
+    }
+    if(protection==GMR_PROTECTION_ARMED && (protection_dry_run || live_request))bind_hold();
+    if(protection!=GMR_PROTECTION_DISARMED)return;
+    cfg->commands[0].caption="ON";
+    cfg->commands[0].color=0x13784C;
+    cfg->commands[0].press=NULL; /* Never write a raw ON. */
+    cfg->commands[1].caption="OFF";
+    cfg->commands[1].color=0xB63340;
+    cfg->commands[1].press=permitted(PRODUCT_VALVE_OFF)?relay_off:NULL;
+    const bool observed=show_result && valve_result==PRODUCT_VALVE_OBSERVED &&
+                        relay_state==GMR_RELAY_OFF;
+    cfg->footer_hint=!valve_port?"Read only":
+        valve_result==PRODUCT_VALVE_PENDING?"Sending...":
+        !water_live?"No fresh data":
+        valve_result==PRODUCT_VALVE_OFFLINE?"Control offline":
+        submit_failed?"Not sent":
+        show_result && valve_result==PRODUCT_VALVE_REJECTED?"Rejected":
+        show_result && valve_result==PRODUCT_VALVE_UNKNOWN?"Unconfirmed":
+        !mode_known?"Mode unknown":
+        protection_dry_run?(observed && requested==PRODUCT_VALVE_DISARM?"Simulated":"Dry run"):
+        show_result && requested==PRODUCT_VALVE_DISARM && valve_result==PRODUCT_VALVE_OBSERVED &&
+            relay_state==GMR_RELAY_ON?"Relay confirmed":
+        !can_stop?"Control blocked":
+        observed && requested==PRODUCT_VALVE_OFF?"Relay confirmed":"OFF only";
+}
+
+void water_overview_poll_valve(void)
+{
+    const product_valve_state_t old=valve_result;
+    poll_command();
+    if(selected==VALVE && hmi_popup_visible(&popup) && old!=valve_result)
+        update_details();
 }
 
 static void update_details(void)
 {
+    if(selected!=VALVE || protection!=GMR_PROTECTION_ARMED || (!live_request && (request_only() || !protection_dry_run))){
+        end_hold();
+        if(hold_panel)lv_obj_add_flag(hold_panel,LV_OBJ_FLAG_HIDDEN);
+    }
     char title[48],values[5][24];
     hmi_popup_config_t cfg={
         .title=names[selected],.status=lv_label_get_text(node_states[selected]),
         .status_color=lv_color_to_u32(lv_obj_get_style_text_color(node_states[selected],0))&0xFFFFFF};
-    if(leak_state!=WATER_DRY){
+    if(water_held){
+        cfg.alert="Last reading - leak unknown";
+        cfg.alert_color=YELLOW;
+    }else if(leak_state!=WATER_DRY){
         cfg.alert=leak_state==WATER_WET?"LEAK DETECTED":"Leak unknown";
         cfg.alert_color=leak_color(leak_state);
     }
@@ -541,17 +927,40 @@ static void update_details(void)
         r[1]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Live pressure",.value="Unavailable"};
         r[2]=(hmi_popup_row_t){.kind=HMI_POPUP_NOTE,.value="Adjusted by hand before the main valve."};
         break;
-    case VALVE:
+    case VALVE:{
+        valve_controls(&cfg);
         cfg.name_width=184;
-        r[0]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Main valve relay",
+        unsigned n=0;
+        r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Main valve relay",
             .value=relay_state==GMR_RELAY_ON?"ON":relay_state==GMR_RELAY_OFF?"OFF":"UNKNOWN"};
-        r[1]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Physical position",
-            .value=water_valve_feedback(valve)?valve_text(valve):"UNKNOWN"};
-        r[2]=(hmi_popup_row_t){.kind=HMI_POPUP_NOTE,
-            .value=path_state==WATER_CONFLICT?"Flow detected with valve closed.":
-                "Relay state alone does not confirm valve position.",
-            .color=path_state==WATER_CONFLICT?RED:MUTED};
+        if(protection!=GMR_PROTECTION_UNKNOWN)
+            r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Protection",
+                .value=protection==GMR_PROTECTION_ARMED?"Armed":"Disarmed",
+                .color=valve_color()};
+        else r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Protection",.value="Unavailable",.color=YELLOW};
+        r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Leak sensors",
+            .value=leak_state==WATER_WET?"Wet":sensors_dry?"Dry":"Unknown",
+            .color=leak_state==WATER_WET?RED:sensors_dry?GREEN:YELLOW};
+        r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Protection mode",
+            .value=!mode_known?"Unknown":protection_dry_run?"Dry run":"Live",
+            .color=mode_known && !protection_dry_run?TEXT:YELLOW};
+        r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Gateway",
+            .value=gateway_status(),.color=can_stop || physical_ready || can_disarm?TEXT:YELLOW};
+        r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Physical reset",
+            .value=physical_ready?"Eligible":!mode_known || !gateway.open_permitted?"Unknown":
+                protection_dry_run?"Simulation only":gateway.open_pending==GMR_GUARD_YES?"Pending":"Blocked",
+            .color=physical_ready?GREEN:MUTED};
+        if(protection==GMR_PROTECTION_ARMED && !protection_dry_run && !live_request)
+            r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Panel opening",
+                .value=valve_result==PRODUCT_VALVE_PENDING?"Waiting for AppDaemon":
+                    !gateway.hmi_open_permitted?"Unavailable":"Blocked",.color=YELLOW};
+        if(water_valve_feedback(valve))
+            r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,.name="Physical position",.value=valve_text(valve)};
+        if(path_state==WATER_CONFLICT)
+            r[n++]=(hmi_popup_row_t){.kind=HMI_POPUP_NOTE,.color=RED,
+                .value=valve==WATER_VALVE_CLOSED?"Flow detected with valve closed.":"Flow detected with relay OFF."};
         break;
+    }
     case METER:{
         static const char *const labels[]={"Current flow","Cumulative meter","Today","Month","Year"};
         cfg.name_width=184;
@@ -601,7 +1010,13 @@ static void filter_details(unsigned index,const water_filter_t *f,const char *li
 void water_overview_render(const water_display_data_t *d)
 {
     if(!overview)return;
+    water_live=water_held=false;
     relay_state=GMR_RELAY_UNKNOWN;
+    if(protection!=GMR_PROTECTION_UNKNOWN)lv_obj_invalidate(pipeline);
+    protection=GMR_PROTECTION_UNKNOWN;
+    protection_dry_run=mode_known=physical_ready=live_request=panel_request=false;
+    gateway=(gmr_valve_gateway_t){0};
+    sensors_dry=can_stop=can_disarm=false;
     softener=(gmr_softener_t){0};
     render_overview(d);
     if(hmi_popup_visible(&popup))update_details();
@@ -621,9 +1036,14 @@ static void render_overview(const water_display_data_t *d)
     number(flow,sizeof flow,d->flow_lpm,"L/min");
     number(total,sizeof total,d->total_m3,"m3");
     number(month,sizeof month,d->month_m3,"m3");
-    const water_path_t next=water_path(d->valve,d->flow_lpm);
+    const water_path_t next=water_held?water_path(WATER_VALVE_UNKNOWN,(water_reading_t){WATER_MISSING,0}):
+        water_path(relay_state==GMR_RELAY_OFF?WATER_RELAY_OFF:d->valve,d->flow_lpm);
     if(path_state!=next){
         path_state=next;
+        if(flow_timer){
+            if(next==WATER_FLOWING)lv_timer_resume(flow_timer);
+            else lv_timer_pause(flow_timer);
+        }
         lv_obj_invalidate(pipeline);
     }
     lv_label_set_text(metric[0],flow);
@@ -631,13 +1051,14 @@ static void render_overview(const water_display_data_t *d)
     lv_label_set_text(metric[2],today);
     lv_label_set_text(metric[3],month);
     lv_label_set_text(metric[4],year);
+    for(unsigned i=0;i<5;i++)color(metric[i],water_held?YELLOW:BLUE);
     lv_label_set_text(node_states[REGULATOR],SETTING_TEXT);
     color(node_states[REGULATOR],EDGE);
     valve=d->valve;
     lv_label_set_text(node_states[VALVE],water_valve_feedback(d->valve)?
         (d->valve==WATER_VALVE_OPEN?"OPEN":"CLOSED"):
         d->valve==WATER_VALVE_COMMAND_OPEN||d->valve==WATER_VALVE_COMMAND_CLOSED?"CMD ONLY":"UNKNOWN");
-    color(node_states[VALVE],next==WATER_CONFLICT?RED:water_valve_feedback(d->valve)?BLUE:YELLOW);
+    color(node_states[VALVE],valve_color());
     lv_label_set_text(node_states[METER],water_reading_valid(d->flow_lpm)?
         (d->flow_lpm.value>0?"FLOW >":"NO FLOW"):"UNKNOWN");
     color(node_states[METER],water_reading_valid(d->flow_lpm)?BLUE:YELLOW);
@@ -688,6 +1109,11 @@ static void render_overview(const water_display_data_t *d)
         lv_obj_set_style_bg_color(filter_bar[i],lv_color_hex(life_color(s)),LV_PART_INDICATOR);
         filter_details(i,f,litres,days,d->simulated);
     }
+    const bool muted=next==WATER_ISOLATED || next==WATER_CONFLICT;
+    for(unsigned i=METER;i<NODES;i++){
+        color(node_titles[i],muted?0xC0C0C0:TEXT);
+        if(muted && !(next==WATER_CONFLICT && i==HOUSE))color(node_states[i],0xACACAC);
+    }
     if(partial)lv_obj_remove_flag(filter_legend,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(filter_legend,LV_OBJ_FLAG_HIDDEN);
     lv_obj_clean(log_list);
@@ -736,6 +1162,9 @@ static void bench(unsigned scenario)
         if(scenario==1)d.filters[0].time_percent.state=WATER_STALE;
     }
     water_overview_render(&d);
+    protection=scenario==2?GMR_PROTECTION_UNKNOWN:scenario==3?GMR_PROTECTION_ARMED:GMR_PROTECTION_DISARMED;
+    color(node_states[VALVE],valve_color());
+    lv_obj_invalidate(pipeline);
 }
 #undef V
 static void cycle(lv_event_t *e)
@@ -763,6 +1192,8 @@ void water_overview_create(lv_obj_t *parent)
     pipeline=box(overview,CARD,LV_FLEX_FLOW_ROW,0,0);
     lv_obj_set_size(pipeline,lv_pct(100),PIPELINE_HEIGHT);
     lv_obj_add_event_cb(pipeline,draw_pipeline,LV_EVENT_DRAW_MAIN,NULL);
+    flow_timer=lv_timer_create(move_water,80,NULL);
+    if(flow_timer)lv_timer_pause(flow_timer);
     for(unsigned i=0;i<NODES;i++){
         lv_obj_t *b=box(pipeline,CARD,LV_FLEX_FLOW_COLUMN,5,0);
         lv_obj_set_style_bg_opa(b,LV_OPA_TRANSP,0);
@@ -772,7 +1203,7 @@ void water_overview_create(lv_obj_t *parent)
         lv_obj_set_flex_align(b,LV_FLEX_ALIGN_SPACE_BETWEEN,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
         lv_obj_add_flag(b,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(b,select_node,LV_EVENT_CLICKED,&node_ids[i]);
-        lv_obj_t *title=line(b,names[i],TEXT);
+        lv_obj_t *title=node_titles[i]=line(b,names[i],TEXT);
         lv_obj_set_style_text_align(title,LV_TEXT_ALIGN_CENTER,0);
         lv_obj_set_style_text_font(title,&lv_font_montserrat_14,0);
         if(i>=FILTER_1 && i<=FILTER_3){
@@ -859,6 +1290,9 @@ void water_overview_create(lv_obj_t *parent)
     lv_obj_set_style_text_font(filter_legend,&lv_font_montserrat_12,0);
     line(panels[2],"Maintenance log",TEXT);log_list=scroll_list(panels[2]);
     hmi_popup_create(&popup,parent,&water_detail_font,product_ui_note_input);
+    popup.on_close=end_hold;
+    holding=pulsing=false;
+    hold_panel=hold_button=hold_hint=hold_caption=NULL;
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     bench(0);
 #else

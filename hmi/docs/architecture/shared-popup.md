@@ -32,6 +32,9 @@ hmi_popup_show(&popup, &spec);
 - The view chooses the threshold colours. A low tank level and a high used-life ratio can have different meanings. Avoid turning a missing sensor reading into a zero.
 - Set `alert` and `alert_color` for a warning that stays visible in the header when the body scrolls. A modal covers its parent content area, leaving dashboard navigation reachable.
 - Set `disabled_action` and `footer_hint` to show a service action that has no handler. Omit them to hide the footer.
+- For two or three discrete commands set captions and colours in the commands array.
+  A null handler disables only its own button. A different popup configuration
+  removes all handlers. The owner checks command availability at dispatch.
 - Strings are borrowed during the call only. The optional title font, instance and input hook must outlive the screen. Refresh only while `hmi_popup_visible(&popup)` is true. Call `hmi_popup_close(&popup)` before changing the selection and on page exit. An update of the current selection preserves scroll position.
 
 Water uses this template for all eight pipe elements. See

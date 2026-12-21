@@ -58,6 +58,12 @@ static void tick_cb(void *arg)
 }
 
 void comm_service_lock(void) { xSemaphoreTake(s_lock, portMAX_DELAY); }
+/* A Water frame or the periodic adapter tick can briefly own the lock.
+ * Bound this wait to a few milliseconds. Network I/O is outside this lock. */
+bool comm_service_try_valve_lock(void)
+{
+    return s_lock && xSemaphoreTake(s_lock,pdMS_TO_TICKS(5))==pdTRUE;
+}
 void comm_service_unlock(void) { xSemaphoreGive(s_lock); }
 uint64_t comm_service_now_ms(void) { return now_ms(); }
 
@@ -70,7 +76,7 @@ static comm_kv_result_t nvs_get(void *ctx, const char *key, char *out, size_t ca
     return err == ESP_ERR_NVS_NOT_FOUND ? COMM_KV_ABSENT : COMM_KV_ERROR;
 }
 
-#ifndef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if !defined(CONFIG_HMI_LIVE_TELEMETRY_ONLY) && !defined(CONFIG_HMI_GATEWAY_VALVE)
 static comm_kv_result_t nothing_stored(void *ctx, const char *key, char *out, size_t cap)
 {
     (void)ctx; (void)key; (void)out; (void)cap;
@@ -83,7 +89,7 @@ static comm_error_t load_settings(void)
     /* Live commissioning owns a separate provisioning partition. Never fall
      * back to the legacy namespace or erase either partition on failure. */
     nvs_handle_t handle;
-#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if defined(CONFIG_HMI_LIVE_TELEMETRY_ONLY) || defined(CONFIG_HMI_GATEWAY_VALVE)
     if (nvs_flash_init_partition("comm_cfg") != ESP_OK) return COMM_ERR_DRIVER;
     const esp_err_t err = nvs_open_from_partition("comm_cfg", NVS_NAMESPACE, NVS_READONLY, &handle);
     if (err == ESP_ERR_NVS_NOT_FOUND) return COMM_ERR_SETTING;
@@ -93,7 +99,7 @@ static comm_error_t load_settings(void)
     if (err == ESP_ERR_NVS_NOT_FOUND) return comm_settings_load(&s_settings, nothing_stored, NULL);
 #endif
     if (err != ESP_OK) return COMM_ERR_DRIVER;
-#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if defined(CONFIG_HMI_LIVE_TELEMETRY_ONLY) || defined(CONFIG_HMI_GATEWAY_VALVE)
     const comm_error_t result = comm_settings_load_live_mqtt(&s_settings, nvs_get, &handle);
 #else
     const comm_error_t result = comm_settings_load(&s_settings, nvs_get, &handle);
@@ -296,7 +302,7 @@ static comm_error_t start_service(const int *reserved_gpios,size_t reserved_coun
     if (!s_manifest_prepared) return COMM_ERR_SETTING;
 #endif
     comm_error_t err;
-#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if defined(CONFIG_HMI_LIVE_TELEMETRY_ONLY) || defined(CONFIG_HMI_GATEWAY_VALVE)
     err = source ? comm_settings_load_live_mqtt(&s_settings,source,context) : load_settings();
 #else
     err = s_manifest_prepared ? COMM_OK :
@@ -331,7 +337,7 @@ static comm_error_t start_service(const int *reserved_gpios,size_t reserved_coun
         else err = comm_adapter_set_manifest_test_mode(true);
     }
     if (err == COMM_OK) {
-#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if defined(CONFIG_HMI_LIVE_TELEMETRY_ONLY) || defined(CONFIG_HMI_GATEWAY_VALVE)
         err = comm_adapter_start_live_mqtt(&s_settings.config, now_ms());
 #else
         err = comm_adapter_start(&s_settings.config, now_ms());
@@ -411,7 +417,7 @@ comm_error_t comm_service_start(const int *reserved_gpios,size_t reserved_count)
 comm_error_t comm_service_start_with_source(const int *reserved_gpios,size_t reserved_count,
     comm_kv_get_fn source,void *context)
 {
-#ifdef CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE
     if(!source)return COMM_ERR_SETTING;
     return start_service(reserved_gpios,reserved_count,source,context);
 #else

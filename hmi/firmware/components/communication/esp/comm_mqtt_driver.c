@@ -2,8 +2,8 @@
  *
  * This file is glue: it forwards client events to comm_mqtt_session (subscription plan,
  * session generations, fragment reassembly, all host tested) and the results to the
- * adapter. It only receives telemetry: nothing is published and nothing can command
- * equipment. Wi-Fi credentials are kept in RAM only (WIFI_STORAGE_RAM) and are never
+ * adapter. Outbound action requests require a separate opt-in build profile.
+ * Wi-Fi credentials are kept in RAM only (WIFI_STORAGE_RAM) and are never
  * logged. No automatic failover: this driver exists only when the MQTT transport is the
  * configured one, and the UART is never touched. */
 #include <stdio.h>
@@ -27,6 +27,8 @@
 
 #include "communication_adapter_c.h"
 #include "comm_service_internal.h"
+#include "comm_service.h"
+#include "comm_actions.h"
 #include "../src/communication_water.h"
 
 static const char *TAG = "comm_mqtt";
@@ -48,6 +50,139 @@ static uint32_t s_wifi_generation;
 static int32_t s_rssi;
 static uint64_t s_next_rssi_ms;
 static atomic_bool s_broker_connected;
+
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+#include "esp_random.h"
+#include "../src/gateway_relay.h"
+#include <sys/time.h>
+#if !CONFIG_HMI_MAIN_VALVE_CONTROL
+#error Missing gateway UI binding
+#endif
+
+/* A custom event cannot wake a read poll already in progress. Budget
+ * well below the 250 ms interval between virtual button samples. */
+_Static_assert(CONFIG_MQTT_POLL_READ_TIMEOUT_MS>0 && CONFIG_MQTT_POLL_READ_TIMEOUT_MS<=100,
+               "Set the gateway MQTT read poll to 50 ms");
+_Static_assert(CONFIG_MQTT_EVENT_QUEUE_SIZE>=4,"Reserve space for hold, complete and release");
+#define GATEWAY_STATE CONFIG_HMI_GATEWAY_VALVE_BASE "/state"
+#define GATEWAY_SET CONFIG_HMI_GATEWAY_VALVE_BASE "/set"
+_Static_assert(sizeof(CONFIG_HMI_GATEWAY_VALVE_BASE)>2 && sizeof(CONFIG_HMI_GATEWAY_BROKER)>8,
+               "Missing private gateway binding");
+_Static_assert(sizeof(GATEWAY_STATE)<=COMM_TOPIC_MAX, "Valve topic too long");
+static gateway_relay_t valve;
+static int valve_sub=-1;
+static char valve_id[33];
+static int result_sub=-1;
+#if defined(CONFIG_HMI_PANEL_OPEN_LIVE) || defined(CONFIG_HMI_PANEL_DEV_REQUEST_ONLY)
+#define PANEL_REQUEST PANEL_LIVE_REQUEST
+#define PANEL_RESULT PANEL_LIVE_RESULT
+#else
+#define PANEL_REQUEST PANEL_TEST_REQUEST
+#define PANEL_RESULT PANEL_TEST_RESULT
+#endif
+
+static bool valve_ready(void)
+{
+    return s_wifi_ready && atomic_load(&s_broker_connected) && valve.subscribed;
+}
+
+static void valve_status(comm_action_result_t *out)
+{
+    gateway_expire(&valve,comm_service_now_ms());
+    const gmr_water_t w=gmr_water_read(comm_service_now_ms());
+    const bool panel=w.protection==GMR_PROTECTION_ARMED &&
+                      w.gateway.hmi_open_permitted==GMR_GUARD_YES;
+    out->ready=valve_ready() && (!panel || (valve.result_ready && valve.live_channel!=w.dry_run));
+    if(valve.request_only)
+        out->ready=out->ready && valve.result_ready && (!panel || (valve.known && !valve.on));
+    out->state=gateway_completion_queued(&valve)?COMM_ACTION_QUEUED:valve.state;
+    memcpy(out->request_id,valve_id,sizeof valve_id);
+}
+
+bool comm_service_action_status(comm_action_result_t *out)
+{
+    if(!out || !comm_service_running() || !comm_service_try_valve_lock())return false;
+    valve_status(out);
+    comm_service_unlock();
+    return true;
+}
+
+bool comm_service_action_submit(comm_action_t kind,unsigned slot,comm_action_result_t *out)
+{
+    if(!out || slot || (kind<COMM_MAIN_VALVE_ON || kind>COMM_MAIN_VALVE_OPEN_PRESS) ||
+       !comm_service_running() || !comm_service_try_valve_lock())return false;
+    const uint64_t now=comm_service_now_ms();
+    const gmr_water_t w=gmr_water_read(now);
+    bool ok=valve_ready() && gateway_queue(&valve,&w,kind,now);
+    if(ok){
+        esp_mqtt_event_t event={.client=s_client,.event_id=MQTT_USER_EVENT};
+        if(esp_mqtt_dispatch_custom_event(s_client,&event)!=ESP_OK){
+            gateway_button_cancel(&valve);
+            valve.state=COMM_ACTION_REJECTED;
+            ok=false;
+        }else if(kind==COMM_MAIN_VALVE_PRESS || kind==COMM_MAIN_VALVE_OPEN_PRESS || kind==COMM_MAIN_VALVE_OFF){
+            uint8_t bytes[16];
+            esp_fill_random(bytes,sizeof bytes);
+            for(unsigned i=0;i<16;i++)snprintf(valve_id+2*i,3,"%02x",(unsigned)bytes[i]);
+        }
+        if(ok)valve_status(out);
+    }
+    comm_service_unlock();
+    if(!ok && kind>=COMM_MAIN_VALVE_DISARM)
+        ESP_LOGW(TAG,"HMI_VALVE button=rejected phase=%u",(unsigned)kind);
+    return ok;
+}
+
+static void valve_dispatch(esp_mqtt_client_handle_t client)
+{
+    comm_service_lock();
+    const uint64_t now=comm_service_now_ms();
+    const gmr_water_t w=gmr_water_read(now);
+    char frame[192];
+    struct timeval tv={0};
+    gettimeofday(&tv,NULL);
+    const uint64_t utc_ms=(uint64_t)tv.tv_sec*1000+tv.tv_usec/1000;
+    const bool ready=client==s_client && valve_ready();
+    const comm_action_t phase=valve.button;
+    const uint64_t queued_ms=phase?now-valve.button_time:0;
+    const bool button=ready && gateway_button_take(&valve,&w,now,valve_id,utc_ms,frame,sizeof frame);
+#ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
+    const char *topic=PANEL_LIVE_REQUEST;
+    const char *payload=button && valve.panel_button && valve.live_button?frame:NULL;
+#else
+    const char *topic=button?(valve.panel_button?PANEL_REQUEST:WATER_BUTTON_TOPIC):GATEWAY_SET;
+    const char *payload=button?frame:ready?gateway_take(&valve,&w,now):NULL;
+#endif
+    comm_service_unlock();
+    if(!payload)return;
+    const int rc=esp_mqtt_client_publish(client,topic,
+                                         payload,strlen(payload),0,0);
+    if(rc<0){
+        comm_service_lock();
+        if(button)gateway_button_cancel(&valve);
+        if(valve.state==COMM_ACTION_SENT)valve.state=COMM_ACTION_UNKNOWN;
+        comm_service_unlock();
+    }
+    if(!button || rc<0)ESP_LOGI(TAG,"HMI_VALVE publish=%s",rc<0?"failed":"sent");
+    else if(phase!=COMM_MAIN_VALVE_HOLD || queued_ms>=250)
+        ESP_LOGI(TAG,"HMI_VALVE button=%s queue_ms=%llu",
+                 phase==COMM_MAIN_VALVE_PRESS?"press":phase==COMM_MAIN_VALVE_HOLD?"hold":
+                 phase==COMM_MAIN_VALVE_DISARM?"complete":"release",(unsigned long long)queued_ms);
+}
+#endif
+
+#ifndef CONFIG_HMI_GATEWAY_VALVE
+bool comm_service_action_submit(comm_action_t kind, unsigned slot, comm_action_result_t *out)
+{
+    (void)kind; (void)slot; (void)out;
+    return false;
+}
+bool comm_service_action_status(comm_action_result_t *out)
+{
+    (void)out;
+    return false;
+}
+#endif
 
 bool comm_service_mqtt_broker_connected(void) { return atomic_load(&s_broker_connected); }
 
@@ -90,8 +225,12 @@ static void session_lost(bool wifi_lost)
         s_next_rssi_ms = 0;
     }
     comm_mqtt_session_end(&s_session);
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+    gateway_disconnect(&valve);
+    valve_sub=result_sub=-1;
+#endif
 #if HMI_WATER_LIVE
-    gmr_water_store(NULL,comm_service_now_ms());
+    gmr_water_disconnect();
 #endif
     comm_adapter_on_mqtt_connection(comm_service_now_ms(), false);
     comm_service_unlock();
@@ -103,8 +242,17 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)base;
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
     switch ((esp_mqtt_event_id_t)id) {
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+    case MQTT_USER_EVENT:
+        valve_dispatch(ev->client);
+        break;
+#endif
     case MQTT_EVENT_CONNECTED: {
         comm_service_lock();
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+        gateway_disconnect(&valve);
+        valve_sub=result_sub=-1;
+#endif
         atomic_store(&s_broker_connected, s_wifi_ready);
         comm_mqtt_session_begin(&s_session);
         const int n = comm_mqtt_session_topic_count(&s_session);
@@ -117,6 +265,36 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             comm_service_unlock();
         }
 #if HMI_WATER_LIVE
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+        const comm_network_t *net=&s_settings->net;
+        if(!strpbrk(GATEWAY_SET,"+# ") &&
+           (!strcmp(net->mqtt_uri,CONFIG_HMI_GATEWAY_BROKER) ||
+            (!strncmp(net->mqtt_uri,"mqtt://",7) && !strcmp(net->mqtt_uri,CONFIG_HMI_GATEWAY_BROKER ":1883")) ||
+            (!strncmp(net->mqtt_uri,"mqtts://",8) && !strcmp(net->mqtt_uri,CONFIG_HMI_GATEWAY_BROKER ":8883"))) &&
+           net->mqtt_user[0] && net->mqtt_pass[0] && !s_settings->named_prefix[0]){
+            const int sub=esp_mqtt_client_subscribe_single(ev->client,GATEWAY_STATE,0);
+#ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
+            const bool panel=gateway_dev_panel(net->mqtt_uri,CONFIG_HMI_GATEWAY_BROKER,
+                                               net->mqtt_user,CONFIG_HMI_PANEL_DEV_USER);
+#else
+            const bool panel=gateway_panel_identity(net->mqtt_uri,net->mqtt_user,CONFIG_HMI_PANEL_MQTT_USER);
+#endif
+            const int result=panel?esp_mqtt_client_subscribe_single(ev->client,PANEL_RESULT,0):-1;
+            comm_service_lock();
+#if defined(CONFIG_HMI_PANEL_OPEN_LIVE) || defined(CONFIG_HMI_PANEL_DEV_REQUEST_ONLY)
+            valve.live_channel=true;
+#else
+            valve.live_channel=false;
+#endif
+#ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
+            valve.request_only=true;
+#endif
+            result_sub=result;
+            valve_sub=sub;
+            comm_service_unlock();
+            ESP_LOGI(TAG,"HMI_VALVE binding=%s",sub>=0?"matched":"failed");
+        }else ESP_LOGW(TAG,"HMI_VALVE binding=unmatched");
+#endif
         /* An optional subscription. Water denial must not disable Energy. */
         water_sub_id=esp_mqtt_client_subscribe_single(ev->client,WATER_TOPIC,0);
         if(water_sub_id<0)ESP_LOGW(TAG,"HMI_WATER subscription=failed");
@@ -129,6 +307,22 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         const bool granted = !(ev->data_len > 0 && ev->data && (uint8_t)ev->data[0] == 0x80);
         comm_service_lock();
 #if HMI_WATER_LIVE
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+        if(result_sub>=0 && ev->msg_id==result_sub){
+            result_sub=-1;
+            valve.result_ready=ev->data_len==1 && ev->data && ev->data[0]==0;
+            ESP_LOGI(TAG,"HMI_VALVE result_subscription=%s",valve.result_ready?"granted":"denied");
+            comm_service_unlock();
+            break;
+        }
+        if(valve_sub>=0 && ev->msg_id==valve_sub){
+            valve_sub=-1;
+            valve.subscribed=ev->data_len==1 && ev->data && ev->data[0]==0;
+            ESP_LOGI(TAG,"HMI_VALVE subscription=%s",valve.subscribed?"granted":"denied");
+            comm_service_unlock();
+            break;
+        }
+#endif
         if(water_sub_id>=0 && ev->msg_id==water_sub_id){
             water_sub_id=-1;
             comm_service_unlock();
@@ -152,10 +346,27 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                                        (size_t)ev->data_len, (size_t)ev->current_data_offset,
                                        (size_t)ev->total_data_len, ev->retain, &msg) == COMM_MQTT_FRAG_MESSAGE) {
 #if HMI_WATER_LIVE
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+            if(!strcmp(msg.topic,PANEL_RESULT)){
+                gateway_receipt(&valve,valve_id,msg.payload,msg.length,msg.retained,comm_service_now_ms());
+                comm_service_unlock();
+                break;
+            }
+            if(!strcmp(msg.topic,GATEWAY_STATE)){
+                const bool valid=gateway_observe(&valve,(const char *)msg.payload,msg.length,
+                                                 msg.retained,comm_service_now_ms());
+                ESP_LOGI(TAG,"HMI_VALVE feedback=%s retained=%d",valid?"valid":"ignored",(int)msg.retained);
+                comm_service_unlock();
+                break;
+            }
+#endif
             if(!strcmp(msg.topic,WATER_TOPIC)){
                 const uint64_t now=comm_service_now_ms();
                 const bool ok=comm_adapter_on_mqtt_message(now,msg.topic,msg.payload,msg.length,msg.retained);
                 const gmr_water_t w=gmr_water_read(now);
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+                gateway_water(&valve,&w,msg.retained,now);
+#endif
                 comm_service_unlock();
                 if(ok)water_count++;
                 if(!ok||water_count<=4||water_count%60==0)
@@ -277,6 +488,19 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
 {
     if (s_settings) return COMM_OK;
     if (comm_network_validate(&settings->net) != COMM_OK) return COMM_ERR_NETWORK;
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+    /* Do not send the dedicated account's password to a different or plain broker. */
+    const comm_network_t *net=&settings->net;
+#ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
+    if(!strcmp(net->mqtt_user,CONFIG_HMI_PANEL_DEV_USER) &&
+       !gateway_dev_panel(net->mqtt_uri,CONFIG_HMI_GATEWAY_BROKER,net->mqtt_user,
+                          CONFIG_HMI_PANEL_DEV_USER))return COMM_ERR_NETWORK;
+#endif
+    if(CONFIG_HMI_PANEL_MQTT_USER[0] && !strcmp(net->mqtt_user,CONFIG_HMI_PANEL_MQTT_USER) &&
+       (!gateway_panel_identity(net->mqtt_uri,net->mqtt_user,CONFIG_HMI_PANEL_MQTT_USER) ||
+        (strcmp(net->mqtt_uri,CONFIG_HMI_GATEWAY_BROKER) &&
+         strcmp(net->mqtt_uri,CONFIG_HMI_GATEWAY_BROKER ":8883"))))return COMM_ERR_NETWORK;
+#endif
     s_settings = settings;
     comm_service_lock();
     comm_mqtt_session_init_manifest(&s_session, &settings->mapping, settings->named_prefix, comm_service_manifest_enabled());
@@ -339,7 +563,7 @@ fail:
     return COMM_ERR_DRIVER;
 }
 
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
 enum { SCAN_LIMIT = 16, SCAN_BUSY = -2, SCAN_FAILED = -1 };
 static portMUX_TYPE scan_lock = portMUX_INITIALIZER_UNLOCKED;
 static int scan_result = SCAN_FAILED;
