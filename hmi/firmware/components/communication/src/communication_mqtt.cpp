@@ -1,5 +1,6 @@
 #include "communication_mqtt.h"
 #include "communication_water.h"
+#include "communication_presence.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -100,6 +101,28 @@ bool MqttBackend::on_message(Core &core, comm_diagnostics_t &diag, uint64_t now_
                              const uint8_t *payload, size_t length, bool retained, comm_mqtt_reply_t *reply)
 {
     reply->length = 0;
+#if HMI_PRESENCE_LIVE
+    // Never refresh Energy connectivity or generate a named-operation reply.
+    if (HMI_DISPLAY_AREA[0] && topic && !strcmp(topic, PRESENCE_TOPIC)) {
+        diag.mqtt_messages++;
+        if (retained) {
+            gmr_presence_invalidate();
+            diag.mqtt_retained_ignored++;
+            return false;
+        }
+        PresenceValue value;
+        if (!presence_parse(payload, length, &energy_scratch_, &value)) {
+            gmr_presence_invalidate();
+            diag.mqtt_bad_payload++;
+            diag.updates_rejected++;
+            return false;
+        }
+        if (value == PresenceValue::Unknown) gmr_presence_invalidate();
+        else gmr_presence_store(value == PresenceValue::Occupied, now_ms);
+        diag.updates_accepted++;
+        return true;
+    }
+#endif
     bool accepted_named = false;
     if (named_.on_message(core, diag, now_ms, topic, payload, length, retained, reply, &accepted_named)) {
         /* Handled entirely by the named operations: any write went to the registry itself. */

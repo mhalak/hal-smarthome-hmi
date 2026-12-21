@@ -579,6 +579,33 @@ static const product_valve_port_t valve_port={
 };
 #endif
 
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+#include "display_policy.h"
+#include "gmr_water.h"
+static bool display_requested(uint64_t now)
+{
+    static bool room_wet, group_wet;
+    const gmr_presence_t presence = gmr_presence_read(now);
+    /* Ignore stale dry readings. Keep an observed leak visible until
+     * an authoritative clear, including across broker reconnects. */
+    const gmr_water_t w = gmr_water_read(now);
+    if (w.state == GMR_WATER_LIVE) {
+        if (w.leak != GMR_WATER_UNKNOWN) room_wet = w.leak == GMR_WATER_WET;
+        if (w.group_leak != GMR_WATER_UNKNOWN) group_wet = w.group_leak == GMR_WATER_WET;
+    }
+    if (display_auto_light(presence, now, room_wet || group_wet)) return true;
+    hmi_diag_error_t errors[HMI_DIAG_MAX_ERRORS];
+    size_t count = 0;
+    bool critical = diagnostics_query_active(diagnostics_global(), errors,
+                                            HMI_DIAG_MAX_ERRORS, &count) != HMI_DIAG_OK;
+    if (!critical) {
+        for (size_t i = 0; i < count; ++i)
+            if (errors[i].severity == HMI_DIAG_CRITICAL) critical = true;
+    }
+    return critical;
+}
+#endif
+
 static bool create_ui(void *context)
 {
     (void)context;
@@ -591,6 +618,10 @@ static bool create_ui(void *context)
     const bool created=product_ui_create(monotonic_ms,manifest_owner.config);
 #else
     const bool created=product_ui_create(monotonic_ms,NULL);
+#endif
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    if (created && !graphics_bind_backlight(display_requested))
+        ESP_LOGW("hmi", "Display wake unavailable, leaving backlight on");
 #endif
     log_ui_heap("after");
     if(created)(void)hmi_dcore_checkpoint(core,HMI_DID_SYS_UI_CREATE_DONE);

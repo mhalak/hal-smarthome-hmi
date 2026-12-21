@@ -7,6 +7,7 @@
 #include "communication_energy_update.h"
 
 #include "communication_water.h"
+#include "communication_presence.h"
 #include <cstdlib>
 #include <cmath>
 #include <cstring>
@@ -100,6 +101,29 @@ public:
         ws();
         return p_ == end_;
     }
+
+#if HMI_PRESENCE_LIVE
+    bool presence(PresenceValue &occupied)
+    {
+        bool version = false, value = false;
+        const bool ok = object(1, [&](const char *key, size_t len) {
+            ws();
+            if (equal(key, len, "v")) {
+                version = literal("1");
+                return version;
+            }
+            if (!equal(key, len, "occupied")) return false;
+            if (literal("true")) occupied = PresenceValue::Occupied;
+            else if (literal("false")) occupied = PresenceValue::Vacant;
+            else if (literal("null")) occupied = PresenceValue::Unknown;
+            else return false;
+            value = true;
+            return true;
+        });
+        ws();
+        return ok && version && value && p_ == end_;
+    }
+#endif
 
 #if HMI_WATER_LIVE
     // Optional scalars cannot override the main meter or leak sensor.
@@ -595,6 +619,17 @@ void fill(energy_update_t *out, energy_update_state_t state)
 }
 
 }  // namespace
+
+#if HMI_PRESENCE_LIVE
+bool presence_parse(const uint8_t *p, size_t n, energy_update_scratch_t *scratch, PresenceValue *out)
+{
+    if (!p || !scratch || !out || !n || n > 64 || !utf8_valid(p,n)) return false;
+    PresenceValue decoded = PresenceValue::Unknown;
+    if (!Parser(p,n,scratch).presence(decoded)) return false;
+    *out = decoded;
+    return true;
+}
+#endif
 
 #if HMI_WATER_LIVE
 bool water_parse(const uint8_t *p,size_t n,energy_update_scratch_t *scratch,gmr_water_t *out)

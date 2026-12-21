@@ -30,6 +30,10 @@
 #include "comm_service.h"
 #include "comm_actions.h"
 #include "../src/communication_water.h"
+#include "../src/communication_presence.h"
+#if HMI_PRESENCE_LIVE
+static int presence_sub_id = -1;
+#endif
 
 static const char *TAG = "comm_mqtt";
 #if HMI_WATER_LIVE
@@ -217,6 +221,9 @@ static void session_lost(bool wifi_lost)
         s_next_rssi_ms = 0;
     }
     comm_mqtt_session_end(&s_session);
+#if HMI_PRESENCE_LIVE
+    gmr_presence_invalidate();
+#endif
 #ifdef CONFIG_HMI_GATEWAY_VALVE
     gateway_disconnect(&valve);
     valve_sub=result_sub=-1;
@@ -256,6 +263,13 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             comm_mqtt_session_subscribe_sent(&s_session, i, msg_id);
             comm_service_unlock();
         }
+#if HMI_PRESENCE_LIVE
+        gmr_presence_invalidate();
+        if (HMI_DISPLAY_AREA[0]) {
+            presence_sub_id = esp_mqtt_client_subscribe_single(ev->client, PRESENCE_TOPIC, 0);
+            if (presence_sub_id < 0) ESP_LOGW(TAG, "HMI_PRESENCE subscription=failed");
+        }
+#endif
 #if HMI_WATER_LIVE
 #ifdef CONFIG_HMI_GATEWAY_VALVE
         const comm_network_t *net=&s_settings->net;
@@ -293,6 +307,14 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
          * codes, a refusal goes unnoticed here and shows as a silent topic: stale, never wrong. */
         const bool granted = !(ev->data_len > 0 && ev->data && (uint8_t)ev->data[0] == 0x80);
         comm_service_lock();
+#if HMI_PRESENCE_LIVE
+        if (presence_sub_id >= 0 && ev->msg_id == presence_sub_id) {
+            presence_sub_id = -1;
+            comm_service_unlock();
+            ESP_LOGI(TAG, "HMI_PRESENCE subscription=%s", granted ? "granted" : "refused");
+            break;
+        }
+#endif
 #if HMI_WATER_LIVE
 #ifdef CONFIG_HMI_GATEWAY_VALVE
         if(result_sub>=0 && ev->msg_id==result_sub){

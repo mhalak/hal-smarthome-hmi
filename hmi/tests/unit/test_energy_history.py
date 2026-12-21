@@ -312,7 +312,7 @@ class EnergyHistoryTests(unittest.TestCase):
             test.write_text(CACHE_SOURCE)
             exe = path / ("cache_test.exe" if os.name == "nt" else "cache_test")
             cc = shlex.split(os.environ.get("CC", "cc"))
-            subprocess.run(cc + ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1",
+            subprocess.run(cc + ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic", "-O1", "-UNDEBUG",
                 "-I", str(MAIN), str(test), "-lm", "-o", str(exe)], check=True)
             subprocess.run([str(exe)], check=True)
 

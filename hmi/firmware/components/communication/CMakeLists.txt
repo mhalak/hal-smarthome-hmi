@@ -14,3 +14,12 @@ idf_component_register(
     PRIV_REQUIRES esp_driver_uart esp_timer nvs_flash log freertos
                   esp_wifi esp_netif esp_event mqtt esp-tls esp_hw_support
 )
+
+# A panel belongs to one HA area. No area means always on.
+if(DEFINED HMI_DISPLAY_AREA AND NOT HMI_DISPLAY_AREA STREQUAL "")
+    string(LENGTH "${HMI_DISPLAY_AREA}" area_length)
+    if(area_length GREATER 64 OR NOT "${HMI_DISPLAY_AREA}" MATCHES "^[a-z0-9][a-z0-9_-]*$")
+        message(FATAL_ERROR "HMI_DISPLAY_AREA must be a single HA area ID (max 64 characters)")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE "HMI_DISPLAY_AREA=\"${HMI_DISPLAY_AREA}\"")
+endif()

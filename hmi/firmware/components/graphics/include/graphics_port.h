@@ -1,6 +1,7 @@
 #ifndef HMI_GRAPHICS_PORT_H
 #define HMI_GRAPHICS_PORT_H
 #include <stdbool.h>
+#include <stdint.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -14,6 +15,9 @@ typedef bool (*graphics_create_fn)(void *context);
  * registration, GUI creation under the adapter lock and backlight enable.
  * Partial startup failure is latched; no unsafe restart/teardown. */
 graphics_status_t graphics_start(graphics_create_fn create,void *context);
+/* Bind once in the UI creation callback, under the LVGL lock. */
+typedef bool (*graphics_light_fn)(uint64_t now_ms);
+bool graphics_bind_backlight(graphics_light_fn requested);
 #ifdef __cplusplus
 }
 #endif
