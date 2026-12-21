@@ -13,7 +13,7 @@
 #include "hmi_navigation.h"
 #include "sdkconfig.h"
 #include "hmi_page_scope.h"
-#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+#if CONFIG_HMI_ENABLE_WATER && (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_MAIN_VALVE_CONTROL) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "gmr_water.h"
 static void refresh_water(bool force);
 #endif
@@ -321,14 +321,21 @@ static bool dashboard_create(void *context)
     d->build(canvas);
     return true;
 }
-#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+#if CONFIG_HMI_ENABLE_WATER && (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_MAIN_VALVE_CONTROL) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
 static void refresh_water(bool force)
 {
     static uint32_t revision;
     static gmr_water_state_t state;
     uint64_t now;
     gmr_water_t water={0};
-    if(energy_clock && energy_clock(&now))water=gmr_water_read(now);
+    unsigned warning=0;
+    if(energy_clock && energy_clock(&now)){
+        water=gmr_water_display_read(now);
+        if(water.state==GMR_WATER_STALE)warning=61;
+        else if(water.state==GMR_WATER_HELD && now>=water.received_ms+15000)
+            warning=(unsigned)((now-water.received_ms)/1000);
+    }
+    hmi_view_header_set_age(&connectivity[WATER_PAGE],warning);
     if(force||revision!=water.revision||state!=water.state){
         water_overview_snapshot(&water);
         revision=water.revision;
@@ -341,7 +348,7 @@ static void dashboard_activate(void *context)
     const dashboard_context_t *d=context;
     if(lv_screen_active()!=views[d->page])lv_screen_load(views[d->page]);
     if(d->page==ENERGY_PAGE)energy_live_select(true);
-#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+#if CONFIG_HMI_ENABLE_WATER && (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_MAIN_VALVE_CONTROL) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->page==WATER_PAGE)refresh_water(true);
 #endif
 }
@@ -349,8 +356,17 @@ static void dashboard_update(void *context,uint32_t tick)
 {
     const dashboard_context_t *d=context;
     if(d->page==DIAGNOSTICS_PAGE)gmr_explorer_view_update(tick);
-#if CONFIG_HMI_ENABLE_WATER && CONFIG_HMI_LIVE_TELEMETRY_ONLY && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
-    if(d->page==WATER_PAGE)refresh_water(false);
+#if CONFIG_HMI_ENABLE_WATER && (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_MAIN_VALVE_CONTROL) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    if(d->page==WATER_PAGE){
+        refresh_water(false);
+#if CONFIG_HMI_MAIN_VALVE_CONTROL
+        static uint32_t last_poll;
+        if(tick-last_poll>=250){
+            last_poll=tick;
+            water_overview_poll_valve();
+        }
+#endif
+    }
 #endif
 }
 static void dashboard_deactivate(void *context)

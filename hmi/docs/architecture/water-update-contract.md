@@ -52,11 +52,31 @@ Synthetic complete example for host tests only
 {"v":1,"flow_lpm":0,"total_m3":5,"today_m3":null,"month_m3":null,"year_m3":null,"mechroom_leak":false,"main_valve_relay":"off","filter1_volume_l":325,"filter1_age_days":40,"filter1_volume_pct":32.5,"filter1_age_pct":40,"filter2_volume_l":800,"filter2_age_days":null,"filter2_volume_pct":80,"filter2_age_pct":null,"filter3_volume_l":970,"filter3_age_days":70,"filter3_volume_pct":97,"filter3_age_pct":70}
 ```
 
+## Optional Water v1 status fields
+
+The snapshot can report protection and the grouped leak alarm.
+These fields are optional scalars. A missing, null or invalid value clears
+that field. They never supply physical position.
+
+| Key | JSON type | Meaning |
+| --- | --- | --- |
+| `main_valve_protection` | string | `armed` (red) or `disarmed` from the HA protection sensor |
+| `main_valve_dry_run` | boolean | True for simulation, false for live, otherwise mode unknown |
+| `main_valve_gateway_ready` | boolean | Controller has fresh gateway evidence |
+| `main_valve_gateway_locked` | boolean | Actual gateway lock feedback |
+| `main_valve_gateway_lock_pending` | boolean | Lock confirmation pending |
+| `main_valve_open_pending` | boolean | Protected opening pending |
+| `main_valve_open_permitted` | boolean | Physical reset eligibility only |
+| `main_valve_hmi_open_permitted` | boolean | Dedicated MQTT panel may start a hold, subject to independent controller checks |
+| `main_valve_leak` | boolean | Grouped leak alarm, true for wet, separate from the mechanical room |
+| `softener_state` | string | `online`, `offline`, `regenerating`, `holiday` or `fault` from fresh device status |
+
+Copy these booleans from the protection sensor attributes using the key without `main_valve_`. Publish null for unavailable or unverified values. Missing, null and non-boolean scalar values leave the corresponding flag unknown. Old publishers keep their meter readings but cannot authorize a command. Held readings clear all guard fields. The panel ignores legacy `main_valve_lock` and latch metadata. Neither Disarmed nor a true eligibility flag allows ON. See [gateway policy](gateway-relay.md).
+
 ## Optional softener telemetry
 
 These flat v1 fields are optional. Missing, null and invalid scalar readings
-clear only the affected value. Zero and false are valid. A stale Water frame
-clears the softener together with the other readings after 30 seconds.
+clear only the affected value. Zero and false are valid. The live status clears as soon as the Water frame is held.
 
 | Key | JSON type | Meaning |
 | --- | --- | --- |
@@ -86,11 +106,15 @@ Example with synthetic readings
 
 All seven keys are required once. The version is integer 1. Five non-negative finite JSON numbers or null represent flow (L/min), cumulative volume and consumption for the local calendar day, month and year (m³). HA owns the boundaries. The first periods may be partial. A null value clears only that reading. The separate mechanical-room water detector is true (wet), false (dry) or null (unknown). There is no fallback to another key. Optional main_valve_relay strings "on" and "off" indicate only relay state. All other values and missing or stale input show UNKNOWN. Additional scalar metadata is ignored. Relay commands never represent valve feedback. The regulator setting is independent of telemetry.
 
-Optional `main_valve_position` accepts physical feedback only (`"open"` or `"closed"`). Missing, unknown or expired feedback falls back to the relay label. A closed valve greys the downstream pipe and equipment. Positive measured flow with closed feedback shows a red conflict and preserves the flow reading. Zero flow alone leaves the supply coloured.
+Optional `main_valve_position` accepts physical feedback only (`"open"` or `"closed"`). Missing, unknown or expired feedback falls back to the relay label. A live OFF relay or closed position greys the downstream pipe and equipment. This is a supply indication only. Positive measured flow during shutoff shows a red conflict and preserves the reading. With the supply active, positive measured flow animates the pipe. Zero flow alone leaves the supply coloured.
 
-The fragment assembler uses the existing 2048-byte JSON buffer. A malformed complete snapshot clears the readings. Retained messages cannot refresh them. After 30 seconds without a valid replacement the UI hides the readings, stops flow indication and shows unknown leak status. Link loss invalidates the snapshot immediately. Each accepted snapshot replaces the previous one atomically via the GMR Water data port. Only the active view renders changes. The port does not expose a writable register or a valve command.
+The fragment assembler uses the existing 2048-byte JSON buffer. A malformed complete snapshot clears the readings. Retained messages cannot refresh them. After 15 seconds or link loss the UI stops flow indication, hides relay and protection feedback and shows unknown leak status. The [display policy](display-freshness.md) holds numeric values through 60 seconds. Each accepted snapshot replaces the previous one atomically via the GMR Water data port. Only the active view renders changes. The port does not expose a writable register or a valve command.
 
 For verification, check HMI_WATER subscription and accepted count in the local UART log. Valid bits 1, 2, 4, 8 and 16 correspond to flow, total, day, month and year. Leak codes 0, 1 and 2 mean unknown, dry and wet. Compare the panel to the same HA readings. Exercise stale, wet and invalid samples in host tests only.
+
+The [optional main valve controller](../../receiver/README.md) uses a separate
+action request topic. It never writes to the telemetry topic. Relay feedback
+comes only from a new snapshot. The separate [direct gateway profile](gateway-relay.md) uses Water for controller and gateway status and a dedicated topic for relay feedback.
 
 ## Physical cartridge labels
 
@@ -99,7 +123,7 @@ The optional build settings `HMI_WATER_FILTER_1`, `HMI_WATER_FILTER_2` and
 ASCII labels of up to ten characters and check they fit at 800 × 480.
 For example, the build setting `20 micron` displays as `20 µm`.
 Recognised live cartridge models take precedence over local labels.
-PP50M20BB, PP5M20BB and BL20BB display as 50 �m, 5 �m and Carbon respectively.
+PP50M20BB, PP5M20BB and BL20BB display as 50 µm, 5 µm and Carbon respectively.
 With missing or stale telemetry the local label remains visible if configured.
 Otherwise only the position is shown.
 The live view signals stale data below the meter and keeps the leak warning

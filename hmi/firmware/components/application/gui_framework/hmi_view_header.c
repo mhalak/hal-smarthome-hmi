@@ -112,6 +112,21 @@ static void draw_wifi(lv_event_t *event)
     }
 }
 
+void hmi_view_header_set_age(hmi_view_header_connectivity_t *s,unsigned seconds)
+{
+    if(!s || !s->age || seconds==s->age_seconds)return;
+    s->age_seconds=seconds;
+    const bool warning=seconds>=15;
+    const bool offline=seconds>60;
+    const int32_t line=lv_font_get_line_height(&lv_font_montserrat_12);
+    lv_obj_set_y(s->mqtt,warning?4:(HMI_VIEW_HEADER_HEIGHT-line)/2);
+    show_when(s->age,warning);
+    if(!warning)return;
+    lv_obj_set_style_text_color(s->age,lv_color_hex(offline?0xFF5858:0xFFB547),0);
+    if(offline)lv_label_set_text(s->age,"OFFLINE");
+    else lv_label_set_text_fmt(s->age,"LAST %us",seconds);
+}
+
 void hmi_view_header_set_connectivity(hmi_view_header_connectivity_t *status, hmi_wifi_level_t level, bool mqtt)
 {
     if (!status) return;
@@ -148,6 +163,10 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
             actions->connectivity->level = HMI_WIFI_HIDDEN;
             lv_obj_add_event_cb(wifi, draw_wifi, LV_EVENT_DRAW_MAIN, actions->connectivity);
             actions->connectivity->mqtt = header_label(header, LV_SYMBOL_REFRESH " MQTT", ONLINE, &lv_font_montserrat_12, 80);
+            actions->connectivity->age=header_label(header,"",DIM,&lv_font_montserrat_12,80);
+            actions->connectivity->age_seconds=0;
+            lv_obj_set_y(actions->connectivity->age,23);
+            show_when(actions->connectivity->age,false);
             hmi_view_header_set_connectivity(actions->connectivity, HMI_WIFI_HIDDEN, false);
         }
         const int32_t slot = 80;

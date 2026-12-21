@@ -124,7 +124,7 @@ static bool init(void *context)
     ESP_LOGI(TAG,"LCD and touch initialized");
     esp_lv_adapter_config_t config=ESP_LV_ADAPTER_DEFAULT_CONFIG();
     config.task_stack_size=12*1024;
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     /* Communication Settings commits NVS on the LVGL task. Flash writes
      * disable the PSRAM cache, so that task needs an internal stack. */
     config.stack_in_psram=false;
@@ -147,19 +147,19 @@ static bool init(void *context)
     display_config.profile.use_psram=true;
     hmi_startup_trace(HMI_TRACE_GFX_DISPLAY_REGISTER);
     ESP_LOGI(TAG,"Register LVGL display");
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_LCD_RGB_ISR_IRAM_SAFE
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) && CONFIG_LCD_RGB_ISR_IRAM_SAFE
     /* The adapter allocates its RGB callback context with calloc. The IRAM-safe
      * driver requires internal RAM for that context. Framebuffers still use
      * the explicit PSRAM capabilities in the display profile. */
     heap_caps_malloc_extmem_enable(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL);
 #endif
     lv_display_t *display=esp_lv_adapter_register_display(&display_config);
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_LCD_RGB_ISR_IRAM_SAFE
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) && CONFIG_LCD_RGB_ISR_IRAM_SAFE
     heap_caps_malloc_extmem_enable(0);
 #endif
     if(!display){ESP_LOGE(TAG,"LVGL display registration failed");return false;}
     /* Registered before the adapter task starts, so no event can race the setup. */
-#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS == 25
+#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) && CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS == 25
     /* The default 33 ms refresh caps the 25 ms Energy flow at 30 FPS.
      * Leave input polling and LVGL's global animation timer unchanged. */
     lv_timer_t *refresh=lv_display_get_refr_timer(display);

@@ -4,7 +4,7 @@
 /* ESP-IDF service around the CommunicationAdapter: loads settings from NVS, starts the
  * one configured transport driver and exposes the canonical data. Compiled into every
  * firmware build, but it does nothing unless CONFIG_HMI_COMM_ENABLE is set AND the
- * installation is assigned in storage. It only receives telemetry. */
+ * installation is assigned in storage. See comm_actions.h for optional outbound requests. */
 #include <stddef.h>
 
 #include "communication_types.h"

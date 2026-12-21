@@ -50,6 +50,7 @@ bool hmi_popup_visible(const hmi_popup_t *p)
 
 void hmi_popup_close(hmi_popup_t *p)
 {
+    if(hmi_popup_visible(p) && p->on_close)p->on_close();
     if(p->overlay)visible(p->overlay,false);
 }
 
@@ -121,6 +122,53 @@ void hmi_popup_create(hmi_popup_t *p,lv_obj_t *parent,const lv_font_t *font,void
     lv_obj_set_width(p->action,184);
     lv_obj_set_style_text_align(p->action,LV_TEXT_ALIGN_CENTER,0);
     lv_obj_center(p->action);
+}
+
+static void run_command(lv_event_t *event)
+{
+    hmi_popup_t *p=lv_event_get_user_data(event);
+    if(!hmi_popup_visible(p))return;
+    for(unsigned i=0;i<HMI_POPUP_COMMANDS;i++){
+        lv_obj_t *button=p->commands[i].button;
+        if(lv_event_get_target(event)!=button || !p->commands[i].press ||
+           lv_obj_has_state(button,LV_STATE_DISABLED))continue;
+        if(p->on_input)p->on_input();
+        p->commands[i].press();
+        return;
+    }
+}
+
+static void bind_commands(hmi_popup_t *p,const hmi_popup_config_t *cfg)
+{
+    const bool paired=cfg->commands[0].caption && cfg->commands[1].caption;
+    visible(p->footer,paired || cfg->disabled_action);
+    visible(lv_obj_get_parent(p->action),!paired);
+    for(unsigned i=0;i<HMI_POPUP_COMMANDS;i++){
+        lv_obj_t *b=p->commands[i].button;
+        const bool present=paired && cfg->commands[i].caption;
+        p->commands[i].press=present?cfg->commands[i].press:NULL;
+        if(!present){
+            if(b)visible(b,false);
+            continue;
+        }
+        if(!b){
+            b=p->commands[i].button=lv_button_create(p->footer);
+            lv_obj_remove_style_all(b);
+            lv_obj_set_style_radius(b,9,0);
+            lv_obj_set_style_bg_opa(b,LV_OPA_COVER,0);
+            lv_obj_set_style_bg_opa(b,LV_OPA_40,LV_STATE_DISABLED);
+            lv_obj_set_style_bg_opa(b,LV_OPA_70,LV_STATE_PRESSED);
+            p->commands[i].caption=label(b,&lv_font_montserrat_16);
+            lv_obj_center(p->commands[i].caption);
+            lv_obj_add_event_cb(b,run_command,LV_EVENT_CLICKED,p);
+        }
+        lv_obj_set_size(b,cfg->commands[2].caption?100:136,48);
+        visible(b,true);
+        lv_obj_set_style_bg_color(b,lv_color_hex(cfg->commands[i].color),0);
+        text(p->commands[i].caption,cfg->commands[i].caption,p->commands[i].press?TEXT:MUTED);
+        if(p->commands[i].press)lv_obj_remove_state(b,LV_STATE_DISABLED);
+        else lv_obj_add_state(b,LV_STATE_DISABLED);
+    }
 }
 
 static void bind_range(hmi_popup_slot_t *slot,const hmi_popup_row_t *row,uint32_t color)
@@ -195,7 +243,7 @@ void hmi_popup_show(hmi_popup_t *p,const hmi_popup_config_t *config)
     visible(p->alert,config->alert!=NULL);
     text(p->action,config->disabled_action,TEXT);
     text(p->hint,config->footer_hint,MUTED);
-    visible(p->footer,config->disabled_action!=NULL);
+    bind_commands(p,config);
     const size_t count=hmi_popup_row_count(config);
     const unsigned width=config->name_width && config->name_width<=220?config->name_width:145;
     for(size_t i=0;i<count;i++)bind_row(p->body,&p->slots[i],&config->rows[i],width);

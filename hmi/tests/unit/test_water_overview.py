@@ -94,7 +94,10 @@ int main(void){
     assert(water_path(WATER_VALVE_CLOSED,zero)==WATER_ISOLATED);
     assert(water_path(WATER_VALVE_CLOSED,flow)==WATER_CONFLICT);
     assert(water_path(WATER_VALVE_OPEN,flow)==WATER_FLOWING);
+    assert(water_path(WATER_RELAY_OFF,zero)==WATER_ISOLATED);
+    assert(water_path(WATER_RELAY_OFF,flow)==WATER_CONFLICT);
     flow.state=WATER_STALE;
+    assert(water_path(WATER_RELAY_OFF,flow)==WATER_ISOLATED);
     assert(water_path(WATER_VALVE_UNKNOWN,flow)==WATER_IDLE);
     return 0;
 }

@@ -5,7 +5,7 @@
 #include <stdint.h>
 
 /* Zero-initialise the config. Unused rows terminate the list. */
-enum { HMI_POPUP_MAX_ROWS=10 };
+enum { HMI_POPUP_MAX_ROWS=10, HMI_POPUP_COMMANDS=3 };
 typedef enum {
     HMI_POPUP_END, HMI_POPUP_FIELD, HMI_POPUP_SECONDARY, HMI_POPUP_RANGE, HMI_POPUP_NOTE
 } hmi_popup_kind_t;
@@ -25,6 +25,11 @@ typedef struct {
     uint32_t alert_color;
     unsigned name_width;  /* Optional, pixels. */
     const char *disabled_action, *footer_hint;
+    struct {
+        const char *caption;
+        uint32_t color;
+        void (*press)(void); /* NULL means disabled. */
+    } commands[HMI_POPUP_COMMANDS];
     hmi_popup_row_t rows[HMI_POPUP_MAX_ROWS];
 } hmi_popup_config_t;
 

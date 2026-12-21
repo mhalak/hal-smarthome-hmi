@@ -8,3 +8,4 @@ void water_overview_snapshot(const gmr_water_t *water);
 void water_overview_create(lv_obj_t *parent);
 void water_overview_render(const water_display_data_t *data);
 void water_overview_close_details(void);
+void water_overview_poll_valve(void);

@@ -13,6 +13,7 @@ extern "C" {
 
 /* The adapter is not thread safe: every call into it goes through this lock. */
 void comm_service_lock(void);
+bool comm_service_try_valve_lock(void);
 void comm_service_unlock(void);
 uint64_t comm_service_now_ms(void);
 bool comm_service_manifest_enabled(void);

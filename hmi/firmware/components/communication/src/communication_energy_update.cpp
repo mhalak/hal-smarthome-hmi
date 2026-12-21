@@ -106,6 +106,15 @@ public:
     bool softener_field(const char *key,size_t len,gmr_softener_t &s)
     {
         if(peek('{') || peek('['))return false;
+        if(equal(key,len,"state")){
+            if(literal("\"online\""))s.status=GMR_SOFT_ONLINE;
+            else if(literal("\"offline\""))s.status=GMR_SOFT_OFFLINE;
+            else if(literal("\"regenerating\""))s.status=GMR_SOFT_REGENERATING;
+            else if(literal("\"holiday\""))s.status=GMR_SOFT_HOLIDAY;
+            else if(literal("\"fault\""))s.status=GMR_SOFT_FAULT;
+            else return capture(2,nullptr);
+            return true;
+        }
         if(equal(key,len,"regen_enabled") || equal(key,len,"holiday")){
             auto &flag=equal(key,len,"holiday")?s.holiday:s.enabled;
             if(literal("true"))flag=GMR_SOFT_ON;
@@ -157,6 +166,37 @@ public:
                 if(literal("true"))out.leak=GMR_WATER_WET;
                 else if(literal("false"))out.leak=GMR_WATER_DRY;
                 else if(!literal("null"))return false;
+                return true;
+            }
+            if(equal(key,len,"main_valve_protection")){
+                if(literal("\"armed\""))out.protection=GMR_PROTECTION_ARMED;
+                else if(literal("\"disarmed\""))out.protection=GMR_PROTECTION_DISARMED;
+                else return !peek('{') && !peek('[') && capture(2,nullptr);
+                return true;
+            }
+            if(equal(key,len,"main_valve_dry_run")){
+                if(literal("true"))out.dry_run=true;
+                else if(!literal("false"))return !peek('{') && !peek('[') && capture(2,nullptr);
+                out.dry_run_known=true;
+                return true;
+            }
+            gmr_guard_flag_t *flag=nullptr;
+            if(equal(key,len,"main_valve_gateway_ready"))flag=&out.gateway.ready;
+            else if(equal(key,len,"main_valve_gateway_locked"))flag=&out.gateway.locked;
+            else if(equal(key,len,"main_valve_gateway_lock_pending"))flag=&out.gateway.lock_pending;
+            else if(equal(key,len,"main_valve_open_pending"))flag=&out.gateway.open_pending;
+            else if(equal(key,len,"main_valve_open_permitted"))flag=&out.gateway.open_permitted;
+            else if(equal(key,len,"main_valve_hmi_open_permitted"))flag=&out.gateway.hmi_open_permitted;
+            if(flag){
+                if(literal("true"))*flag=GMR_GUARD_YES;
+                else if(literal("false"))*flag=GMR_GUARD_NO;
+                else return !peek('{') && !peek('[') && capture(2,nullptr);
+                return true;
+            }
+            if(equal(key,len,"main_valve_leak")){
+                if(literal("true"))out.group_leak=GMR_WATER_WET;
+                else if(literal("false"))out.group_leak=GMR_WATER_DRY;
+                else return !peek('{') && !peek('[') && capture(2,nullptr);
                 return true;
             }
             if(equal(key,len,"main_valve_position")){

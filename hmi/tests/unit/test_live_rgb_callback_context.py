@@ -25,7 +25,7 @@ class LiveRgbCallbackContext(unittest.TestCase):
 
     def test_display_registration_runs_internal_first(self):
         text = PORT.read_text()
-        guard = r"#if CONFIG_HMI_LIVE_TELEMETRY_ONLY && CONFIG_LCD_RGB_ISR_IRAM_SAFE"
+        guard = re.escape("#if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) && CONFIG_LCD_RGB_ISR_IRAM_SAFE")
         pattern = (guard + r".*?heap_caps_malloc_extmem_enable\(CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL\);"
                    r".*?#endif\s*lv_display_t \*display=esp_lv_adapter_register_display\(&display_config\);\s*"
                    + guard + r"\s*heap_caps_malloc_extmem_enable\(0\);\s*#endif")

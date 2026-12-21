@@ -8,7 +8,7 @@ set(app_sources
     "vrf/vrf_overview.c" "cabinet/cabinet_overview.c"
     "climate_shared/indoor_zone_view.c" "climate_shared/climate_gmr.c"
 )
-if(CONFIG_HMI_LIVE_TELEMETRY_ONLY)
+if(CONFIG_HMI_LIVE_TELEMETRY_ONLY OR CONFIG_HMI_GATEWAY_VALVE)
     list(APPEND app_sources "settings/connection_view.c")
 endif()
 if(CONFIG_HMI_DEVELOPMENT_SIMULATOR)

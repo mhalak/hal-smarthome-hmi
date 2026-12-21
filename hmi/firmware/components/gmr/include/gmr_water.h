@@ -1,12 +1,13 @@
 #pragma once
 #include <stdint.h>
+#include <stdbool.h>
 #ifdef __cplusplus
 extern "C" {
 #endif
 /* One coherent, read-only snapshot. A clear validity bit is never zero consumption. */
 enum { GMR_WATER_FLOW=1, GMR_WATER_TOTAL=2, GMR_WATER_DAY=4, GMR_WATER_MONTH=8, GMR_WATER_YEAR=16 };
 typedef enum { GMR_WATER_UNKNOWN, GMR_WATER_DRY, GMR_WATER_WET } gmr_water_leak_t;
-typedef enum { GMR_WATER_WAITING, GMR_WATER_LIVE, GMR_WATER_STALE, GMR_WATER_INVALID } gmr_water_state_t;
+typedef enum { GMR_WATER_WAITING, GMR_WATER_LIVE, GMR_WATER_STALE, GMR_WATER_INVALID, GMR_WATER_HELD } gmr_water_state_t;
 typedef enum { GMR_RELAY_UNKNOWN, GMR_RELAY_OFF, GMR_RELAY_ON } gmr_relay_t;
 typedef enum { GMR_VALVE_UNKNOWN, GMR_VALVE_OPEN, GMR_VALVE_CLOSED } gmr_valve_position_t;
 enum { GMR_FILTER_VOLUME=1, GMR_FILTER_AGE=2, GMR_FILTER_LITRES=4, GMR_FILTER_DAYS=8,
@@ -23,23 +24,88 @@ enum {
     GMR_SOFT_PROGRESS=16, GMR_SOFT_ADDED=32, GMR_SOFT_REFILL=64
 };
 typedef enum { GMR_SOFT_UNKNOWN, GMR_SOFT_OFF, GMR_SOFT_ON } gmr_soft_flag_t;
+typedef enum { GMR_SOFT_NO_STATUS, GMR_SOFT_ONLINE, GMR_SOFT_OFFLINE, GMR_SOFT_REGENERATING,
+               GMR_SOFT_HOLIDAY, GMR_SOFT_FAULT } gmr_soft_status_t;
 typedef struct {
+    gmr_soft_status_t status;
     double salt_pct, available_l, flow_lpm, regen_days, regen_pct, added_kg, refill_days;
     gmr_soft_flag_t enabled, holiday;
     uint8_t valid;
 } gmr_softener_t;
+typedef enum { GMR_PROTECTION_UNKNOWN, GMR_PROTECTION_ARMED, GMR_PROTECTION_DISARMED } gmr_protection_t;
+typedef enum { GMR_GUARD_UNKNOWN, GMR_GUARD_NO, GMR_GUARD_YES } gmr_guard_flag_t;
 typedef struct {
+    gmr_guard_flag_t ready,locked,lock_pending,open_pending,open_permitted,hmi_open_permitted;
+} gmr_valve_gateway_t;
+typedef struct {
+    gmr_protection_t protection;
+    bool dry_run,dry_run_known;
+    gmr_valve_gateway_t gateway;
+    gmr_water_leak_t group_leak;
     gmr_relay_t relay;
     gmr_valve_position_t position;
     double flow_lpm,total_m3,today_m3,month_m3,year_m3;
     uint32_t valid,revision;
     gmr_water_leak_t leak;
     gmr_water_state_t state;
+    uint64_t received_ms;
     gmr_water_filter_t filters[3];
     gmr_softener_t softener;
 } gmr_water_t;
 void gmr_water_store(const gmr_water_t *sample,uint64_t now_ms);
 gmr_water_t gmr_water_read(uint64_t now_ms);
+/* Loss revokes authority at once. The presentation reader may still show
+ * historical consumption, never an old dry indication or relay position. */
+void gmr_water_disconnect(void);
+gmr_water_t gmr_water_display_read(uint64_t now_ms);
+/* The Water publisher owns protection. Relay feedback only describes power. */
+static inline bool gmr_water_all_dry(const gmr_water_t *w)
+{
+    return w->leak==GMR_WATER_DRY && w->group_leak==GMR_WATER_DRY;
+}
+static inline bool gmr_water_gateway_idle(const gmr_water_t *w)
+{
+    return w->state==GMR_WATER_LIVE && w->dry_run_known &&
+           w->gateway.ready==GMR_GUARD_YES && w->gateway.lock_pending==GMR_GUARD_NO &&
+           w->gateway.open_pending==GMR_GUARD_NO;
+}
+/* Opening belongs exclusively to the protection controller. Neither a dry
+ * sensor nor an eligible physical button grants the panel an ON command. */
+static inline bool gmr_water_can_stop(const gmr_water_t *w)
+{
+    return gmr_water_gateway_idle(w) && !w->dry_run && w->protection==GMR_PROTECTION_DISARMED &&
+           w->gateway.locked==GMR_GUARD_NO && w->gateway.open_permitted==GMR_GUARD_NO;
+}
+static inline bool gmr_water_reset_context(const gmr_water_t *w)
+{
+    return gmr_water_gateway_idle(w) && w->gateway.locked==GMR_GUARD_YES &&
+           gmr_water_all_dry(w) && w->relay==GMR_RELAY_OFF && w->position!=GMR_VALVE_OPEN &&
+           (w->valid&GMR_WATER_FLOW) && w->flow_lpm==0;
+}
+static inline bool gmr_water_physical_ready(const gmr_water_t *w)
+{
+    return gmr_water_reset_context(w) && !w->dry_run && w->protection==GMR_PROTECTION_ARMED &&
+           w->gateway.open_permitted==GMR_GUARD_YES;
+}
+static inline bool gmr_water_simulation(const gmr_water_t *w)
+{
+    return gmr_water_reset_context(w) && w->dry_run && w->gateway.open_permitted==GMR_GUARD_NO;
+}
+static inline bool gmr_water_can_disarm(const gmr_water_t *w)
+{
+    return gmr_water_simulation(w) && w->protection==GMR_PROTECTION_ARMED;
+}
+/* The panel can request a guarded reset, never a raw ON. The controller
+ * independently verifies the gesture and the actual installation. */
+static inline bool gmr_water_live_request(const gmr_water_t *w)
+{
+    return gmr_water_physical_ready(w) && w->gateway.hmi_open_permitted==GMR_GUARD_YES;
+}
+static inline int gmr_water_control_fresh(const gmr_water_t *w,uint64_t now_ms)
+{
+    return w && w->state==GMR_WATER_LIVE && now_ms>=w->received_ms &&
+           now_ms-w->received_ms<15000;
+}
 #ifdef __cplusplus
 }
 #endif
