@@ -61,7 +61,6 @@ that field. They never supply physical position.
 | Key | JSON type | Meaning |
 | --- | --- | --- |
 | `main_valve_protection` | string | `armed` (red) or `disarmed` from the HA protection sensor |
-| `main_valve_dry_run` | boolean | True for simulation, false for live, otherwise mode unknown |
 | `main_valve_gateway_ready` | boolean | Controller has fresh gateway evidence |
 | `main_valve_gateway_locked` | boolean | Actual gateway lock feedback |
 | `main_valve_gateway_lock_pending` | boolean | Lock confirmation pending |

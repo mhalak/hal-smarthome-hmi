@@ -2,6 +2,7 @@
 #define _RGB_LCD_H_
 
 #include <stdint.h>
+#include <stdbool.h>
 
 #include "driver/gpio.h"
 #include "driver/i2c.h"
@@ -68,5 +69,7 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
                                           esp_lcd_touch_handle_t *touch_handle);
 
 esp_err_t waveshare_rgb_lcd_backlight_on(void);
+/* After startup only. The GUI thread owns all runtime CH422G writes. */
+esp_err_t waveshare_rgb_lcd_set_backlight(bool enabled);
 
 #endif

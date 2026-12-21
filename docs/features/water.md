@@ -37,11 +37,11 @@ Home Assistant supplies the calendar boundaries. The panel replaces the entire s
 - **Wet** means the detector reported water. The snapshot does not explain the cause or confirm a protective action.
 - **Unknown** means the panel cannot establish the state. Check freshness before drawing conclusions.
 
-The optional relay reports on or off. Confirming valve travel requires independent position feedback. The standard builds are read-only. The [commissioned profile](../../hmi/docs/architecture/gateway-relay.md) shows protection, mode, gateway status and physical reset eligibility separately. **Disarmed** can coexist with a locked gateway. Unknown or expired telemetry blocks control.
+The optional relay reports on or off. Confirming valve travel requires independent position feedback. The standard builds are read-only. The [commissioned profile](../../hmi/docs/architecture/gateway-relay.md) shows protection, gateway status and physical reset eligibility separately. **Disarmed** can coexist with a locked gateway. Unknown or expired telemetry blocks control.
 
 **ON** stays disabled. For an armed valve, **Open valve** appears when the controller advertises panel eligibility. Hold it continuously until the request is sent. The broker must restrict publishing to the dedicated panel account. The request-only development profile uses plain MQTT on a private network. AppDaemon checks the gesture and fresh safety readings before deciding. The physical button remains independent. **OFF** requires a commissioned close route, fresh live data and a ready unlocked gateway with protection disarmed and no outstanding operation.
 
-In **Dry run**, an armed controller can accept a simulated **Disarm** after five seconds of continuous touch. Release early or slide away to cancel. A leak, unknown sensor, open valve feedback, relay other than OFF, missing or positive flow, or incomplete gateway data blocks simulation. **Simulated** describes the protection state only. It never indicates that water was restored.
+Hold **Open valve** for five seconds. The controller checks the gesture and the relay feedback. The panel requires both a matching confirmation and current Water telemetry. A timeout does not tell you the physical valve position.
 
 ## When Water stops updating
 

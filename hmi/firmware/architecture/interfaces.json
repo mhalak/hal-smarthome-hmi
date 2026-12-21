@@ -295,9 +295,22 @@
       "issue": "#51",
       "headers": [
         "gmr/include/gmr_data.h",
-        "gmr/include/gmr_water.h"
+        "gmr/include/gmr_water.h",
+        "gmr/include/gmr_presence.h"
       ],
       "operations": [
+        {
+          "name": "gmr_presence_store",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_presence_read",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_presence_invalidate",
+          "state": "IMPLEMENTED"
+        },
         {
           "name": "gmr_water_store",
           "state": "IMPLEMENTED"
@@ -1278,6 +1291,10 @@
       ],
       "operations": [
         {
+          "name": "graphics_bind_backlight",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "graphics_start",
           "state": "IMPLEMENTED"
         },
@@ -1326,6 +1343,10 @@
       "operations": [
         {
           "name": "waveshare_esp32_s3_rgb_lcd_init",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "waveshare_rgb_lcd_set_backlight",
           "state": "IMPLEMENTED"
         },
         {

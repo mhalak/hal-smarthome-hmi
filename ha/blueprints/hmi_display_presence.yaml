@@ -1,0 +1,73 @@
+blueprint:
+  name: SmartHouse HMI area presence
+  description: Map one Home Assistant area to its motion or occupancy sensors. Use one automation per area.
+  domain: automation
+  input:
+    room_area:
+      name: Display area
+      selector:
+        area: {}
+    room_sensors:
+      name: Motion or occupancy sensors in this area
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+              device_class: motion
+            - domain: binary_sensor
+              device_class: occupancy
+            - domain: binary_sensor
+              device_class: presence
+
+mode: queued
+max: 10
+trigger:
+  - platform: state
+    entity_id: !input room_sensors
+    to: null
+  - platform: time_pattern
+    seconds: "/15"
+  - platform: homeassistant
+    event: start
+variables:
+  room: !input room_area
+  sensors: !input room_sensors
+  reading: >-
+    {% set members = area_entities(room) if room in areas() else [] %}
+    {% set ns = namespace(unknown=not sensors, active=false) %}
+    {% for entity in sensors %}
+      {% set changed = trigger is defined and trigger.platform == 'state' and trigger.entity_id == entity %}
+      {% set value = (trigger.to_state.state if trigger.to_state is not none else 'unknown') if changed else states(entity) %}
+      {% if entity not in members or state_attr(entity, 'device_class') not in ['motion','occupancy','presence'] or value not in ['on','off'] %}
+        {% set ns.unknown = true %}
+      {% elif value == 'on' %}
+        {% set ns.active = true %}
+      {% endif %}
+    {% endfor %}
+    {{ 'unknown' if ns.unknown else 'on' if ns.active else 'off' }}
+action:
+  - choose:
+      - conditions: "{{ reading == 'on' }}"
+        sequence:
+          - service: mqtt.publish
+            data:
+              topic: "hmi/display/presence/{{ room }}"
+              qos: 0
+              retain: false
+              payload: '{"v":1,"occupied":true}'
+      - conditions: "{{ reading == 'off' }}"
+        sequence:
+          - service: mqtt.publish
+            data:
+              topic: "hmi/display/presence/{{ room }}"
+              qos: 0
+              retain: false
+              payload: '{"v":1,"occupied":false}'
+    default:
+      - service: mqtt.publish
+        data:
+          topic: "hmi/display/presence/{{ room }}"
+          qos: 0
+          retain: false
+          payload: '{"v":1,"occupied":null}'

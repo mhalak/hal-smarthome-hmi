@@ -1,5 +1,6 @@
 #include "graphics_port.h"
 #include "graphics_lifecycle.h"
+#include "display_touch_gate.h"
 #include "waveshare_rgb_lcd_port.h"
 #include "hmi_startup_trace.h"
 #include "esp_lv_adapter.h"
@@ -20,6 +21,52 @@ static const char *TAG="graphics";
 #define HMI_TEAR_MODE ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL
 #endif
 static graphics_status_t state=GRAPHICS_NOT_STARTED;
+
+static lv_indev_t *touch_input;
+static lv_indev_read_cb_t read_touch;
+static graphics_light_fn request_light;
+static display_touch_gate_t touch_gate;
+static bool dark, uncertain;
+static uint64_t retry_ms;
+
+static void read_with_wake(lv_indev_t *input, lv_indev_data_t *data)
+{
+    read_touch(input, data);
+    if (display_consume_touch(&touch_gate, dark || uncertain,
+                              data->state == LV_INDEV_STATE_PRESSED,
+                              (uint64_t)esp_timer_get_time() / 1000)) {
+        data->state = LV_INDEV_STATE_RELEASED;
+    }
+}
+
+static void refresh_backlight(lv_timer_t *timer)
+{
+    (void)timer;
+    const uint64_t now = (uint64_t)esp_timer_get_time() / 1000;
+    const bool lit = request_light(now) || display_touch_active(&touch_gate, now);
+    if ((!uncertain && lit == !dark) || now < retry_ms) return;
+    const esp_err_t result = waveshare_rgb_lcd_set_backlight(lit);
+    if (result != ESP_OK) {
+        if (!uncertain) ESP_LOGW(TAG, "HMI_DISPLAY backlight=retry");
+        uncertain = true;
+        retry_ms = now + 1000;
+        return;
+    }
+    uncertain = false;
+    dark = !lit;
+    ESP_LOGI(TAG, "HMI_DISPLAY backlight=%s", lit ? "on" : "off");
+}
+
+bool graphics_bind_backlight(graphics_light_fn requested)
+{
+    if (!requested || !touch_input || request_light) return false;
+    read_touch = lv_indev_get_read_cb(touch_input);
+    if (!read_touch || !lv_timer_create(refresh_backlight, 100, NULL)) return false;
+    request_light = requested;
+    lv_indev_set_read_cb(touch_input, read_with_wake);
+    return true;
+}
+
 /* Display statistics. Written only from the LVGL refresh callbacks (render thread);
  * the spinlock covers the short copies, never any rendering. */
 static graphics_perf_t perf;
@@ -181,7 +228,8 @@ static bool init(void *context)
     esp_lv_adapter_touch_config_t touch_config=ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(display,touch);
     hmi_startup_trace(HMI_TRACE_GFX_TOUCH_REGISTER);
     ESP_LOGI(TAG,"Register LVGL touch");
-    if(!esp_lv_adapter_register_touch(&touch_config)){
+    touch_input = esp_lv_adapter_register_touch(&touch_config);
+    if(!touch_input){
         ESP_LOGE(TAG,"LVGL touch registration failed");
         return false;
     }

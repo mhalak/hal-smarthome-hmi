@@ -94,12 +94,19 @@ static esp_err_t waveshare_esp32_s3_touch_reset(void)
 
 esp_err_t waveshare_rgb_lcd_backlight_on(void)
 {
-    uint8_t write_buf = 0x1E;
-
     hmi_startup_trace(HMI_TRACE_BSP_BACKLIGHT_ENABLE);
     ESP_ERROR_CHECK(i2c_master_init_if_needed());
     ESP_ERROR_CHECK(ch422g_init_for_output());
-    return i2c_master_write_to_device(I2C_MASTER_NUM, 0x38, &write_buf, 1, I2C_MASTER_TIMEOUT_MS / portTICK_PERIOD_MS);
+    return waveshare_rgb_lcd_set_backlight(true);
+}
+
+esp_err_t waveshare_rgb_lcd_set_backlight(bool enabled)
+{
+    /* Rev 1.2: preserve the boot levels for touch reset, LCD reset,
+     * SD deselect and USB routing. Toggle only EXIO2 (DISP). */
+    const uint8_t steady = 0x1E;
+    const uint8_t outputs = enabled ? steady : (steady & ~(1u << 2));
+    return i2c_master_write_to_device(I2C_MASTER_NUM, 0x38, &outputs, 1, pdMS_TO_TICKS(40));
 }
 
 esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_mode,

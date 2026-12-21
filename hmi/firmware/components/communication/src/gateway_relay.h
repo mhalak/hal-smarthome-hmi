@@ -7,7 +7,7 @@
 typedef struct {
     bool subscribed, known, on;
     bool holding, release_pending;
-    bool result_ready, live_channel, panel_button, live_button, receipt;
+    bool result_ready, receipt;
     bool request_only;
     /* Keep a single overlapping sample while MQTT finishes its current poll.
      * Release has a separate slot so it can always cancel an incomplete hold. */
@@ -26,13 +26,10 @@ void gateway_water(gateway_relay_t *r, const gmr_water_t *water, bool retained, 
 bool gateway_queue(gateway_relay_t *r, const gmr_water_t *water, comm_action_t command, uint64_t now);
 const char *gateway_take(gateway_relay_t *r, const gmr_water_t *water, uint64_t now);
 
-#define PANEL_TEST_REQUEST "hmi/water/open/test/request"
-#define PANEL_TEST_RESULT "hmi/water/open/test/result"
 #define PANEL_LIVE_REQUEST "hmi/water/open/request"
 #define PANEL_LIVE_RESULT "hmi/water/open/result"
 bool gateway_panel_identity(const char *uri,const char *user,const char *expected);
 bool gateway_dev_panel(const char *uri,const char *broker,const char *user,const char *expected);
-#define WATER_BUTTON_TOPIC "hmi/water/disarm_button"
 bool gateway_button_take(gateway_relay_t *r,const gmr_water_t *water,uint64_t now,
                          const char *id,uint64_t utc_ms,char *frame,size_t size);
 void gateway_receipt(gateway_relay_t *r,const char *id,const void *payload,size_t length,

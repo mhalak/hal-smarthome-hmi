@@ -39,7 +39,7 @@ typedef enum {
     PRODUCT_VALVE_REJECTED, PRODUCT_VALVE_OBSERVED, PRODUCT_VALVE_UNKNOWN
 } product_valve_state_t;
 typedef enum { PRODUCT_VALVE_OFF, PRODUCT_VALVE_ON, PRODUCT_VALVE_DISARM,
-               PRODUCT_VALVE_PRESS, PRODUCT_VALVE_HOLD, PRODUCT_VALVE_RELEASE, PRODUCT_VALVE_OPEN_PRESS } product_valve_command_t;
+               PRODUCT_VALVE_HOLD, PRODUCT_VALVE_RELEASE, PRODUCT_VALVE_OPEN_PRESS } product_valve_command_t;
 typedef struct {
     bool (*submit)(product_valve_command_t command);
     product_valve_state_t (*poll)(void);
