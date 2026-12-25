@@ -39,9 +39,9 @@ Home Assistant supplies the calendar boundaries. The panel replaces the entire s
 
 The optional relay reports on or off. Confirming valve travel requires independent position feedback. The standard builds are read-only. The [commissioned profile](../../hmi/docs/architecture/gateway-relay.md) shows protection, gateway status and physical reset eligibility separately. **Disarmed** can coexist with a locked gateway. Unknown or expired telemetry blocks control.
 
-**ON** stays disabled. For an armed valve, **Open valve** appears when the controller advertises panel eligibility. Hold it continuously until the request is sent. The broker must restrict publishing to the dedicated panel account. The request-only development profile uses plain MQTT on a private network. AppDaemon checks the gesture and fresh safety readings before deciding. The physical button remains independent. **OFF** requires a commissioned close route, fresh live data and a ready unlocked gateway with protection disarmed and no outstanding operation.
+**ON** stays disabled. For an armed valve, **DISARM** requests both disarming and opening when the controller advertises panel eligibility. Hold it continuously until the request is sent. The broker must restrict publishing to the dedicated panel account. The request-only development profile uses plain MQTT on a private network. AppDaemon checks the gesture and fresh safety readings before deciding. The physical button remains independent. **OFF** requires a commissioned close route, fresh live data and a ready unlocked gateway with protection disarmed and no outstanding operation.
 
-Hold **Open valve** for five seconds. The controller checks the gesture and the relay feedback. The panel requires both a matching confirmation and current Water telemetry. A timeout does not tell you the physical valve position.
+Hold **DISARM** for five seconds. Keep your finger on the button until the countdown ends. Lifting your finger, sliding off the button or losing touch cancels the gesture. The controller checks the gesture and the relay feedback. The panel requires both a matching confirmation and current Water telemetry. A timeout does not tell you the physical valve position.
 
 ## When Water stops updating
 

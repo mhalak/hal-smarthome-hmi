@@ -721,8 +721,8 @@ static void update_hold(void)
     const char *hint;
     uint32_t tint=MUTED;
     if(holding){
-        static const char *const opening[]={"Open in 5...","Open in 4...","Open in 3...",
-                                            "Open in 2...","Open in 1..."};
+        static const char *const opening[]={"Disarm and open in 5...","Disarm and open in 4...","Disarm and open in 3...",
+                                            "Disarm and open in 2...","Disarm and open in 1..."};
         hint=opening[hold_progress<5000?hold_progress/1000:4];
         tint=0x70E1FF;
     }else if(leak_state==WATER_WET){hint="Leak detected - check sensors";tint=RED;}
@@ -736,8 +736,8 @@ static void update_hold(void)
     else if(!enabled)hint=panel_request?"Check MQTT account or connection":"Control offline";
     else if(submit_failed){hint="Hold interrupted - try again";tint=YELLOW;}
     else if(show_result && requested==PRODUCT_VALVE_DISARM){
-        hint="Opening unconfirmed";tint=YELLOW;
-    }else{hint="Hold 5s to request opening";tint=TEXT;}
+        hint="Disarm unconfirmed";tint=YELLOW;
+    }else{hint="Hold 5s to disarm and open the valve";tint=TEXT;}
     if(strcmp(lv_label_get_text(hold_hint),hint))lv_label_set_text(hold_hint,hint);
     color(hold_hint,tint);
     if(enabled)lv_obj_remove_state(hold_button,LV_STATE_DISABLED);
@@ -751,7 +751,24 @@ static void update_hold(void)
 static void hold_touch(lv_event_t *e)
 {
     const lv_event_code_t event=lv_event_get_code(e);
-    if(selected!=VALVE || !hmi_popup_visible(&popup) || !lv_obj_is_visible(hold_button))return;
+    /* Only a pressed pointer on this visible target can start or advance a
+     * request. A lost contact cannot resume the hold after focus returns. */
+    lv_indev_t *indev=lv_indev_active();
+    bool contact=selected==VALVE && hmi_popup_visible(&popup) && lv_obj_is_visible(hold_button) &&
+                 indev && lv_indev_get_type(indev)==LV_INDEV_TYPE_POINTER &&
+                 lv_indev_get_state(indev)==LV_INDEV_STATE_PRESSED;
+    if(contact){
+        lv_point_t pt;
+        lv_indev_get_point(indev,&pt);
+        contact=lv_obj_hit_test(hold_button,&pt);
+    }
+    if(!contact){
+        if(holding){
+            end_hold();
+            update_hold();
+        }
+        return;
+    }
     if(event==LV_EVENT_PRESSED){
         if(holding || !permitted(PRODUCT_VALVE_DISARM))return;
         product_ui_note_input();
@@ -769,16 +786,6 @@ static void hold_touch(lv_event_t *e)
         end_hold();
         update_hold();
         return;
-    }
-    lv_indev_t *indev=lv_indev_active();
-    if(indev && lv_indev_get_type(indev)==LV_INDEV_TYPE_POINTER){
-        lv_point_t pt;
-        lv_indev_get_point(indev,&pt);
-        if(!lv_obj_hit_test(hold_button,&pt)){
-            end_hold();
-            update_hold();
-            return;
-        }
     }
     hold_last=now;
     const uint32_t elapsed=now-hold_started;
@@ -823,7 +830,7 @@ static void bind_hold(void)
         lv_obj_set_style_border_width(hold_button,1,0);
         lv_obj_set_style_border_color(hold_button,lv_color_hex(0x478DB5),0);
         lv_obj_add_flag(hold_button,LV_OBJ_FLAG_PRESS_LOCK);
-        hold_caption=label(hold_button,"Open valve",TEXT);
+        hold_caption=label(hold_button,"DISARM",TEXT);
         lv_obj_center(hold_caption);
         lv_obj_add_event_cb(hold_button,draw_hold,LV_EVENT_DRAW_POST,NULL);
         lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_PRESSED,NULL);
@@ -831,8 +838,6 @@ static void bind_hold(void)
         lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_PRESS_LOST,NULL);
         lv_obj_add_event_cb(hold_button,hold_touch,LV_EVENT_RELEASED,NULL);
     }
-    const char *caption="Open valve";
-    if(strcmp(lv_label_get_text(hold_caption),caption))lv_label_set_text(hold_caption,caption);
     lv_obj_remove_flag(hold_panel,LV_OBJ_FLAG_HIDDEN);
     update_hold();
 }
@@ -842,14 +847,14 @@ static void valve_controls(hmi_popup_config_t *cfg)
     cfg->title="Main valve";
     if(request_only()){
         if(live_request){bind_hold();return;}
-        cfg->disabled_action="Open valve";
+        cfg->disabled_action="DISARM";
         if(show_result && requested==PRODUCT_VALVE_DISARM &&
                 valve_result==PRODUCT_VALVE_OBSERVED && relay_state==GMR_RELAY_ON)
             cfg->footer_hint="Relay confirmed";
         else if(valve_result==PRODUCT_VALVE_PENDING)cfg->footer_hint="Waiting for AppDaemon...";
         else if(!water_live)cfg->footer_hint="Waiting for live data";
-        else if(show_result && requested==PRODUCT_VALVE_DISARM)cfg->footer_hint="Opening unconfirmed";
-        else cfg->footer_hint=relay_state==GMR_RELAY_ON?"Relay ON":"Opening not permitted";
+        else if(show_result && requested==PRODUCT_VALVE_DISARM)cfg->footer_hint="Disarm unconfirmed";
+        else cfg->footer_hint=relay_state==GMR_RELAY_ON?"Relay ON":"Disarm not permitted";
         return;
     }
     if(protection==GMR_PROTECTION_ARMED && live_request)bind_hold();

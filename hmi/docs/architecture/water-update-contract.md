@@ -127,3 +127,13 @@ With missing or stale telemetry the local label remains visible if configured.
 Otherwise only the position is shown.
 The live view signals stale data below the meter and keeps the leak warning
 in the sensor panel, including when a wet sensor has scrolled out of view.
+
+## Panel gesture
+
+In a commissioned profile, the **DISARM** button requests disarming and opening
+through the [guarded v1 exchange](gateway-relay.md). Only continuous pointer
+contact inside the button can complete the gesture. A cancelled gesture may
+release the input but cannot produce a completion. A release alone never
+authorizes opening. The popup uses the existing request and result topics.
+It does not publish to a second button topic or write an equipment command
+for this gesture. Standard profiles remain read-only.
