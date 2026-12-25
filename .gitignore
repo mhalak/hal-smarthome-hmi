@@ -11,5 +11,5 @@ build/
 .idea/
 .vscode/
 .DS_Store
-# Private site profile (see examples/site/README.md)
+# Private site profile
 /site/

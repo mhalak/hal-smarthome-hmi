@@ -13,4 +13,4 @@ These notes describe changes in source. Check the revision installed on your own
 
 ## Home Assistant
 
-[Climate Lab development notes](../ha/README.md) cover room selection, distribution scales, shared floor geometry, Overview and site profiles. Its build and deployment are independent of panel firmware.
+[Archived Climate Lab development notes](https://github.com/mhalak/hal-smarthome-hmi/blob/32831d7277a0a8f684c9e37d9b0b1d3cdfb5330a/ha/README.md) cover room selection, distribution scales, shared floor geometry, Overview and site profiles. The frontend is maintained separately.

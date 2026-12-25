@@ -2,7 +2,7 @@
 
 [← Guides](README.md) · [Build options](known_limitations.md) · [Next up — MQTT](telemetry.md)
 
-Choose the panel preview for firmware artwork or Climate Lab for an interactive browser demo. Both start from the repository root in a clean checkout. Neither requires a broker.
+Run the panel preview from the repository root in a clean checkout. It works without a broker.
 
 ## Preview the panel
 
@@ -18,19 +18,6 @@ python hmi/preview/render.py --lvgl /tmp/lvgl --out build/preview
 Open `build/preview/energy_0.png` and compare it with `energy_phases_amps.png`. Check the labels and chart units. If you prefer to skip compilation, download the **hmi-preview** artifact from a successful [HMI reference CI run](https://github.com/mhalak/hal-smarthome-hmi/actions) for your revision.
 
 The [renderer](../hmi/preview/README.md) compares partial redraws with full frames. The physical screen still needs checks for touch alignment, flicker, timing and restarts.
-
-## Try Climate Lab
-
-Use the bundled example explicitly to keep private settings out of the preview.
-
-```sh
-python tools/build_ha.py --site examples/site
-python -m http.server 8080 --bind 127.0.0.1 --directory dist
-```
-
-Open [the local preview](http://127.0.0.1:8080/preview.html). Select a measured room and tap it again to close the details. Stop the server with Ctrl+C. The browser preview uses simulated values. Live history requires an authenticated Home Assistant instance with Recorder data.
-
-For a test deployment, follow the [installation and rollback guide](../ha/docs/deployment.md). The archive is `dist/ha-frontend.zip`. Only the frontend module belongs in the publicly served resource directory. Keep private geometry and bindings in protected configuration.
 
 ## Prepare a panel
 

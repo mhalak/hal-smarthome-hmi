@@ -16,13 +16,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Check public site isolation
-        run: python -c 'from tools.site_profile import check_public_checkout; check_public_checkout()'
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+      - name: Verify the offline design snapshot
+        run: python .github/check_design.py
       - run: python -m pip install -r requirements-coverage.txt
-      - name: Measure existing HMI and HA suites
+      - name: Keep private site profiles out of the public tree
+        run: test ! -e site && test ! -L site
+      - name: Measure HMI and host tools
         run: python tools/measure_coverage.py
       - name: Publish coverage summary
         if: success() || failure()
@@ -39,6 +38,5 @@ jobs:
             build/coverage/native-unmeasured.txt
             build/coverage/python.json
             build/coverage/python.xml
-            build/coverage/javascript.lcov
           if-no-files-found: error
           retention-days: 14

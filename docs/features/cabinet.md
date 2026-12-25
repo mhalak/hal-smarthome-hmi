@@ -36,4 +36,4 @@ The page is read-only. MANUAL refers to navigation. A diagram or zero reading ca
 
 ---
 
-← [Water](water.md) · [Climate Lab](climate.md) →
+← [Water](water.md) · [Guides](../README.md) →

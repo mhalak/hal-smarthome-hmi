@@ -35,4 +35,4 @@ Logger starts first, then Diagnostics, then System Manager coordinates the rest 
 - MQTT and Modbus RTU are alternative transport paths in V4. The live setup in this guide uses MQTT. There is no automatic failover.
 - GMR has no dependency on the GUI or transport drivers. The [source map](../../hmi/firmware/components/README.md) describes the implementation and dependency checks.
 - [Hardware readiness](../../hmi/docs/architecture/hardware-readiness-scope.md) records a milestone at a particular revision. Use the [current feature table](../known_limitations.md) for availability.
-- [Climate Lab](../../ha/README.md) runs in Home Assistant. The [repository decision](monorepo.md) explains its independent build and deployment.
+- The [repository boundary](monorepo.md) keeps the panel build independent of the Home Assistant frontend.

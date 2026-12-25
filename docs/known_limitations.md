@@ -10,7 +10,6 @@ A visible dashboard can exist before its installation data is available. The fea
 | [Water](features/water.md) | Live meter, leak detector, optional valve feedback, filters and softener | No valve commands or service writes |
 | [Cabinet](features/cabinet.md) | Search, type filters, branch and meter details with bench examples | The live page can start without an inventory. No switching |
 | Heating and VRF | Optional firmware pages | Disabled by default. Live equipment control remains outside this preview |
-| [Climate Lab](features/climate.md) | Separate Home Assistant frontend, site profiles, room details and Overview | Live history depends on Recorder and the configured entities. Dedicated HMI and Home Assistant pairs for Heating, Cooling and Ventilation are planned |
 
 ## Water maintenance
 
