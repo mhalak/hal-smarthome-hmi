@@ -94,8 +94,9 @@ static void update(bool periodic)
     GUI_PERF_TIMED(GUI_PERF_SPAN_GMR_READ,energy_gmr_read(time_ok?registry:NULL,now,&d));
     if(chart){
         if(plan.sample&&time_ok){
-            history_use_utc(now);
+            /* Advance elapsed boot-clock slots before anchoring the current sample to UTC. */
             GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
+            history_use_utc(now);
             energy_events_sample(&chart->events,energy_history_clock_now(&history_clock,now)/1000,&d);
             history_save(now);
         }
