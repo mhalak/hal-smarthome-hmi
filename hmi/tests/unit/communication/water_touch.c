@@ -10,6 +10,9 @@ typedef int lv_event_t, lv_event_code_t, lv_indev_t, lv_point_t;
 static int popup, selected, device, *hold_button = &device;
 static bool pointer, down, inside, visible;
 static uint32_t clock_ms, hold_started, hold_last, hold_pulse, hold_progress;
+static uint32_t ring_origin;
+static void reset_ring(void) { ring_origin = 0; }
+static void drain_ring(uint32_t from) { ring_origin = from; }
 static bool holding, submit_failed, show_result, live_request, water_live, can_stop, can_disarm;
 static product_valve_state_t valve_result;
 static product_valve_command_t requested;
@@ -70,6 +73,7 @@ static void reset(void)
     device = LV_INDEV_TYPE_POINTER;
     holding = submit_failed = show_result = record_frames = false;
     starts = completed = 0;
+    reset_ring();
     valve_port = &port;
     valve_result = PRODUCT_VALVE_READY;
     water = (gmr_water_t){.state=GMR_WATER_LIVE, .relay=GMR_RELAY_OFF, .valid=GMR_WATER_FLOW,
@@ -89,6 +93,23 @@ int main(void)
     touch(LV_EVENT_RELEASED,6550);
     assert(starts==1 && completed==1 && !holding && show_result);
     assert(requested==PRODUCT_VALVE_DISARM && valve_result==PRODUCT_VALVE_PENDING);
+
+    /* A nearly complete outline must never shorten the next request. */
+    reset();
+    touch(LV_EVENT_PRESSED,0);
+    for(unsigned t=50; t<=4900; t+=50) touch(LV_EVENT_PRESSING,t);
+    down=false;
+    touch(LV_EVENT_RELEASED,4910);
+    assert(!holding && !completed && ring_level()==4900);
+    down=true;
+    touch(LV_EVENT_PRESSED,4950);
+    assert(holding && starts==2 && !hold_progress && ring_level()==4900);
+    for(unsigned t=5000; t<10200; t+=50) {
+        touch(LV_EVENT_PRESSING,t);
+        assert(!completed && ring_level()<5000);
+    }
+    touch(LV_EVENT_PRESSING,10200);
+    assert(completed==1 && !holding);
 
     for(int i=0; i<10; i++) {
         reset();

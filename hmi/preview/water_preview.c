@@ -82,6 +82,21 @@ static void capture(lv_display_t *display,const char *path)
     fclose(f);
 }
 
+/* Count the cyan outline in the real rendered button, independently of
+ * the gesture clock and the controller's request state. */
+static unsigned outline_pixels(lv_display_t *display,lv_obj_t *button)
+{
+    lv_refr_now(display);
+    lv_area_t a;
+    lv_obj_get_coords(button,&a);
+    unsigned count=0;
+    for(int y=a.y1;y<=a.y2;y++)for(int x=a.x1;x<=a.x2;x++){
+        const uint8_t *p=frame+4*(800*y+x);
+        if(p[0]==0xFF && p[1]==0xE1 && p[2]==0x70)count++;
+    }
+    return count;
+}
+
 static int on_count,off_count,disarm_count,press_count,hold_count,release_count;
 static product_valve_state_t result=PRODUCT_VALVE_READY;
 static product_valve_state_t poll_test(void){return result;}
@@ -267,11 +282,29 @@ int main(int argc,char **argv)
         lv_tick_inc(50);
         lv_indev_read(pointer);
     }
+    const unsigned filled=outline_pixels(display,hold);
+    assert(filled>0);
     touch(NULL);
     assert(press_count==1 && release_count==1 && !disarm_count);
+    assert(outline_pixels(display,hold)==filled);
+    const int pulses=hold_count;
+    lv_timer_handler();
+    lv_tick_inc(2400);
+    lv_timer_handler();
+    water_overview_snapshot(&w);
+    const unsigned partial=outline_pixels(display,hold);
+    assert(partial>filled/3 && partial<2*filled/3);
+    if(argc==5)capture(display,"hold-draining.bgrx");
+    assert(hold_count==pulses && !disarm_count);
     touch(hold);
+    assert(outline_pixels(display,hold)==partial);
+    assert(find_text(page,"Disarm and open in 5"));
+    lv_tick_inc(250);
+    lv_indev_read(pointer);
+    assert(outline_pixels(display,hold)>partial);
     lv_obj_send_event(hold,LV_EVENT_PRESS_LOST,NULL);
     assert(release_count==2);
+    assert(!outline_pixels(display,hold));
     touch(NULL);
     touch(hold);
     w.group_leak=GMR_WATER_WET;
@@ -447,6 +480,14 @@ int main(int argc,char **argv)
     result=PRODUCT_VALVE_UNKNOWN;
     water_overview_poll_valve();
     assert(find_text(page,"Disarm unconfirmed"));
+    touch(hold);
+    lv_tick_inc(400);
+    lv_indev_read(pointer);
+    touch(NULL);
+    assert(outline_pixels(display,hold)>0);
+    lv_tick_inc(500);
+    lv_timer_handler();
+    assert(!outline_pixels(display,hold) && disarm_count==2);
     w.gateway.ready=GMR_GUARD_UNKNOWN;
     water_overview_snapshot(&w);
     assert(!find_text(page,"Eligible"));

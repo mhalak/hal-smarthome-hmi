@@ -41,7 +41,9 @@ The optional relay reports on or off. Confirming valve travel requires independe
 
 **ON** stays disabled. For an armed valve, **DISARM** requests both disarming and opening when the controller advertises panel eligibility. Hold it continuously until the request is sent. The broker must restrict publishing to the dedicated panel account. The request-only development profile uses plain MQTT on a private network. AppDaemon checks the gesture and fresh safety readings before deciding. The physical button remains independent. **OFF** requires a commissioned close route, fresh live data and a ready unlocked gateway with protection disarmed and no outstanding operation.
 
-Hold **DISARM** for five seconds. Keep your finger on the button until the countdown ends. Lifting your finger, sliding off the button or losing touch cancels the gesture. The controller checks the gesture and the relay feedback. The panel requires both a matching confirmation and current Water telemetry. A timeout does not tell you the physical valve position.
+Hold **DISARM** for five seconds. Keep your finger on the button until the countdown ends. Lifting your finger cancels the request immediately and the blue outline recedes. If you press again, the outline continues from its current position while the countdown starts a fresh five-second hold. Sliding off the button or losing contact clears the outline immediately.
+
+The controller checks the gesture and the relay feedback. The panel requires both a matching confirmation and current Water telemetry. A timeout does not tell you the physical valve position.
 
 ## When Water stops updating
 
