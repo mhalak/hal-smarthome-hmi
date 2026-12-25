@@ -68,6 +68,8 @@ static lv_obj_t *hold_panel,*hold_button,*hold_hint,*hold_caption;
 static bool holding,pulsing;
 static void end_hold(void);
 static uint32_t hold_started,hold_last,hold_pulse,hold_progress;
+/* Visual carry-over only. Each new press starts a fresh controller gesture. */
+static uint32_t ring_origin;
 static void poll_command(void);
 void product_ui_bind_main_valve(const product_valve_port_t *port)
 {
@@ -647,11 +649,19 @@ static void request_valve(product_valve_command_t command)
 }
 
 static void relay_off(void){request_valve(PRODUCT_VALVE_OFF);}
+/* Stretch the remaining arc over a full new hold. The countdown and the
+ * command path always use time since the most recent pointer press. */
+static uint32_t ring_level(void)
+{
+    return ring_origin+(5000-ring_origin)*hold_progress/5000;
+}
+
 /* Trace the rounded 320 x 60 button clockwise from its top centre.
  * The last coordinate of each point is distance along the outline. */
 static void draw_hold(lv_event_t *event)
 {
-    if(!hold_progress)return;
+    const uint32_t level=ring_level();
+    if(!level)return;
     static const int points[][3]={
         {160,2,0},{305,2,145},{311,4,151},{315,8,157},{317,14,163},
         {317,45,194},{315,51,200},{311,55,206},{305,57,212},
@@ -661,7 +671,7 @@ static void draw_hold(lv_event_t *event)
     lv_area_t bounds;
     lv_obj_get_coords(hold_button,&bounds);
     drawing_t p={lv_event_get_layer(event),bounds.x1,bounds.y1,false};
-    const int limit=(int)hold_progress*716/5000;
+    const int limit=(int)level*716/5000;
     for(unsigned i=1;i<sizeof points/sizeof points[0];i++){
         const int *a=points[i-1],*b=points[i];
         if(limit<=a[2])break;
@@ -695,9 +705,33 @@ static void pulse_waiting(bool active)
     lv_anim_start(&a);
 }
 
+static void draw_drain(void *button,int32_t level)
+{
+    ring_origin=(uint32_t)level;
+    lv_obj_invalidate(button);
+}
+
+static void reset_ring(void)
+{
+    if(hold_button && ring_origin)lv_anim_delete(hold_button,draw_drain);
+    ring_origin=0;
+}
+
+static void drain_ring(uint32_t from)
+{
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a,hold_button);
+    lv_anim_set_exec_cb(&a,draw_drain);
+    lv_anim_set_values(&a,(int32_t)from,0);
+    lv_anim_set_duration(&a,from);
+    lv_anim_start(&a);
+}
+
 static void end_hold(void)
 {
     pulse_waiting(false);
+    reset_ring();
     if(holding && valve_port && valve_port->submit)valve_port->submit(PRODUCT_VALVE_RELEASE);
     holding=false;
     hold_progress=0;
@@ -717,7 +751,7 @@ static void update_hold(void)
 {
     const bool waiting=valve_result==PRODUCT_VALVE_PENDING && requested==PRODUCT_VALVE_DISARM;
     const bool enabled=permitted(PRODUCT_VALVE_DISARM);
-    if(!enabled && holding)end_hold();
+    if(!enabled && (holding || ring_origin))end_hold();
     const char *hint;
     uint32_t tint=MUTED;
     if(holding){
@@ -754,17 +788,20 @@ static void hold_touch(lv_event_t *e)
     /* Only a pressed pointer on this visible target can start or advance a
      * request. A lost contact cannot resume the hold after focus returns. */
     lv_indev_t *indev=lv_indev_active();
-    bool contact=selected==VALVE && hmi_popup_visible(&popup) && lv_obj_is_visible(hold_button) &&
-                 indev && lv_indev_get_type(indev)==LV_INDEV_TYPE_POINTER &&
-                 lv_indev_get_state(indev)==LV_INDEV_STATE_PRESSED;
-    if(contact){
+    bool inside=selected==VALVE && hmi_popup_visible(&popup) && lv_obj_is_visible(hold_button) &&
+                indev && lv_indev_get_type(indev)==LV_INDEV_TYPE_POINTER;
+    if(inside){
         lv_point_t pt;
         lv_indev_get_point(indev,&pt);
-        contact=lv_obj_hit_test(hold_button,&pt);
+        inside=lv_obj_hit_test(hold_button,&pt);
     }
-    if(!contact){
+    if(!inside || lv_indev_get_state(indev)!=LV_INDEV_STATE_PRESSED){
         if(holding){
+            const uint32_t from=ring_level();
+            const bool released=inside && event==LV_EVENT_RELEASED &&
+                lv_tick_get()-hold_last<750 && permitted(PRODUCT_VALVE_DISARM);
             end_hold();
+            if(released && from)drain_ring(from);
             update_hold();
         }
         return;
@@ -772,8 +809,11 @@ static void hold_touch(lv_event_t *e)
     if(event==LV_EVENT_PRESSED){
         if(holding || !permitted(PRODUCT_VALVE_DISARM))return;
         product_ui_note_input();
+        const uint32_t from=ring_origin;
+        reset_ring();
         show_result=false;
         holding=valve_port->submit(PRODUCT_VALVE_OPEN_PRESS);
+        if(holding)ring_origin=from;
         submit_failed=!holding;
         hold_started=hold_last=hold_pulse=lv_tick_get();
         hold_progress=0;
@@ -1287,6 +1327,7 @@ void water_overview_create(lv_obj_t *parent)
     hmi_popup_create(&popup,parent,&water_detail_font,product_ui_note_input);
     popup.on_close=end_hold;
     holding=pulsing=false;
+    ring_origin=hold_progress=0;
     hold_panel=hold_button=hold_hint=hold_caption=NULL;
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
     bench(0);

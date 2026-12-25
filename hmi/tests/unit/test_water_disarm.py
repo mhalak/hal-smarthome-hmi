@@ -22,6 +22,7 @@ class WaterDisarm(unittest.TestCase):
 
         callbacks = "\n".join([
             section("static bool control_available(void)", "static void relay_off(void)"),
+            section("static uint32_t ring_level(void)", "static void draw_hold("),
             section("static void end_hold(void)\n{", "static const char *gateway_status(void)"),
             section("static void hold_touch(lv_event_t *e)", "static void bind_hold(void)"),
         ])
