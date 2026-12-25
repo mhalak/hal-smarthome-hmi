@@ -2,7 +2,7 @@
 
 [← Guides](README.md) · [Detailed commissioning](../hmi/docs/runbooks/live_mqtt.md) · [Troubleshooting →](troubleshooting.md)
 
-The live panel consumes two independent streams. A publisher such as a Home Assistant automation prepares the snapshots. Installing Climate Lab alone does not publish them.
+The live panel consumes two independent streams. A publisher such as a Home Assistant automation prepares the snapshots.
 
 | | Energy | Water |
 | --- | --- | --- |

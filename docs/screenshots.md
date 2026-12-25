@@ -2,7 +2,7 @@
 
 [← Project home](../README.md) · [Guides](README.md) · [Run the previews](getting-started.md)
 
-These are screenshots of the application running with synthetic inputs. Seven frames use the LVGL views at 800 × 480. The last image uses Climate Lab in a browser with the bundled example site. No installed system, private floor plan or live sensor data appears here.
+These are screenshots of the application running with synthetic inputs. Seven frames use the LVGL views at 800 × 480. No installed system, private floor plan or live sensor data appears here.
 
 ## Energy
 
@@ -44,14 +44,6 @@ One search result, one kitchen branch, two suspects. The coffee machine shares t
 
 ![Selected kitchen load and branch details for meter M 1](assets/screenshots/kettle.png)
 
-## Climate Lab
-
-[Explore the current frontend and planned dashboards](features/climate.md)
-
-The [example site](../examples/site/README.md) has three measured rooms on each floor. The first floor averages 0.7 °C warmer. This is the current Overview in demo mode.
-
-![Climate Lab demo house and two floor averages](assets/screenshots/climate.png)
-
 ## Render sources
 
-The panel views use the [host preview configuration](../hmi/preview/README.md) and simulator data at [8877dd2](https://github.com/mhalak/hal-smarthome-hmi/tree/8877dd24c9baef61620121801456cb9b3deb2920). The standard renderer produces the Energy frames. A temporary host harness also mounted the [Water](../hmi/firmware/components/application/water/water_overview.c) and [Cabinet](../hmi/firmware/components/application/cabinet/cabinet_overview.c) views and selected the example kitchen load. Climate Lab was built with `--site examples/site`.
+The panel views use the [host preview configuration](../hmi/preview/README.md) and simulator data at [8877dd2](https://github.com/mhalak/hal-smarthome-hmi/tree/8877dd24c9baef61620121801456cb9b3deb2920). The standard renderer produces the Energy frames. A temporary host harness also mounted the [Water](../hmi/firmware/components/application/water/water_overview.c) and [Cabinet](../hmi/firmware/components/application/cabinet/cabinet_overview.c) views and selected the example kitchen load.

@@ -28,17 +28,6 @@ def metrics_row(name, counts):
     ]) + " |"
 
 
-def lcov_records(path):
-    records = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        key, _, value = line.partition(":")
-        if key == "SF":
-            record = records.setdefault(value, {})
-        elif key in {"LF", "LH", "BRF", "BRH", "FNF", "FNH"}:
-            record[key] = int(value)
-    return records
-
-
 def native_counts(files):
     return {m: (sum(f[f"{m}_covered"] for f in files),
                 sum(f[f"{m}_total"] for f in files)) for m in METRICS}
@@ -57,17 +46,9 @@ def check_line_threshold(scopes):
 def summary(output):
     native = json.loads((output / "native-summary.json").read_text())
     python = json.loads((output / "python.json").read_text())["totals"]
-    js = lcov_records(output / "javascript.lcov")
     files = native["files"]
     if not files or not native["line_total"] or not python["num_statements"]:
         raise RuntimeError("Missing native or Python coverage")
-    expected_js = {"dist/ha/www/smarthome-climate.js", "ha/src/climate-editor.js",
-                   "ha/src/climate-geometry.js", "ha/src/climate-svg-import.js",
-                   "ha/src/climate-editor-panel.js", "ha/src/climate-editor-dom.js"}
-    # The bundle contains history and geometry; report direct helper tests
-    # separately rather than misrepresenting the combined percent.
-    if not expected_js <= set(js) or any(not js[p].get("LF") for p in expected_js):
-        raise RuntimeError(f"Missing JavaScript coverage: {expected_js - set(js)}")
     rows = ["## Host-test code coverage", "",
             "| Scope | Lines | Branches | Functions |",
             "| --- | ---: | ---: | ---: |",
@@ -77,16 +58,9 @@ def summary(output):
                 "branch": (python["covered_branches"], python["num_branches"]),
                 "function": (0, 0),
             })]
-    for name, record in sorted(js.items()):
-        rows.append(metrics_row(name, {
-            "line": (record["LH"], record["LF"]),
-            "branch": (record.get("BRH", 0), record.get("BRF", 0)),
-            "function": (record.get("FNH", 0), record.get("FNF", 0)),
-        }))
     scopes = {
         "HMI C/C++": native_counts(files)["line"],
         "Python": (python["covered_lines"], python["num_statements"]),
-        **{name: (record["LH"], record["LF"]) for name, record in js.items()},
     }
     failures = check_line_threshold(scopes)
     rows += ["", f"### Merge gate: {MIN_LINE_PERCENT}% line/statement coverage per scope",
@@ -111,7 +85,6 @@ def summary(output):
     rows += ["", f"Native implementation files not instrumented: {len(missing)}.",
              "These are not counted as covered or included in the host denominator.",
              "Includes target-only implementation and inactive placeholders; no device coverage claimed.",
-             "JavaScript bundle and direct helper measurements overlap; do not add them together.",
              "Python coverage counts executable statements and branches, not functions.", ""]
     (output / "native-unmeasured.txt").write_text("\n".join(missing) + "\n")
     (output / "summary.md").write_text("\n".join(rows) + "\n")
@@ -131,18 +104,15 @@ def main():
     env = os.environ.copy()
     env.update(COVERAGE_FILE=str(output / ".coverage"),
                HMI_COVERAGE_PROFILE_DIR=str(profiles),
-               SMARTHOME_SITE_DIR="examples/site",
                CC=shlex.join([sys.executable, str(ROOT / "tools/coverage_compiler.py"), "gcc"]),
                CXX=shlex.join([sys.executable, str(ROOT / "tools/coverage_compiler.py"), "g++"]))
     coverage = [sys.executable, "-m", "coverage"]
-    for suite in ("hmi/tests/unit", "ha/tests"):
-        run(coverage + ["run", "-m", "unittest", "discover", "-s", suite, "-v"], env)
+    run(coverage + ["run", "-m", "unittest", "discover", "-s", "hmi/tests/unit", "-v"], env)
     # The same executable validators used in HMI CI are part of the Python
     # scope; count their actual execution and fail if validation fails.
     for validator in ("validate_hmi.py", "check_architecture.py",
                       "check_interface_catalog.py", "energy_contract.py"):
         run(coverage + ["run", "tools/" + validator], env)
-    run(coverage + ["run", "tools/build_ha.py", "--site", "examples/site"], env)
     run(coverage + ["combine"], env)
     run(coverage + ["report"], env)
     run(coverage + ["json", "-o", str(output / "python.json")], env)
@@ -151,12 +121,6 @@ def main():
          "--filter", "hmi/firmware/", "--json-summary", str(output / "native-summary.json"),
          "--cobertura", str(output / "native.xml"), "--txt", str(output / "native.txt"),
          str(profiles)])
-    run(["node", "--test", "--experimental-test-coverage",
-         "--test-coverage-include=dist/ha/www/smarthome-climate.js",
-         "--test-coverage-include=ha/src/*.js", "--test-reporter=spec",
-         "--test-reporter-destination=stdout", "--test-reporter=lcov",
-         f"--test-reporter-destination={output / 'javascript.lcov'}",
-         *[str(p.relative_to(ROOT)) for p in sorted((ROOT / "ha/tests").glob("*.test.cjs"))]], env)
     failures = summary(output)
     if failures:
         raise SystemExit("Coverage merge gate failed:\n" + "\n".join(failures))

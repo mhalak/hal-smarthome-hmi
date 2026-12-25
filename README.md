@@ -8,7 +8,7 @@
 
 You walk past the electrical cabinet and see a two-kilowatt spike. Is the house importing power? Did the solar inverter go quiet? Or is somebody making tea?
 
-SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can follow power and water use and find your way around the wiring. Climate Lab already compares rooms and floors in Home Assistant. Heating, Cooling and Ventilation are planned as three paired dashboards, each available at the cabinet and in Home Assistant.
+SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can follow power and water use and find your way around the wiring. Heating, Cooling and Ventilation are planned for the panel.
 
 > [!WARNING]
 > **Development preview.** Features and data contracts can change. Some screens use simulated data or require a specific build. Review the [current limits](docs/known_limitations.md) before connecting equipment. Start with the host previews. This repository does not provide a production-ready installation.
@@ -64,25 +64,11 @@ SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can follow power a
   </tr>
 </table>
 
-<a name="feature-climate"></a>
-
-<table>
-  <tr>
-    <td width="132" valign="middle"><a href="docs/features/climate.md"><img src="docs/assets/illustrations/climate.webp" width="120" alt="A robot between a warm upstairs and a cold downstairs"></a></td>
-    <td valign="middle">
-      <h3>Climate Lab — Upstairs has declared its own climate.</h3>
-      <p>Compare floors in Home Assistant today. The plan pairs each Heating, Cooling and Ventilation dashboard on the panel with its own Home Assistant dashboard. Your slippers can stay on.</p>
-      <p><a href="docs/features/climate.md">Compare floors in Home Assistant →</a></p>
-    </td>
-  </tr>
-</table>
-
 ## Want to try it?
 
 | I have… | Start here |
 | --- | --- |
 | A computer and five minutes of curiosity | [Render the panel on a host](docs/getting-started.md#preview-the-panel) |
-| A Home Assistant test setup | [Try the synthetic house](docs/getting-started.md#try-climate-lab) |
 | A Waveshare ESP32-S3-Touch-LCD-7 | [Firmware variants and panel checks](docs/getting-started.md#prepare-a-panel) |
 | A broker and a telemetry publisher | [Connect Energy and Water](docs/telemetry.md) |
 | Strong opinions about software layers | [Open the V4 diagram](docs/architecture/README.md) |
@@ -93,7 +79,7 @@ SmartHome HMI puts a 7-inch touchscreen on the cabinet so you can follow power a
 
 ## The fine print
 
-The [panel firmware](hmi/README.md) and [Home Assistant frontend](ha/README.md) are built and deployed independently. Keep private floor plans, topic maps, credentials and backups out of Git. See the [security policy](SECURITY.md) and [Apache 2.0 license](LICENSE).
+This repository contains the [panel firmware](hmi/README.md) and its [Home Assistant presence blueprint](ha/blueprints/hmi_display_presence.yaml). Climate Lab is maintained separately. Keep private floor plans, topic maps, credentials and backups out of Git. See the [security policy](SECURITY.md) and [Apache 2.0 license](LICENSE).
 
 ### Who wrote all this?
 

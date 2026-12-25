@@ -29,9 +29,6 @@ page before a release, it is not a legal statement.
   `LICENSE` (Apache-2.0) stays with it and must be kept in any copy; some files carry an SPDX header from the original
   authors, which must be preserved.
 
-## Home Assistant card
-
-The Climate Lab card in `ha/` has no runtime dependencies beyond what Home Assistant already ships; it is built by
-`tools/build_ha.py` without a package manager.
+## Project licence
 
 The project's own code is licensed under Apache-2.0; see the root LICENSE. Third-party components retain their own licences.
