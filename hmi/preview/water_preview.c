@@ -8,6 +8,30 @@
 
 static uint8_t frame[800*480*4];
 static lv_obj_t *page;
+static lv_indev_t *pointer;
+static lv_point_t finger;
+static bool touching;
+
+static void read_pointer(lv_indev_t *device,lv_indev_data_t *data)
+{
+    (void)device;
+    data->point=finger;
+    data->state=touching?LV_INDEV_STATE_PRESSED:LV_INDEV_STATE_RELEASED;
+}
+
+/* Route the entire hold through LVGL. A synthetic event without an input
+ * device cannot stand in for contact with the visible button. */
+static void touch(lv_obj_t *button)
+{
+    touching=button!=NULL;
+    if(button){
+        lv_obj_update_layout(page);
+        lv_area_t a;
+        lv_obj_get_coords(button,&a);
+        finger=(lv_point_t){(a.x1+a.x2)/2,(a.y1+a.y2)/2};
+    }
+    lv_indev_read(pointer);
+}
 
 void product_ui_note_input(void) {}
 
@@ -96,6 +120,9 @@ int main(int argc,char **argv)
     lv_display_set_color_format(display,LV_COLOR_FORMAT_XRGB8888);
     lv_display_set_buffers(display,frame,NULL,sizeof frame,LV_DISPLAY_RENDER_MODE_DIRECT);
     lv_display_set_flush_cb(display,flush);
+    pointer=lv_indev_create();
+    lv_indev_set_type(pointer,LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(pointer,read_pointer);
     page=lv_screen_active();
     lv_obj_remove_style_all(page);
     lv_obj_set_flex_flow(page,LV_FLEX_FLOW_COLUMN);
@@ -211,10 +238,10 @@ int main(int argc,char **argv)
     tap_label("Valve");
     assert(!find_text(page,"Physical position") && find_text(page,"Armed"));
     assert(!exact_label(page,"ON") && !exact_label(page,"OFF"));
-    assert(!exact_label(page,"Open valve"));
+    assert(!exact_label(page,"DISARM"));
     w.leak=GMR_WATER_WET;
     water_overview_snapshot(&w);
-    assert(!exact_label(page,"Open valve"));
+    assert(!exact_label(page,"DISARM"));
     tap_label(LV_SYMBOL_CLOSE);
     if(argc==5)capture(display,"locked.bgrx");
     tap_label("Valve");
@@ -222,45 +249,49 @@ int main(int argc,char **argv)
     w.flow_lpm=2;
     water_overview_snapshot(&w);
     assert(find_text(page,"Flow detected with relay OFF."));
-    assert(!exact_label(page,"Open valve"));
+    assert(!exact_label(page,"DISARM"));
     w.flow_lpm=0;
     w.valid=GMR_WATER_TOTAL;
     water_overview_snapshot(&w);
-    assert(!exact_label(page,"Open valve"));
+    assert(!exact_label(page,"DISARM"));
     w.valid|=GMR_WATER_FLOW;
     water_overview_snapshot(&w);
     if(argc==5)capture(display,"hold-ready.bgrx");
-    tap_label("Open valve");
-    assert(!disarm_count && !press_count);
-    lv_obj_t *hold=lv_obj_get_parent(exact_label(page,"Open valve"));
+    assert(find_text(page,"Hold 5s to disarm and open the valve"));
+    tap_label("DISARM");
+    lv_obj_t *hold=lv_obj_get_parent(exact_label(page,"DISARM"));
     lv_obj_send_event(hold,LV_EVENT_PRESSED,NULL);
+    assert(!disarm_count && !press_count);
+    touch(hold);
     for(int i=1;i<=98;i++){
         lv_tick_inc(50);
-        lv_obj_send_event(hold,LV_EVENT_PRESSING,NULL);
+        lv_indev_read(pointer);
     }
-    lv_obj_send_event(hold,LV_EVENT_RELEASED,NULL);
+    touch(NULL);
     assert(press_count==1 && release_count==1 && !disarm_count);
-    lv_obj_send_event(hold,LV_EVENT_PRESSED,NULL);
+    touch(hold);
     lv_obj_send_event(hold,LV_EVENT_PRESS_LOST,NULL);
     assert(release_count==2);
-    lv_obj_send_event(hold,LV_EVENT_PRESSED,NULL);
+    touch(NULL);
+    touch(hold);
     w.group_leak=GMR_WATER_WET;
     water_overview_snapshot(&w);
     assert(release_count==3 && !disarm_count);
-    assert(!exact_label(page,"Open valve"));
+    touch(NULL);
+    assert(!exact_label(page,"DISARM"));
     w.group_leak=GMR_WATER_DRY;
     water_overview_snapshot(&w);
-    lv_obj_send_event(hold,LV_EVENT_PRESSED,NULL);
+    touch(hold);
     for(int i=1;i<=106;i++){
         lv_tick_inc(50);
-        lv_obj_send_event(hold,LV_EVENT_PRESSING,NULL);
+        lv_indev_read(pointer);
         if(i==52){
             water_overview_snapshot(&w);
-            assert(find_text(page,"Open in 3"));
+            assert(find_text(page,"Disarm and open in 3"));
             if(argc==5)capture(display,"hold-progress.bgrx");
         }
     }
-    lv_obj_send_event(hold,LV_EVENT_RELEASED,NULL);
+    touch(NULL);
     assert(disarm_count==1 && press_count==4 && release_count==4 && hold_count>=38);
     assert(!on_count && off_count==2 && !exact_label(page,"ON"));
     assert(find_text(page,"Waiting for AppDaemon"));
@@ -274,7 +305,7 @@ int main(int argc,char **argv)
     water_overview_snapshot(&w);
     assert(find_text(page,"Disarmed") && find_text(page,"RELAY ON"));
     assert(find_text(page,"Relay confirmed"));
-    assert(!exact_label(page,"Open valve") && exact_label(page,"ON") && exact_label(page,"OFF"));
+    assert(!exact_label(page,"DISARM") && exact_label(page,"ON") && exact_label(page,"OFF"));
     if(argc==5)capture(display,"hold-confirmed.bgrx");
     tap_label(LV_SYMBOL_CLOSE);
     w.relay=GMR_RELAY_OFF;
@@ -311,7 +342,7 @@ int main(int argc,char **argv)
     water_overview_snapshot(&w);
     tap_label("Valve");
     assert(!exact_label(page,"ON") && !exact_label(page,"OFF"));
-    assert(!exact_label(page,"Open valve"));
+    assert(!exact_label(page,"DISARM"));
     lv_obj_send_event(on,LV_EVENT_CLICKED,NULL);
     assert(!on_count);
     tap_label(LV_SYMBOL_CLOSE);
@@ -330,21 +361,23 @@ int main(int argc,char **argv)
     assert(find_text(page,"Protection") && find_text(page,"Armed"));
     assert(!find_text(page,"Not reported") && find_text(page,"Locked"));
     assert(!exact_label(page,"ON") && !exact_label(page,"OFF"));
-    assert(!lv_obj_has_state(lv_obj_get_parent(exact_label(page,"Open valve")),LV_STATE_DISABLED));
+    assert(!lv_obj_has_state(lv_obj_get_parent(exact_label(page,"DISARM")),LV_STATE_DISABLED));
     if(argc==5)capture(display,"hold-armed.bgrx");
-    lv_obj_send_event(hold,LV_EVENT_PRESSED,NULL);
+    touch(hold);
     tap_label(LV_SYMBOL_CLOSE);
     assert(release_count==5 && disarm_count==1);
+    touch(NULL);
     tap_label("Valve");
-    lv_obj_send_event(hold,LV_EVENT_PRESSED,NULL);
+    touch(hold);
     lv_tick_inc(1001);
-    lv_obj_send_event(hold,LV_EVENT_PRESSING,NULL);
+    lv_indev_read(pointer);
     assert(release_count==6 && disarm_count==1);
+    touch(NULL);
     w.protection=GMR_PROTECTION_DISARMED;
     w.gateway.hmi_open_permitted=GMR_GUARD_NO;
     w.gateway.open_permitted=GMR_GUARD_YES;
     water_overview_snapshot(&w);
-    assert(!exact_label(page,"Open valve") && find_text(page,"Eligible")==NULL);
+    assert(!exact_label(page,"DISARM") && find_text(page,"Eligible")==NULL);
     check_action("ON");
     check_action("OFF");
     w.gateway.open_permitted=GMR_GUARD_NO;
@@ -353,7 +386,7 @@ int main(int argc,char **argv)
     lv_obj_update_layout(page);
     assert(find_text(page,"Disarmed"));
     check_action("ON");
-    assert(!exact_label(page,"Open valve"));
+    assert(!exact_label(page,"DISARM"));
     tap_label(LV_SYMBOL_CLOSE);
     lv_refr_now(display);
     assert(handle[1]>handle[2] && handle[1]>handle[0]);
@@ -368,38 +401,52 @@ int main(int argc,char **argv)
     w.gateway.locked=GMR_GUARD_YES;
     w.gateway.open_permitted=GMR_GUARD_YES;
     water_overview_snapshot(&w);
-    assert(!exact_label(page,"Open valve") && !find_text(page,"Eligible"));
+    assert(!exact_label(page,"DISARM") && !find_text(page,"Eligible"));
     w.group_leak=GMR_WATER_UNKNOWN;
     water_overview_snapshot(&w);
     assert(!find_text(page,"Eligible"));
     w.group_leak=GMR_WATER_DRY;
     water_overview_snapshot(&w);
     assert(!exact_label(page,"ON") && !exact_label(page,"OFF"));
-    assert(!exact_label(page,"Open valve") && find_text(page,"Eligible"));
+    assert(!exact_label(page,"DISARM") && find_text(page,"Eligible"));
     if(argc==5)capture(display,"physical.bgrx");
-    assert(!exact_label(page,"Open valve"));
+    assert(!exact_label(page,"DISARM"));
     w.gateway.hmi_open_permitted=GMR_GUARD_YES;
     water_overview_snapshot(&w);
-    assert(exact_label(page,"Open valve"));
+    assert(exact_label(page,"DISARM"));
     if(argc==5)capture(display,"request.bgrx");
-    lv_obj_send_event(hold,LV_EVENT_PRESSED,NULL);
+    touch(hold);
     lv_tick_inc(250);
-    lv_obj_send_event(hold,LV_EVENT_PRESSING,NULL);
+    lv_indev_read(pointer);
     w.gateway.hmi_open_permitted=GMR_GUARD_UNKNOWN;
     water_overview_snapshot(&w);
-    assert(!exact_label(page,"Open valve") && release_count==7);
+    assert(!exact_label(page,"DISARM") && release_count==7);
+    touch(NULL);
     w.gateway.hmi_open_permitted=GMR_GUARD_YES;
     water_overview_snapshot(&w);
-    lv_obj_send_event(hold,LV_EVENT_PRESSED,NULL);
+    /* Press lock keeps sending events after a slide. Coming back inside
+     * without lifting must not restart or finish the cancelled request. */
+    touch(hold);
+    const lv_point_t center=finger;
+    for(int i=1;i<=22;i++){
+        lv_tick_inc(250);
+        finger=center;
+        if(i==20)finger.x=0;
+        lv_indev_read(pointer);
+    }
+    assert(release_count==8 && press_count==8 && disarm_count==1);
+    touch(NULL);
+    touch(hold);
     for(int i=1;i<=21;i++){
         lv_tick_inc(250);
-        lv_obj_send_event(hold,LV_EVENT_PRESSING,NULL);
+        lv_indev_read(pointer);
         assert(disarm_count==(i==21?2:1));
     }
     assert(!on_count && find_text(page,"Waiting for AppDaemon"));
+    touch(NULL);
     result=PRODUCT_VALVE_UNKNOWN;
     water_overview_poll_valve();
-    assert(find_text(page,"Opening unconfirmed"));
+    assert(find_text(page,"Disarm unconfirmed"));
     w.gateway.ready=GMR_GUARD_UNKNOWN;
     water_overview_snapshot(&w);
     assert(!find_text(page,"Eligible"));
