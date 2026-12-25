@@ -2,7 +2,8 @@
 #include "energy_history_record.h"
 
 /* Seconds on the chart clock. Open intervals survive churn on other channels. */
-enum { EVENT_CAP=192, EVENT_BYTES=8+10*EVENT_CAP, EVENT_WIDTH=720, EVENT_GROUP=32 };
+enum { EVENT_CAP=192, EVENT_ROW_BYTES=10, EVENT_BYTES=8+EVENT_ROW_BYTES*EVENT_CAP,
+       EVENT_WIDTH=720, EVENT_GROUP=32 };
 typedef struct {
     uint32_t start,end;
     uint8_t source,status,recovered;
@@ -69,11 +70,18 @@ static inline void energy_events_save(const energy_events_t *e,uint32_t now,uint
 
 static inline void energy_events_load(energy_events_t *e,uint32_t now,const uint8_t *buf)
 {
-    const uint8_t *p=buf,*crc=buf+EVENT_BYTES-4;
-    const uint32_t n=energy_history_get(&p,4)-0x51010000u;
+    const uint8_t *rows=buf,*crc=buf+EVENT_BYTES-4;
+    const uint32_t n=energy_history_get(&rows,4)-0x51010000u;
     if(n>EVENT_CAP||energy_history_get(&crc,4)!=energy_history_crc32(buf,EVENT_BYTES-4))return;
-    size_t added=0;
-    for(size_t i=0;i<n;i++){
+    /* Keep all current-boot rows. Fill the space before them backwards so
+     * the newest valid checkpoint rows survive, in their original order. */
+    const size_t free_rows=EVENT_CAP-e->count;
+    const size_t reserved=n<free_rows?n:free_rows;
+    if(!reserved)return;
+    if(e->count)memmove(e->rows+reserved,e->rows,e->count*sizeof *e->rows);
+    size_t first=reserved;
+    for(size_t i=n;i && first;i--){
+        const uint8_t *p=rows+(i-1)*EVENT_ROW_BYTES;
         energy_event_t r={0};
         r.start=energy_history_get(&p,4);
         r.end=energy_history_get(&p,4);
@@ -82,11 +90,10 @@ static inline void energy_events_load(energy_events_t *e,uint32_t now,const uint
         r.recovered=*p++>>7;
         if(!r.end||r.end>now||r.end<r.start||now-r.end>86400||r.source>=6||
            (r.status!=ENERGY_DISPLAY_STALE&&r.status!=ENERGY_DISPLAY_INVALID))continue;
-        if(e->count==EVENT_CAP)break;
-        memmove(e->rows+added+1,e->rows+added,(e->count-added)*sizeof r);
-        e->rows[added++]=r;
-        e->count++;
+        e->rows[--first]=r;
     }
+    e->count+=reserved-first;
+    if(first && e->count)memmove(e->rows,e->rows+first,e->count*sizeof *e->rows);
 }
 
 enum { EVENT_MARKS=EVENT_WIDTH/EVENT_GROUP+1 };
