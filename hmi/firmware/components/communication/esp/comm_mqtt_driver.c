@@ -14,7 +14,6 @@
 #include "esp_log.h"
 #include "esp_mac.h"
 #include "esp_netif.h"
-#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "mqtt_client.h"
 #include "freertos/FreeRTOS.h"
@@ -44,7 +43,8 @@ static unsigned water_count;
 static const comm_settings_t *s_settings;
 static comm_mqtt_session_t s_session;           /* guarded by comm_service_lock() */
 static esp_mqtt_client_handle_t s_client;
-static esp_timer_handle_t s_wifi_retry;
+static bool s_retry_registered;
+static atomic_bool s_radio_busy; /* Manual scan, join attempt or radio restart. */
 static uint32_t s_wifi_attempt;
 static char s_client_id[COMM_CLIENT_ID_MAX + 1];
 static esp_netif_t *s_netif;
@@ -465,31 +465,224 @@ static bool mqtt_create(void)
     return true;
 }
 
-static void wifi_retry_cb(void *arg)
+/* Station recovery is owned by the default event loop, including initial MQTT
+ * client creation. An existing MQTT client handles its own socket reconnects. */
+static ESP_EVENT_DEFINE_BASE(COMM_RETRY_EVENT);
+typedef enum { LINK_IDLE, LINK_WAIT_BOOT, LINK_PROBE, LINK_CLIENT, LINK_START_RADIO, LINK_WAIT_START } link_step_t;
+enum { RADIO_OUTAGE_MS = 180000, RADIO_COOLDOWN_MS = 900000 };
+static uint64_t s_radio_deadline, s_radio_allowed;
+static link_step_t s_step;
+static bool s_station_started;
+static atomic_uint s_due_ms;
+static atomic_bool s_posted, s_starting;
+static uint32_t s_client_attempt;
+
+static void schedule_link(link_step_t step, uint32_t delay_ms)
 {
-    (void)arg;
-    esp_wifi_connect();
+    s_step = step;
+    /* Only short relative deadlines, compared modulo 2^32. Zero disarms. */
+    const uint32_t due = (uint32_t)comm_service_now_ms() + delay_ms;
+    atomic_store(&s_due_ms, step == LINK_IDLE ? 0 : (due ? due : 1));
+}
+
+static bool link_due(void)
+{
+    const uint32_t due = atomic_load(&s_due_ms);
+    return due && (int32_t)((uint32_t)comm_service_now_ms() - due) >= 0;
+}
+
+/* Existing 500 ms timer. No network calls, waits or repeated posts while
+ * the loop is busy. A failed post leaves the deadline eligible next tick. */
+void comm_mqtt_driver_tick(void)
+{
+    if (!link_due() || atomic_load(&s_starting) || atomic_exchange(&s_posted, true)) return;
+    if (esp_event_post(COMM_RETRY_EVENT, 0, NULL, 0, 0) != ESP_OK)
+        atomic_store(&s_posted, false);
+}
+
+static void retry_wifi(void)
+{
+    schedule_link(LINK_PROBE, comm_mqtt_reconnect_delay_ms(s_wifi_attempt));
+    if (s_wifi_attempt < 5) ++s_wifi_attempt;
+}
+
+static void join_result(esp_err_t result)
+{
+    if (result == ESP_OK) {
+        schedule_link(LINK_PROBE, 30000);
+    } else {
+        ESP_LOGW(TAG, "Wi-Fi join request failed (%d)", (int)result);
+        retry_wifi();
+    }
+}
+
+static void ensure_client(void)
+{
+    if (s_client || mqtt_create()) {
+        s_client_attempt = 0;
+        schedule_link(LINK_IDLE, 0);
+    } else {
+        const uint32_t delay = comm_mqtt_reconnect_delay_ms(s_client_attempt);
+        if (s_client_attempt < 5) ++s_client_attempt;
+        ESP_LOGW(TAG, "MQTT client creation failed, retry in %lu ms", (unsigned long)delay);
+        schedule_link(LINK_CLIENT, delay);
+    }
+}
+
+static void station_has_ip(void)
+{
+    s_radio_deadline = 0;
+    comm_service_lock();
+    ++s_wifi_generation;
+    s_next_rssi_ms = 0;
+    s_wifi_ready = true;
+    /* A running client can finish a new connection before GOT_IP is
+     * processed. session_lost() invalidates the old generation first. */
+    if (comm_mqtt_session_active(&s_session)) atomic_store(&s_broker_connected, true);
+    comm_service_unlock();
+    s_wifi_attempt = 0;
+    ensure_client();
+}
+
+static bool station_address_ready(void)
+{
+    esp_netif_ip_info_t ip;
+    return esp_netif_is_netif_up(s_netif) &&
+           esp_netif_get_ip_info(s_netif, &ip) == ESP_OK && ip.ip.addr;
+}
+
+static bool station_connected(void)
+{
+    wifi_ap_record_t ap;
+    return esp_wifi_sta_get_ap_info(&ap) == ESP_OK && station_address_ready();
+}
+
+/* Only an unassociated station can enter recovery. Keep the netif,
+ * MQTT client and in-memory configuration across radio restarts. */
+static void join_or_recover(void)
+{
+    const uint64_t now = comm_service_now_ms();
+    if (!s_radio_deadline) s_radio_deadline = now + RADIO_OUTAGE_MS;
+    if (atomic_exchange(&s_radio_busy, true)) {
+        schedule_link(LINK_PROBE, 1000);
+        return;
+    }
+    if (!s_wifi_ready && now >= s_radio_deadline && now >= s_radio_allowed) {
+        s_radio_allowed = now + RADIO_COOLDOWN_MS;
+        const esp_err_t err = esp_wifi_stop();
+        if (err == ESP_OK) {
+            s_station_started = false;
+            ESP_LOGW(TAG, "Wi-Fi stopped after prolonged disassociation");
+            /* Keep the scan reservation until START or its fallback. */
+            schedule_link(LINK_START_RADIO, 3000);
+            return;
+        }
+        ESP_LOGW(TAG, "Wi-Fi stop failed (%d)", (int)err);
+    }
+    join_result(esp_wifi_connect());
+    atomic_store(&s_radio_busy, false);
+}
+
+static void station_started(void)
+{
+    if (s_station_started) return;
+    s_station_started = true;
+    s_wifi_attempt = 0;
+    s_radio_deadline = comm_service_now_ms() + RADIO_OUTAGE_MS;
+    if (s_step == LINK_WAIT_START) atomic_store(&s_radio_busy, false);
+    join_result(esp_wifi_connect());
+}
+
+/* Arm before starting so an immediate START can replace the deadline.
+ * A slow or failed start must never trigger a speculative join. */
+static esp_err_t start_initial_radio(void)
+{
+    atomic_store(&s_starting, true);
+    schedule_link(LINK_WAIT_BOOT, 5000);
+    const esp_err_t result = esp_wifi_start();
+    if (result != ESP_OK) schedule_link(LINK_IDLE, 0);
+    atomic_store(&s_starting, false);
+    return result;
+}
+
+static void check_link(void)
+{
+    if (!link_due()) return; /* IP acquired, station stopped or retry rescheduled */
+    if (s_step == LINK_START_RADIO) {
+        const esp_err_t err = esp_wifi_start();
+        if (err == ESP_OK) {
+            schedule_link(LINK_WAIT_START, 5000);
+        } else {
+            ESP_LOGW(TAG, "Wi-Fi start failed (%d)", (int)err);
+            schedule_link(LINK_START_RADIO, 10000);
+        }
+        return;
+    }
+    if (s_step == LINK_WAIT_BOOT || s_step == LINK_WAIT_START) {
+        station_started(); /* successful start without its event */
+        return;
+    }
+    /* A client retry may outlive its lease or association even if the
+     * disconnect notification was lost. Recheck both before starting MQTT. */
+    wifi_ap_record_t ap;
+    const esp_err_t status = esp_wifi_sta_get_ap_info(&ap);
+    if (status == ESP_ERR_WIFI_NOT_CONNECT) {
+        if (s_wifi_ready) session_lost(true);
+        join_or_recover();
+    } else if (status != ESP_OK) {
+        /* A failed lookup alone does not establish a disconnect. */
+        schedule_link(s_step, 5000);
+    } else {
+        s_radio_deadline = 0;
+        if (!station_address_ready()) {
+            /* Wait for DHCP without cycling an associated station. */
+            if (s_wifi_ready) session_lost(true);
+            schedule_link(LINK_PROBE, 5000);
+        } else if (s_step == LINK_CLIENT) {
+            ensure_client();
+        } else {
+            station_has_ip();
+        }
+    }
 }
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
-    (void)data;
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        esp_wifi_connect();
+    if (base == COMM_RETRY_EVENT) {
+        check_link();
+        atomic_store(&s_posted, false);
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+        if (s_step != LINK_START_RADIO) station_started();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP) {
+        if (s_step == LINK_START_RADIO) {
+            schedule_link(LINK_START_RADIO, 500);
+        } else if (s_step != LINK_WAIT_START) {
+            s_station_started = false;
+            schedule_link(LINK_IDLE, 0);
+            session_lost(true);
+        }
+    } else if (!s_station_started) {
+        return;
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        s_radio_deadline = 0;
+        if (!s_wifi_ready) schedule_link(LINK_PROBE, 30000);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        session_lost(true);                          /* the broker connection cannot outlive the link */
-        esp_timer_stop(s_wifi_retry);
-        esp_timer_start_once(s_wifi_retry, (uint64_t)comm_mqtt_reconnect_delay_ms(s_wifi_attempt++) * 1000ull);
-    } else if ((base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) ||
-               (base == WIFI_EVENT && id == WIFI_EVENT_STA_STOP)) {
+        const wifi_event_sta_disconnected_t *lost = data;
+        if (!s_radio_deadline || s_wifi_attempt == 0)
+            s_radio_deadline = comm_service_now_ms() + RADIO_OUTAGE_MS;
         session_lost(true);
+        if (lost) ESP_LOGW(TAG, "Wi-Fi down, reason=%u RSSI=%d", (unsigned)lost->reason, (int)lost->rssi);
+        retry_wifi();
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
+        /* A delayed loss from a previous lease must not end a new session. */
+        if (s_wifi_ready && !station_connected()) {
+            session_lost(true);
+            schedule_link(LINK_PROBE, 5000);
+        }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        comm_service_lock();
-        s_wifi_ready = true;
-        comm_service_unlock();
-        s_wifi_attempt = 0;
-        if (!s_client && !mqtt_create()) ESP_LOGW(TAG, "MQTT client not started");
+        /* A late address event must not cancel an active reconnect. */
+        if (station_connected()) station_has_ip();
     }
 }
 
@@ -515,8 +708,6 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
     comm_mqtt_session_init_manifest(&s_session, &settings->mapping, settings->named_prefix, comm_service_manifest_enabled());
     comm_service_unlock();
 
-    const esp_timer_create_args_t timer = {.callback = wifi_retry_cb, .name = "comm_wifi"};
-    if (esp_timer_create(&timer, &s_wifi_retry) != ESP_OK) goto fail;
     if (esp_netif_init() != ESP_OK) goto fail;
     {
         const esp_err_t loop = esp_event_loop_create_default();
@@ -533,6 +724,8 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
     if (esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL) != ESP_OK) goto fail;
     s_handlers = true;
     if (esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL) != ESP_OK) goto fail;
+    if (esp_event_handler_register(COMM_RETRY_EVENT, 0, wifi_event, NULL) != ESP_OK) goto fail;
+    s_retry_registered = true;
     {
         wifi_config_t wc;
         memset(&wc, 0, sizeof wc);
@@ -542,7 +735,7 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
         wc.sta.pmf_cfg.capable = true;
         wc.sta.pmf_cfg.required = false;
         if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK ||
-            esp_wifi_start() != ESP_OK) goto fail;
+            start_initial_radio() != ESP_OK) goto fail;
     }
     ESP_LOGI(TAG, "Wi-Fi started; waiting for the network");
     return COMM_OK;
@@ -550,6 +743,10 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
 fail:
     /* Undo only what this function created, so a failed start leaves nothing running. */
     ESP_LOGW(TAG, "Wi-Fi could not be started");
+    if (s_retry_registered) {
+        esp_event_handler_unregister(COMM_RETRY_EVENT, 0, wifi_event);
+        s_retry_registered = false;
+    }
     if (s_handlers) {
         esp_event_handler_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event);
         esp_event_handler_unregister(IP_EVENT, ESP_EVENT_ANY_ID, wifi_event);
@@ -564,10 +761,9 @@ fail:
         esp_netif_destroy_default_wifi(s_netif);
         s_netif = NULL;
     }
-    if (s_wifi_retry) {
-        esp_timer_delete(s_wifi_retry);
-        s_wifi_retry = NULL;
-    }
+    s_station_started = false;
+    schedule_link(LINK_IDLE, 0);
+    atomic_store(&s_posted, false);
     s_settings = NULL;
     return COMM_ERR_DRIVER;
 }
@@ -629,6 +825,7 @@ done:
     if (owns_wifi) esp_wifi_deinit();
     portENTER_CRITICAL(&scan_lock);
     scan_result = count;
+    atomic_store(&s_radio_busy, false);
     portEXIT_CRITICAL(&scan_lock);
     vTaskDelete(NULL);
 }
@@ -654,12 +851,17 @@ int comm_service_wifi_scan(bool start, char (*ssids)[33], size_t capacity)
         portEXIT_CRITICAL(&scan_lock);
         return result;
     }
+    if (atomic_exchange(&s_radio_busy, true)) {
+        portEXIT_CRITICAL(&scan_lock);
+        return SCAN_FAILED;
+    }
     scan_result = SCAN_BUSY;
     portEXIT_CRITICAL(&scan_lock);
     if (xTaskCreate(scan_wifi_task, "wifi_scan", 4096, NULL, 3, NULL) == pdPASS)
         return SCAN_BUSY;
     portENTER_CRITICAL(&scan_lock);
     scan_result = SCAN_FAILED;
+    atomic_store(&s_radio_busy, false);
     portEXIT_CRITICAL(&scan_lock);
     return SCAN_FAILED;
 }

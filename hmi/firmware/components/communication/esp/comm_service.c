@@ -52,6 +52,7 @@ static uint64_t now_ms(void) { return (uint64_t)(esp_timer_get_time() / 1000); }
 static void tick_cb(void *arg)
 {
     (void)arg;
+    comm_mqtt_driver_tick();
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) != pdTRUE) return;   /* busy: the next tick follows */
     comm_adapter_tick(now_ms());
     xSemaphoreGive(s_lock);
