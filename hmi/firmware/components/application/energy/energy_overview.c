@@ -51,6 +51,7 @@ enum {
 };
 /* Plot area of the 24-hour chart. */
 enum { PLOT_L=52, PLOT_R=772, PLOT_T=CHART_TOP+48, PLOT_B=FOOT_TOP-20 };
+enum { HISTORY_DOT_R=3 };
 /* Top-right card: CONSUMERS in kW, PHASES in A. Phase rows: first row
  * top, row pitch and bar width. */
 enum { PHASE_ROW_Y=86, PHASE_ROW_H=35, PHASE_BAR_W=303 };
@@ -553,7 +554,7 @@ static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
         if(!energy_display_valid(r)){
             /* A lone point (e.g. the first minutes after boot) is a dot, not nothing. */
             if((run==1||(run&&i==points))&&!(overlay.mask[previous.x-PLOT_L]&(1u<<which)))
-                circle(l,previous,3,color,color,0);
+                circle(l,previous,HISTORY_DOT_R,color,color,0);
             run=0;
             continue;
         }
@@ -850,7 +851,11 @@ static void render_events(const energy_display_data_t *d)
     energy_overlay_build(&next,&displayed,chart_now,chart_span,chart_sources);
     if(!memcmp(&next,&overlay,sizeof next))return;
     overlay=next;
-    invalidate_design(PLOT_L-2,PLOT_T-2,PLOT_R+2,PLOT_B+2);
+    /* A quality mask can hide or reveal an isolated dot at any plot edge.
+     * Include the whole footprint drawn by circle(), including aspect correction. */
+    const int32_t dot_height=hmi_panel_height(2*HISTORY_DOT_R+1);
+    invalidate_design(PLOT_L-HISTORY_DOT_R,PLOT_T-HISTORY_DOT_R,
+                      PLOT_R+HISTORY_DOT_R,PLOT_B-HISTORY_DOT_R+dot_height-1);
     for(size_t i=0;i<EVENT_MARKS;i++){
         show(markers[i],i<overlay.count);
         if(i>=overlay.count)continue;

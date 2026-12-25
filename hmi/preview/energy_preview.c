@@ -149,6 +149,52 @@ static bool matches_full_redraw(lv_display_t *display,lv_obj_t *view,const char 
     return true;
 }
 
+/* A quality change can hide and reveal isolated points without changing
+ * the history itself. Exercise opposite plot corners in both units. */
+static bool event_edge_frames(lv_display_t *display,lv_obj_t *view,bool amps)
+{
+    energy_display_hour_t points[ENERGY_CHART_POINTS]={0};
+    points[0].grid=(energy_display_reading_t){ENERGY_DISPLAY_VALID,2000};
+    points[ENERGY_CHART_POINTS-1].grid=(energy_display_reading_t){ENERGY_DISPLAY_VALID,-1000};
+    points[0].phase[0]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,30};
+    points[ENERGY_CHART_POINTS-1].phase[0]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,0};
+    const uint8_t source=amps?3:2; /* L1 or grid */
+    const uint32_t color=amps?0xF08A5D:0x65D2A7;
+    const energy_events_t events={.rows={
+        {60,90,source,ENERGY_DISPLAY_STALE,1},
+        {3650,0,source,ENERGY_DISPLAY_INVALID,0}
+    },.count=2};
+    energy_display_data_t d={.history=points,.history_count=ENERGY_CHART_POINTS,
+        .history_span=ENERGY_SPAN_1H,.event_now=3660};
+    energy_overview_select_unit(amps);
+    energy_overview_render(&d);
+    redraw(display,view,0);
+    const unsigned left=color_count(49,343,56,350,color);
+    const unsigned right=color_count(769,425,776,432,color);
+    if(!left||!right){
+        fprintf(stderr,"Isolated history points missing at plot edges\n");
+        return false;
+    }
+    d.events=&events;
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    if(!matches_full_redraw(display,view,"mask edge points"))return false;
+    if(color_count(49,343,56,350,color)||color_count(769,425,776,432,color)){
+        fprintf(stderr,"Masked edge points still visible\n");
+        return false;
+    }
+    d.events=NULL;
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    if(!matches_full_redraw(display,view,"restore edge points"))return false;
+    if(color_count(49,343,56,350,color)!=left||color_count(769,425,776,432,color)!=right){
+        fprintf(stderr,"Isolated history points did not return intact\n");
+        return false;
+    }
+    energy_overview_select_unit(false);
+    return true;
+}
+
 static bool within(const char *what,uint32_t px,uint32_t budget)
 {
     printf("%s redraws %lu px (budget %lu)\n",what,(unsigned long)px,(unsigned long)budget);
@@ -681,5 +727,7 @@ int main(int argc, char **argv)
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
     if(!junction_frames(display,view))return 1;
     if(!replay_damage(display,view))return 1;
+    energy_overview_configure_phase_fuse(25);
+    if(!event_edge_frames(display,view,false)||!event_edge_frames(display,view,true))return 1;
     return 0;
 }
