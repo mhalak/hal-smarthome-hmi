@@ -59,6 +59,14 @@ static void set_filter_type(unsigned i,const char *model)
 }
 static unsigned selected;
 static const product_valve_port_t *valve_port;
+static const product_regen_port_t *regen_port;
+static product_regen_state_t regen_result;
+static bool regen_failed;
+
+void product_ui_bind_regeneration(const product_regen_port_t *port)
+{
+    regen_port=port;
+}
 static product_valve_state_t valve_result;
 static bool water_held;
 static bool water_live,submit_failed,show_result,can_stop,can_disarm;
@@ -403,6 +411,7 @@ void water_overview_close_details(void)
 static void select_node(lv_event_t *e)
 {
     selected=*(unsigned *)lv_event_get_user_data(e);
+    regen_failed=false;
     if(selected==VALVE && valve_port)poll_command();
     submit_failed=false;
     show_result=false;
@@ -588,6 +597,42 @@ static void filter_rows(hmi_popup_config_t *cfg,const filter_info_t *info)
         r[7]=(hmi_popup_row_t){.kind=HMI_POPUP_NOTE,.value="Filtered volume unavailable."};
 }
 
+static bool regen_ready(void)
+{
+    return water_live && (regen_result==PRODUCT_REGEN_READY || regen_result==PRODUCT_REGEN_REJECTED);
+}
+
+static void request_regeneration(void)
+{
+    if(selected!=SOFTENER || !hmi_popup_visible(&popup) || !regen_port || !regen_ready())return;
+    regen_failed=!regen_port->submit();
+    update_details();
+}
+
+static void softener_controls(hmi_popup_config_t *cfg)
+{
+    if(!regen_port){
+        cfg->disabled_action="Add 20 kg salt";
+        cfg->footer_hint="HA events not linked";
+        return;
+    }
+    regen_result=regen_port->poll();
+    const bool running=water_live && (softener.status==GMR_SOFT_REGENERATING ||
+        softener.enabled==GMR_SOFT_ON || ((softener.valid&GMR_SOFT_PROGRESS) && softener.regen_pct>0));
+    cfg->commands[0].caption="Regenerate";
+    cfg->commands[0].color=0x176CB1;
+    cfg->commands[0].hold_ms=2000;
+    cfg->commands[0].press=!running && regen_ready()?request_regeneration:NULL;
+    cfg->footer_hint=running?"Regeneration active":
+        regen_result==PRODUCT_REGEN_PENDING?"Waiting for HA":
+        regen_result==PRODUCT_REGEN_REQUESTED?"Request accepted":
+        regen_result==PRODUCT_REGEN_UNKNOWN?"Start unconfirmed":
+        !regen_ready()?"Start unavailable":
+        regen_failed?"Not sent - hold 2 s":
+        regen_result==PRODUCT_REGEN_REJECTED?"Rejected - hold 2 s":
+        "Hold 2 s to start";
+}
+
 static void softener_rows(hmi_popup_config_t *cfg,char values[5][24])
 {
     const gmr_softener_t *s=&softener;
@@ -596,8 +641,7 @@ static void softener_rows(hmi_popup_config_t *cfg,char values[5][24])
     soft_value(values[2],s->valid&GMR_SOFT_DAYS,s->regen_days," d");
     soft_value(values[3],s->valid&GMR_SOFT_ADDED,s->added_kg," kg");
     soft_value(values[4],s->valid&GMR_SOFT_REFILL,s->refill_days," d ago");
-    cfg->disabled_action="Add 20 kg salt";
-    cfg->footer_hint="HA events not linked";
+    softener_controls(cfg);
     cfg->name_width=196;
     hmi_popup_row_t *r=cfg->rows;
     r[0]=(hmi_popup_row_t){.kind=HMI_POPUP_RANGE,.name="Salt level",
@@ -942,6 +986,10 @@ static void valve_controls(hmi_popup_config_t *cfg)
 
 void water_overview_poll_valve(void)
 {
+    if(selected==SOFTENER && regen_port && hmi_popup_visible(&popup)){
+        if(regen_port->poll()!=regen_result)update_details();
+        return;
+    }
     const product_valve_state_t old=valve_result;
     poll_command();
     if(selected==VALVE && hmi_popup_visible(&popup) && old!=valve_result)

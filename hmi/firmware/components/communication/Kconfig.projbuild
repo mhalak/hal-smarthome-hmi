@@ -83,6 +83,14 @@ config HMI_MAIN_VALVE_CONTROL
         Requires a commissioned action receiver with an explicit relay mapping
         and leak interlock. Never enabled by a telemetry-only build.
 
+config HMI_HA_REGENERATION
+    bool "Request softener regeneration through Home Assistant"
+    depends on HMI_MAIN_VALVE_CONTROL && (HMI_PANEL_MQTT_USER != "" || HMI_PANEL_DEV_REQUEST_ONLY)
+    default n
+    help
+        Reuse the commissioned panel identity. Requires a separate HA
+        receiver and exclusive request/result ACLs for this panel.
+
 config HMI_MANIFEST_TEST_BASE
     int "Isolated test dynamic Modbus base (-1 = unassigned)"
     depends on HMI_MANIFEST_TEST_MODE

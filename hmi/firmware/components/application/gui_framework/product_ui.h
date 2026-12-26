@@ -50,5 +50,15 @@ typedef struct {
 } product_valve_port_t;
 void product_ui_bind_main_valve(const product_valve_port_t *port);
 
+typedef enum {
+    PRODUCT_REGEN_BLOCKED, PRODUCT_REGEN_READY, PRODUCT_REGEN_PENDING,
+    PRODUCT_REGEN_REQUESTED, PRODUCT_REGEN_REJECTED, PRODUCT_REGEN_UNKNOWN
+} product_regen_state_t;
+typedef struct {
+    bool (*submit)(void);
+    product_regen_state_t (*poll)(void);
+} product_regen_port_t;
+void product_ui_bind_regeneration(const product_regen_port_t *port);
+
 /* LVGL-thread-only: explicit interaction enters or extends MANUAL. */
 void product_ui_note_input(void);

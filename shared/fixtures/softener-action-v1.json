@@ -1,0 +1,7 @@
+{
+  "panel": "panel-test",
+  "request_topic": "hmi/panel-test/actions/v1/request",
+  "result_topic": "hmi/panel-test/actions/v1/result",
+  "request": {"v":1,"id":"0123456789abcdef0123456789abcdef","action":"softener.start_regeneration","ts_ms":1800000000000},
+  "result": "0123456789abcdef0123456789abcdef:requested"
+}

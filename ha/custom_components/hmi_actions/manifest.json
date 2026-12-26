@@ -1,0 +1,9 @@
+{
+  "domain": "hmi_actions",
+  "name": "HMI Actions",
+  "codeowners": [],
+  "dependencies": ["mqtt"],
+  "documentation": "https://github.com/mhalak/hal-smarthome-hmi",
+  "iot_class": "local_push",
+  "version": "1.0.0"
+}

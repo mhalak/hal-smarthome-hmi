@@ -106,6 +106,9 @@ static gateway_relay_t valve;
 static int valve_sub=-1;
 static char valve_id[33];
 static int result_sub=-1;
+#ifdef CONFIG_HMI_HA_REGENERATION
+#include "comm_ha_action.inc"
+#endif
 static bool valve_ready(void)
 {
     return s_wifi_ready && atomic_load(&s_broker_connected) && valve.subscribed;
@@ -368,6 +371,9 @@ static void session_lost(bool wifi_lost, int reason)
 #ifdef CONFIG_HMI_GATEWAY_VALVE
     const bool interrupted=valve.holding || valve.button || valve.release_pending;
     gateway_disconnect(&valve);
+#ifdef CONFIG_HMI_HA_REGENERATION
+    ha_disconnect();
+#endif
 #ifdef HMI_CABINET_CONTROL
     cab_disconnect();
 #endif
@@ -396,6 +402,9 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     switch ((esp_mqtt_event_id_t)id) {
 #ifdef CONFIG_HMI_GATEWAY_VALVE
     case MQTT_USER_EVENT:
+#ifdef CONFIG_HMI_HA_REGENERATION
+        if(ev->msg_id==HA_ACTION_EVENT){ha_dispatch(ev->client);break;}
+#endif
 #ifdef HMI_CABINET_CONTROL
         if(ev->msg_id==CAB_EVENT){cab_dispatch(ev->client);break;}
 #endif
@@ -406,6 +415,9 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         comm_service_lock();
 #ifdef CONFIG_HMI_GATEWAY_VALVE
         gateway_disconnect(&valve);
+#ifdef CONFIG_HMI_HA_REGENERATION
+        ha_disconnect();
+#endif
 #ifdef HMI_CABINET_CONTROL
         cab_disconnect();
 #endif
@@ -456,6 +468,10 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             const bool panel=gateway_panel_identity(net->mqtt_uri,net->mqtt_user,CONFIG_HMI_PANEL_MQTT_USER);
 #endif
             const int result=panel?esp_mqtt_client_subscribe_single(ev->client,PANEL_LIVE_RESULT,0):-1;
+#ifdef CONFIG_HMI_HA_REGENERATION
+            const int action_sub=panel && ha.result_topic[0]?
+                esp_mqtt_client_subscribe_single(ev->client,ha.result_topic,0):-1;
+#endif
 #ifdef HMI_CABINET_MQTT_COMMANDS
             const int cab_sub=panel && cab_result_topic[0] && view_sub>0?
                 esp_mqtt_client_subscribe_single(ev->client,cab_result_topic,0):-1;
@@ -471,6 +487,9 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             cab_authorized=panel;
 #endif
             result_sub=result;
+#ifdef CONFIG_HMI_HA_REGENERATION
+            ha_sub=action_sub;
+#endif
             valve_sub=sub;
             comm_service_unlock();
             ESP_LOGI(TAG,"HMI_VALVE binding=%s",sub>=0?"matched":"failed");
@@ -506,6 +525,14 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 #ifdef CONFIG_HMI_GATEWAY_VALVE
 #ifdef HMI_CABINET_CONTROL
         if(cab_ack(ev->msg_id,ev->data_len==1 && ev->data && ev->data[0]==0)){
+            comm_service_unlock();
+            break;
+        }
+#endif
+#ifdef CONFIG_HMI_HA_REGENERATION
+        if(ha_sub>0 && ev->msg_id==ha_sub){
+            ha_sub=-1;
+            ha.subscribed=ev->data_len==1 && ev->data && ev->data[0]==0;
             comm_service_unlock();
             break;
         }
@@ -562,6 +589,13 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 #ifdef CONFIG_HMI_GATEWAY_VALVE
 #ifdef HMI_CABINET_CONTROL
             if(cab_feedback(msg.topic,msg.payload,msg.length,msg.retained)){
+                comm_service_unlock();
+                break;
+            }
+#endif
+#ifdef CONFIG_HMI_HA_REGENERATION
+            if(!strcmp(msg.topic,ha.result_topic)){
+                ha_action_result(&ha,(const char *)msg.payload,msg.length,msg.retained,comm_service_now_ms());
                 comm_service_unlock();
                 break;
             }
@@ -662,6 +696,9 @@ static bool mqtt_create(void)
         esp_read_mac(mac, ESP_MAC_WIFI_STA);
         snprintf(s_client_id, sizeof s_client_id, "hmi-%02x%02x%02x", mac[3], mac[4], mac[5]);
     }
+#ifdef CONFIG_HMI_HA_REGENERATION
+    ha_action_topics(&ha,s_client_id);
+#endif
     if(s_client_id[0] && !strpbrk(s_client_id,"/+#")){
         snprintf(view_topic,sizeof view_topic,"hmi/%s/cabinet/v1/view",s_client_id);
         snprintf(feedback_topic,sizeof feedback_topic,"hmi/%s/cabinet/v1/feedback",s_client_id);

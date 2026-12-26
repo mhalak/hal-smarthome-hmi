@@ -15,6 +15,10 @@ idf_component_register(
                   esp_wifi esp_netif esp_event mqtt esp-tls esp_hw_support
 )
 
+if(CONFIG_HMI_HA_REGENERATION)
+    target_sources(${COMPONENT_LIB} PRIVATE "src/ha_action.c")
+endif()
+
 # A panel belongs to one HA area. No area means always on.
 if(DEFINED HMI_DISPLAY_AREA AND NOT HMI_DISPLAY_AREA STREQUAL "")
     string(LENGTH "${HMI_DISPLAY_AREA}" area_length)
