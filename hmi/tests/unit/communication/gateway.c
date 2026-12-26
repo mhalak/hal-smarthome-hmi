@@ -52,18 +52,39 @@ static void delayed_dispatch(void)
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,7500));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,7750));
     assert(!gateway_button_take(&r,&w,8000,id,58000,frame,sizeof frame)); /* stale press */
+    assert(r.hold_fault && !strcmp(r.hold_fault,"queue_stale"));
     assert(!gateway_button_take(&r,&w,8001,id,58001,frame,sizeof frame));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,8500));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,8750));
+    assert(!r.hold_fault);
     w.group_leak=GMR_WATER_WET;
     assert(!gateway_button_take(&r,&w,8800,id,58800,frame,sizeof frame));
     w.group_leak=GMR_WATER_DRY;
+    assert(r.hold_fault && !strcmp(r.hold_fault,"guard_changed"));
     assert(!gateway_button_take(&r,&w,8801,id,58801,frame,sizeof frame));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,9000));
     assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_HOLD,9250));
     gateway_disconnect(&r);
     r.subscribed=true;
     assert(!gateway_button_take(&r,&w,9300,id,59300,frame,sizeof frame));
+    assert(r.hold_fault && !strcmp(r.hold_fault,"disconnect"));
+    r.known=r.result_ready=true;
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,10000));
+    gateway_expire(&r,10999);
+    assert(r.holding && !r.hold_fault);
+    gateway_expire(&r,11000);
+    assert(!r.holding && r.hold_fault && !strcmp(r.hold_fault,"touch_timeout"));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,12000));
+    w.state=GMR_WATER_INVALID;
+    gateway_water(&r,&w,false,12005);
+    assert(!r.holding && r.hold_fault && !strcmp(r.hold_fault,"water_stale"));
+    w.state=GMR_WATER_LIVE;
+    w.received_ms=15500;
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OPEN_PRESS,15500));
+    w.gateway.hmi_open_permitted=GMR_GUARD_NO;
+    gateway_water(&r,&w,false,15505);
+    assert(!r.holding && r.hold_fault && !strcmp(r.hold_fault,"guard_changed"));
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_DISARM,20750));
 }
 
 static void panel_request(void)
@@ -143,8 +164,51 @@ static void panel_request(void)
     assert(!r.result_ready);
 }
 
+static void manual_requests(void)
+{
+    const char *id="11223344556677889900112233445566";
+    gateway_relay_t r={.subscribed=true,.known=true,.on=true,.request_only=true,.result_ready=true};
+    gmr_water_t w={.state=GMR_WATER_LIVE,.relay=GMR_RELAY_ON,.valid=GMR_WATER_FLOW,
+        .leak=GMR_WATER_DRY,.group_leak=GMR_WATER_DRY,.protection=GMR_PROTECTION_DISARMED};
+    ready(&w,false);
+    char frame[192];
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,100));
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_OFF,100));
+    assert(gateway_button_take(&r,&w,110,id,50000,frame,sizeof frame));
+    assert(strstr(frame,"\"phase\":\"manual_off\""));
+    assert(!gateway_take(&r,&w,111));
+    assert(gateway_observe(&r,"0",1,false,112) && r.state==COMM_ACTION_SENT);
+    w.gateway.locked=w.gateway.hmi_open_permitted=GMR_GUARD_YES;
+    w.relay=GMR_RELAY_OFF;
+    w.revision++;
+    gateway_water(&r,&w,false,113);
+    assert(r.state==COMM_ACTION_SENT);
+    gateway_receipt(&r,id,"11223344556677889900112233445566:confirmed",42,false,114);
+    gateway_water(&r,&w,false,115);
+    assert(r.state==COMM_ACTION_OBSERVED);
+    w.leak=GMR_WATER_WET;
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,120));
+    w.leak=GMR_WATER_DRY;
+    w.gateway.hmi_open_permitted=GMR_GUARD_NO;
+    assert(!gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,120));
+    w.gateway.hmi_open_permitted=GMR_GUARD_YES;
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,120));
+    w.protection=GMR_PROTECTION_ARMED;
+    assert(!gateway_button_take(&r,&w,121,id,50001,frame,sizeof frame));
+    assert(r.state==COMM_ACTION_REJECTED);
+    w.protection=GMR_PROTECTION_DISARMED;
+    assert(gateway_queue(&r,&w,COMM_MAIN_VALVE_ON,122));
+    assert(gateway_button_take(&r,&w,124,id,50003,frame,sizeof frame));
+    assert(strstr(frame,"\"phase\":\"manual_on\""));
+    assert(!gateway_take(&r,&w,127));
+    assert(gateway_manual_frame(r.command,true,id,50003,frame,sizeof frame));
+    assert(strstr(frame,"\"phase\":\"manual_release\"") && strstr(frame,"\"state\":\"ON\""));
+    assert(!gateway_manual_frame(COMM_MAIN_VALVE_DISARM,true,id,50003,frame,sizeof frame));
+}
+
 int main(void)
 {
+    manual_requests();
     assert(gateway_dev_panel("mqtt://host","mqtt://host","screen","screen"));
     assert(gateway_dev_panel("mqtt://host:1883","mqtt://host","screen","screen"));
     assert(!gateway_dev_panel("mqtt://other","mqtt://host","screen","screen"));

@@ -211,14 +211,24 @@ class CommunicationAdapterTests(unittest.TestCase):
             (tmp / "fixture_data.cpp").write_text(fixture_data(mapping, load_fixtures()), encoding="utf-8")
             (tmp / "parity_data.cpp").write_text(parity_source(json.loads(PARITY.read_text(encoding="utf-8"))), encoding="utf-8")
             (tmp / "manifest_data.cpp").write_text(manifest_source(json.loads(MANIFEST.read_text(encoding="utf-8"))), encoding="utf-8")
+            # Run the firmware's event handlers on the host without linking the ESP network stack.
+            driver = (COMPONENT / "esp/comm_mqtt_driver.c").read_text(encoding="utf-8")
+            view = driver.index("enum { CAB_VIEW_EVENT=")
+            view_end = driver.index("\n}\n", driver.index("static void publish_view(", view)) + 3
+            start = driver.index("static void session_lost(bool wifi_lost, int reason)\n{")
+            end = driver.index("static bool mqtt_create(void)", start)
+            (tmp / "mqtt_events.inc").write_text(driver[view:view_end] + driver[start:end], encoding="utf-8")
             cxx = shlex.split(os.environ.get("CXX", "g++"))
             cc = shlex.split(os.environ.get("CC", "cc"))
             incs = ["-I", str(COMPONENT / "include"), "-I", str(GMR / "include"), "-I", str(COMPONENT / "src"), "-I", str(TESTS)]
             sources = sorted(str(p) for p in (COMPONENT / "src").glob("*.cpp"))
-            flags = ["-Wall", "-Wextra", "-Werror", "-pedantic", "-fsanitize=undefined", "-fno-sanitize-recover=undefined"]
+            flags = ["-Wall", "-Wextra", "-Werror", "-pedantic", "-fsanitize=undefined", "-fno-sanitize-recover=undefined",
+                     "-DHMI_WATER_LIVE=1"]
             units = [(s, cxx + ["-std=c++17", "-fno-exceptions", "-fno-rtti"]) for s in sources]
             # Interpose only the host harness's revision queries for deterministic structural-race tests.
             units.append((str(GMR / "src" / "gmr.cpp"), cxx + ["-std=c++17", "-pthread", "-Dgmr_versions=hmi_test_real_gmr_versions"]))
+            units.append((str(GMR / "src" / "gmr_cabinet.cpp"), cxx + ["-std=c++17", "-pthread"]))
+            units.append((str(GMR / "src" / "gmr_water.cpp"), cxx + ["-std=c++17", "-pthread"]))
             units += [(str(p), cxx + ["-std=c++17"]) for p in (TESTS / "harness.cpp", TESTS / "cases.cpp", TESTS / "driver_cases.cpp",
                                                                TESTS / "mqtt_cases.cpp",
                                                                TESTS / "gmr_cases.cpp",
@@ -238,6 +248,10 @@ class CommunicationAdapterTests(unittest.TestCase):
                                                                tmp / "manifest_data.cpp",
                                                                tmp / "fixture_data.cpp")]
             units.append((str(TESTS / "bridge_consumer.c"), cc + ["-std=c99"]))
+            energy = COMPONENT.parent / "application/energy"
+            for src in (TESTS / "mqtt_recovery.c", energy / "energy_gmr.c"):
+                units.append((str(src), cc + ["-std=c11", "-UNDEBUG", "-I", str(tmp),
+                                              "-I", str(COMPONENT / "esp"), "-I", str(energy)]))
             objs = []
             for src, tool in units:
                 obj = str(tmp / (Path(src).name + ".o"))
@@ -245,9 +259,11 @@ class CommunicationAdapterTests(unittest.TestCase):
                 objs.append(obj)
             exe = str(tmp / "communication_tests")
             subprocess.run(cxx + objs + ["-fsanitize=undefined", "-lm", "-pthread", "-o", exe], check=True)
-            result = subprocess.run([exe], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            print(result.stdout.strip())
+            # The RTU and MQTT Cabinet cases each own a boot-lifetime global registry.
+            for args in ([], ["--mqtt-recovery"]):
+                result = subprocess.run([exe, *args], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                print(result.stdout.strip())
 
 
 if __name__ == "__main__":

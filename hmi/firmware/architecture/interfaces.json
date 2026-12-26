@@ -95,6 +95,7 @@
       "issue": "unresolved",
       "headers": [
         "application/gui_framework/product_ui.h",
+        "application/gui_framework/cabinet_commands.h",
         "application/gui_framework/hmi_view_header.h",
         "application/gui_framework/hmi_popup.h",
         "application/gui_framework/hmi_popup_model.h",
@@ -295,10 +296,43 @@
       "issue": "#51",
       "headers": [
         "gmr/include/gmr_data.h",
+        "gmr/include/gmr_cabinet.h",
         "gmr/include/gmr_water.h",
         "gmr/include/gmr_presence.h"
       ],
       "operations": [
+        {
+          "name": "gmr_cabinet_start",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_cabinet_bound",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_cabinet_display",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_cabinet_publish",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_cabinet_view",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_cabinet_feedback",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_cabinet_sample",
+          "state": "IMPLEMENTED"
+        },
+        {
+          "name": "gmr_cabinet_disconnect",
+          "state": "IMPLEMENTED"
+        },
         {
           "name": "gmr_presence_store",
           "state": "IMPLEMENTED"
@@ -585,6 +619,7 @@
       "issue": "#54",
       "headers": [
         "communication/include/comm_service.h",
+        "communication/include/comm_cabinet.h",
         "communication/include/comm_actions.h",
         "communication/include/communication_adapter_c.h",
         "communication/include/communication_adapter.h",

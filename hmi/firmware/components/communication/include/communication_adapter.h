@@ -35,6 +35,8 @@ public:
     /* Applies heartbeat expiry at now_ms. The owner calls this periodically so that loss of
      * the source becomes visible in the registry without anybody reading the adapter. */
     void tick(uint64_t now_ms);
+    /* Like tick(), returning whether the source is alive without reading a signal snapshot. */
+    bool source_alive(uint64_t now_ms);
 
     /* Compatibility view of the three-signal legacy map, derived from the registry (the
      * registry owns the values; the adapter keeps none). Evaluates freshness at now_ms. */

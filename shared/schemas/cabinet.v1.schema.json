@@ -1,0 +1,847 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:smarthome:cabinet:1",
+  "title": "Cabinet read-only inventory v1",
+  "description": "One complete UTF-8 snapshot. Omit unknown fields. Run cabinet_export.py for relational and device checks.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "export_date",
+    "confirmed_only",
+    "read_only",
+    "circuits",
+    "inputs"
+  ],
+  "properties": {
+    "schema": {
+      "const": "cabinet",
+      "description": "Inventory kind."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "Format version. Change only with a new contract."
+    },
+    "export_date": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 10,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "description": "Snapshot date displayed in the footer.",
+      "format": "date"
+    },
+    "source": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "Human-readable source sheet or system. Metadata only."
+    },
+    "source_modified_utc": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]+)?Z$",
+      "description": "Source modification time in UTC, including seconds and optional fractional seconds. Metadata only.",
+      "format": "date-time"
+    },
+    "confirmed_only": {
+      "type": "boolean",
+      "const": true,
+      "description": "Only documented assignments. Omit unknown identifiers."
+    },
+    "read_only": {
+      "type": "boolean",
+      "const": true,
+      "description": "Inventory and labels only. Never creates a command."
+    },
+    "circuits": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1024,
+      "items": {
+        "$ref": "#/$defs/circuit"
+      },
+      "description": "Output and breaker records. A complete replacement snapshot."
+    },
+    "inputs": {
+      "type": "array",
+      "minItems": 0,
+      "maxItems": 1024,
+      "items": {
+        "$ref": "#/$defs/input"
+      },
+      "description": "Input records. Supply an empty array when there are none."
+    }
+  },
+  "$defs": {
+    "circuit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "output_rows"
+      ],
+      "properties": {
+        "output_rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 24,
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "Source row number."
+          },
+          "uniqueItems": true,
+          "description": "Source worksheet row numbers for this record."
+        },
+        "gateway_entity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Exact case-sensitive name on the selected gateway. Host metadata for readback only. No command authority."
+        },
+        "relay": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "pattern": "^R[1-9][0-9]*$",
+          "description": "Relay identifier, unique across the snapshot."
+        },
+        "slave": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 247,
+          "description": "Modbus module number used in the address."
+        },
+        "output": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "One-based output number on the module."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^S[1-9][0-9]*/O[1-9][0-9]*$",
+          "description": "Exact output address S{slave}/O{output}, without leading zeros."
+        },
+        "scope": {
+          "const": "address_only",
+          "description": "Only the relay address is known. Omit load and protection data."
+        },
+        "spare": {
+          "type": "boolean",
+          "description": "Explicit spare output or spare breaker."
+        },
+        "power_supply": {
+          "type": "object",
+          "description": "Supply upstream of the load or relay. An empty object means the rating is unknown.",
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,15}$",
+              "description": "Identifier of one physical supply, shared by its outputs."
+            },
+            "voltage_v": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000,
+              "description": "Documented nominal output voltage in volts."
+            }
+          }
+        },
+        "phase": {
+          "type": "string",
+          "enum": [
+            "L1",
+            "L2",
+            "L3",
+            "L1/L2/L3"
+          ],
+          "description": "Documented phase of a breaker. Omit when unknown."
+        },
+        "fid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "pattern": "^F[1-9][0-9]*$",
+          "description": "RCD identifier associated with the breaker."
+        },
+        "breaker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20,
+          "pattern": "^B[1-9][0-9]*(\\.[0-9]+)?$",
+          "description": "Breaker identifier. One breaker can serve multiple relays."
+        },
+        "rated_a": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Breaker rating in amperes."
+        },
+        "fid_applicable": {
+          "type": "boolean",
+          "description": "False hides the RCD. Omission with no ID shows a question mark on a relay."
+        },
+        "breaker_applicable": {
+          "type": "boolean",
+          "description": "False hides the breaker. Omission with no ID shows a question mark on a relay."
+        },
+        "legacy_breaker": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Historical breaker reference, never treated as current wiring."
+        },
+        "power_w": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "Rated load power in watts, including zero. Not a live reading."
+        },
+        "travel_s": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647,
+          "description": "Full travel time in seconds, including zero."
+        },
+        "interlock": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 96,
+          "description": "Group label for paired outputs. No interlock is executed."
+        },
+        "mode": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Actuation mode label such as pulse. No command is executed."
+        },
+        "ups": {
+          "type": "boolean",
+          "description": "Whether the circuit is backed by a UPS."
+        },
+        "metered": {
+          "type": "boolean",
+          "description": "Whether metering is confirmed. Omit when unknown."
+        },
+        "meter_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24,
+          "description": "Meter label in the graph. Falls back to the first display line or Meter."
+        },
+        "meter_display": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Display line."
+          },
+          "description": "Ordered text lines from the meter display."
+        },
+        "meter_terminals": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 32,
+          "propertyNames": {
+            "pattern": "^[1-9][0-9]{0,2}$"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40,
+            "description": "Terminal description."
+          },
+          "description": "Object keyed by terminal number as a string, with a description for each."
+        },
+        "meter_terminal_7_present": {
+          "type": "boolean",
+          "description": "Whether terminal 7 exists."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Display name in the list and details. Use English for the English dashboard."
+        },
+        "floor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Floor label used in the location."
+        },
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Room label used for filtering, location and search."
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "Source category code. L enables Lighting, M enables Motors, S is used for metered sockets, D and other uppercase codes are preserved."
+        },
+        "icon": {
+          "type": "string",
+          "enum": [
+            "light",
+            "blind",
+            "window",
+            "socket",
+            "pump",
+            "valve",
+            "generic"
+          ],
+          "description": "Explicit pictogram. Overrides the language-based fallback, without changing type or wiring."
+        },
+        "wall": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Source wall reference, displayed as supplied."
+        },
+        "direction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Direction label such as up or down. Descriptive only."
+        },
+        "entity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Source entity reference for the popup and search. No lookup or control."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Local equipment or switch code."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90,
+          "description": "Extra label printed on the equipment."
+        },
+        "warning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Warning shown in red and included in the warning count."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Information or mapping note, displayed separately from warnings."
+        },
+        "issue": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Source issue number for the Issues filter."
+        },
+        "search": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Additional plain-text search aliases. Standard terms are generated automatically."
+        }
+      },
+      "dependentRequired": {
+        "relay": [
+          "slave",
+          "output",
+          "address"
+        ],
+        "address": [
+          "slave",
+          "output"
+        ],
+        "slave": [
+          "address",
+          "output"
+        ],
+        "output": [
+          "slave",
+          "address"
+        ],
+        "fid": [
+          "breaker"
+        ],
+        "phase": [
+          "breaker"
+        ],
+        "rated_a": [
+          "breaker"
+        ]
+      },
+      "allOf": [
+        {
+          "anyOf": [
+            {
+              "required": [
+                "breaker"
+              ]
+            },
+            {
+              "required": [
+                "address"
+              ]
+            }
+          ]
+        },
+        {
+          "if": {
+            "required": [
+              "scope"
+            ]
+          },
+          "then": {
+            "required": [
+              "relay"
+            ],
+            "not": {
+              "anyOf": [
+                {
+                  "required": [
+                    "spare"
+                  ]
+                },
+                {
+                  "required": [
+                    "power_supply"
+                  ]
+                },
+                {
+                  "required": [
+                    "phase"
+                  ]
+                },
+                {
+                  "required": [
+                    "fid"
+                  ]
+                },
+                {
+                  "required": [
+                    "breaker"
+                  ]
+                },
+                {
+                  "required": [
+                    "rated_a"
+                  ]
+                },
+                {
+                  "required": [
+                    "fid_applicable"
+                  ]
+                },
+                {
+                  "required": [
+                    "breaker_applicable"
+                  ]
+                },
+                {
+                  "required": [
+                    "legacy_breaker"
+                  ]
+                },
+                {
+                  "required": [
+                    "power_w"
+                  ]
+                },
+                {
+                  "required": [
+                    "travel_s"
+                  ]
+                },
+                {
+                  "required": [
+                    "interlock"
+                  ]
+                },
+                {
+                  "required": [
+                    "mode"
+                  ]
+                },
+                {
+                  "required": [
+                    "ups"
+                  ]
+                },
+                {
+                  "required": [
+                    "metered"
+                  ]
+                },
+                {
+                  "required": [
+                    "meter_id"
+                  ]
+                },
+                {
+                  "required": [
+                    "meter_display"
+                  ]
+                },
+                {
+                  "required": [
+                    "meter_terminals"
+                  ]
+                },
+                {
+                  "required": [
+                    "meter_terminal_7_present"
+                  ]
+                },
+                {
+                  "required": [
+                    "name"
+                  ]
+                },
+                {
+                  "required": [
+                    "floor"
+                  ]
+                },
+                {
+                  "required": [
+                    "room"
+                  ]
+                },
+                {
+                  "required": [
+                    "type"
+                  ]
+                },
+                {
+                  "required": [
+                    "icon"
+                  ]
+                },
+                {
+                  "required": [
+                    "wall"
+                  ]
+                },
+                {
+                  "required": [
+                    "direction"
+                  ]
+                },
+                {
+                  "required": [
+                    "entity"
+                  ]
+                },
+                {
+                  "required": [
+                    "code"
+                  ]
+                },
+                {
+                  "required": [
+                    "label"
+                  ]
+                }
+              ]
+            }
+          },
+          "else": {
+            "if": {
+              "required": [
+                "spare"
+              ],
+              "properties": {
+                "spare": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "relay"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "icon"
+                    ]
+                  }
+                ]
+              }
+            },
+            "else": {
+              "required": [
+                "name"
+              ]
+            }
+          }
+        },
+        {
+          "if": {
+            "anyOf": [
+              {
+                "required": [
+                  "meter_id"
+                ]
+              },
+              {
+                "required": [
+                  "meter_display"
+                ]
+              },
+              {
+                "required": [
+                  "meter_terminals"
+                ]
+              },
+              {
+                "required": [
+                  "meter_terminal_7_present"
+                ]
+              }
+            ]
+          },
+          "then": {
+            "required": [
+              "metered"
+            ],
+            "properties": {
+              "metered": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "fid"
+            ]
+          },
+          "then": {
+            "properties": {
+              "fid_applicable": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "breaker"
+            ]
+          },
+          "then": {
+            "properties": {
+              "breaker_applicable": {
+                "const": true
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "meter_terminal_7_present"
+            ],
+            "properties": {
+              "meter_terminal_7_present": {
+                "const": false
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "meter_terminals": {
+                "not": {
+                  "required": [
+                    "7"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "input": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "input_row",
+        "slave",
+        "input",
+        "address",
+        "name"
+      ],
+      "properties": {
+        "gateway_entity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "Exact case-sensitive name on the selected gateway. Host metadata for readback only. No command authority."
+        },
+        "input_row": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Source worksheet row for the input."
+        },
+        "slave": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 247,
+          "description": "Modbus module number used in the address."
+        },
+        "input": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "description": "One-based input number on the module."
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^S[1-9][0-9]*/I[1-9][0-9]*$",
+          "description": "Exact input address S{slave}/I{input}, without leading zeros."
+        },
+        "relays": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 64,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 12,
+            "pattern": "^R[1-9][0-9]*$",
+            "description": "Relay identifier, unique across the snapshot."
+          },
+          "uniqueItems": true,
+          "description": "Unique linked relay IDs. Each must exist in circuits. Omit if unknown."
+        },
+        "previous_address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16,
+          "pattern": "^S[1-9][0-9]*/I[1-9][0-9]*$",
+          "description": "Historical input address. Never used as the current address."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "description": "Display name in the list and details. Use English for the English dashboard."
+        },
+        "floor": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Floor label used in the location."
+        },
+        "room": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Room label used for filtering, location and search."
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 12,
+          "pattern": "^[A-Z][A-Z0-9_]*$",
+          "description": "Source category code. L enables Lighting, M enables Motors, S is used for metered sockets, D and other uppercase codes are preserved."
+        },
+        "icon": {
+          "type": "string",
+          "enum": [
+            "light",
+            "blind",
+            "window",
+            "socket",
+            "pump",
+            "valve",
+            "generic"
+          ],
+          "description": "Explicit pictogram. Overrides the language-based fallback, without changing type or wiring."
+        },
+        "wall": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Source wall reference, displayed as supplied."
+        },
+        "direction": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "description": "Direction label such as up or down. Descriptive only."
+        },
+        "entity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 180,
+          "description": "Source entity reference for the popup and search. No lookup or control."
+        },
+        "code": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Local equipment or switch code."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90,
+          "description": "Extra label printed on the equipment."
+        },
+        "warning": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Warning shown in red and included in the warning count."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Information or mapping note, displayed separately from warnings."
+        },
+        "issue": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Source issue number for the Issues filter."
+        },
+        "search": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512,
+          "description": "Additional plain-text search aliases. Standard terms are generated automatically."
+        }
+      }
+    }
+  }
+}

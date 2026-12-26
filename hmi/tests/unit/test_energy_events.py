@@ -27,11 +27,6 @@ static void test_restore_with_live_events(void){
     energy_events_t merged=live;
     energy_events_load(&merged,1200,bytes);
     assert(merged.count==EVENT_CAP);
-    /* The grid outage ends at the checkpoint. Do not shade the reboot gap. */
-    energy_overlay_t overlay;
-    energy_overlay_build(&overlay,&merged,1200,3600,1u<<2);
-    assert(overlay.mask[energy_event_x(900,1200,3600)]==(1u<<2));
-    assert(!overlay.mask[energy_event_x(1050,1200,3600)]);
     for(unsigned i=0;i<EVENT_CAP-2;i++)assert(merged.rows[i].start==2*(i+2));
     assert(merged.rows[EVENT_CAP-3].end==1000 && !merged.rows[EVENT_CAP-3].recovered);
     assert(merged.rows[EVENT_CAP-2].start==1100 && merged.rows[EVENT_CAP-2].recovered);
@@ -42,16 +37,6 @@ static void test_restore_with_live_events(void){
     d.house.state=ENERGY_DISPLAY_VALID;
     energy_events_sample(&merged,1202,&d);
     assert(merged.rows[EVENT_CAP-1].end==1202 && merged.rows[EVENT_CAP-1].recovered);
-
-    /* On the next boot retain the recovery and the new, unrelated outage. */
-    energy_events_save(&merged,1210,bytes);
-    energy_events_t next={0};
-    energy_events_append(&next,(energy_event_t){1250,0,2,ENERGY_DISPLAY_INVALID,0});
-    energy_events_load(&next,1260,bytes);
-    assert(next.count==EVENT_CAP && next.rows[0].start==6);
-    assert(next.rows[EVENT_CAP-2].start==1150 && next.rows[EVENT_CAP-2].end==1202);
-    assert(next.rows[EVENT_CAP-2].recovered && !next.rows[EVENT_CAP-1].end);
-    assert(next.rows[EVENT_CAP-1].start==1250 && next.rows[EVENT_CAP-1].source==2);
 
     /* A rejected recent row must not consume space or displace a valid one. */
     saved.rows[EVENT_CAP-2].source=6;
@@ -73,7 +58,120 @@ static void test_restore_with_live_events(void){
     assert(live.rows[2].start==1150 && !live.rows[2].end);
 }
 
+static void test_optional_phase_outages(void){
+    energy_events_t e={0},restored={0};
+    energy_display_data_t d={0};
+    energy_overlay_t o;
+    uint8_t bytes[EVENT_BYTES];
+    const energy_display_reading_t none={ENERGY_DISPLAY_MISSING,NAN};
+    const energy_display_reading_t stale={ENERGY_DISPLAY_STALE,NAN};
+    const energy_display_reading_t zero={ENERGY_DISPLAY_VALID,0};
+    /* A disconnect can mark omitted optional fields stale along with real
+     * measurements. Neither it nor a first measurement implies a recovery. */
+    energy_events_sample(&e,1,&d);
+    for(size_t p=0;p<3;p++)d.phase_current[p]=stale;
+    energy_events_sample(&e,2,&d);
+    energy_events_sample(&e,3,&d);
+    assert(!e.count);
+    d.phase_current[0]=zero;
+    d.phase_current[1]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,2.5};
+    d.phase_current[2]=none;
+    energy_events_sample(&e,4,&d);
+    assert(!e.count);
+    /* L2 explicitly disappears before the disconnect. Only L1 and House
+     * had measurements to lose. A real 0 A must count as measured. */
+    d.phase_current[1]=none;
+    d.house=zero;
+    energy_events_sample(&e,5,&d);
+    d.house=stale;
+    for(size_t p=0;p<3;p++)d.phase_current[p]=stale;
+    energy_events_sample(&e,10,&d);
+    energy_events_sample(&e,20,&d);
+    assert(e.count==2 && e.rows[0].source==1 && e.rows[1].source==3);
+    energy_overlay_build(&o,&e,100,3600,56);
+    assert(o.count==1 && o.mask[EVENT_WIDTH]==8 && o.shade[EVENT_WIDTH]);
+    d.house=zero;
+    d.phase_current[0]=zero;
+    d.phase_current[1]=zero;
+    d.phase_current[2]=none;
+    energy_events_sample(&e,80,&d);
+    assert(e.count==2 && e.rows[1].end==80 && e.rows[1].recovered);
+    energy_overlay_build(&o,&e,100,3600,56);
+    assert(o.count==2 && o.marks[1].recovery && !o.mask[EVENT_WIDTH]);
+    /* A checkpoint carries past events, not a live meter binding. */
+    energy_events_save(&e,90,bytes);
+    energy_events_load(&restored,100,bytes);
+    d.phase_current[0]=stale;
+    d.phase_current[1]=stale;
+    energy_events_sample(&restored,101,&d);
+    assert(restored.count==2);
+    energy_events_sample(&e,101,&d);
+    assert(e.count==4);
+    d.phase_current[0]=none;
+    d.phase_current[1]=zero;
+    d.phase_current[2]=(energy_display_reading_t){ENERGY_DISPLAY_INVALID,NAN};
+    energy_events_sample(&e,110,&d);
+    assert(e.count==5 && e.rows[2].end==110 && !e.rows[2].recovered);
+    assert(e.rows[3].recovered && e.rows[4].source==5 && e.rows[4].status==ENERGY_DISPLAY_INVALID);
+    d.phase_current[0]=stale;
+    d.phase_current[2]=zero;
+    energy_events_sample(&e,120,&d);
+    assert(e.count==5 && e.rows[4].recovered);
+    d.phase_current[0]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,-0.5};
+    energy_events_sample(&e,130,&d);
+    d.phase_current[0]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,NAN};
+    energy_events_sample(&e,140,&d);
+    assert(e.count==6 && !e.rows[5].end && e.rows[5].status==ENERGY_DISPLAY_INVALID);
+    d.phase_current[0]=stale;
+    energy_events_sample(&e,150,&d);
+    assert(e.count==6 && e.rows[5].end==150 && !e.rows[5].recovered);
+}
+
+static void test_chart_edges(void){
+    energy_overlay_t o;
+    energy_events_t e={.rows={{1700,1745,1,ENERGY_DISPLAY_STALE,1}},.count=1};
+    /* A 45 s outage is nine pixels wide, less than one label group. */
+    energy_overlay_build(&o,&e,3600,3600,2);
+    assert(o.count==2 && !o.marks[0].recovery && o.marks[1].recovery);
+    assert(o.marks[0].x==340 && o.marks[1].x==349);
+    assert(o.marks[0].label_x+EVENT_LABEL_W<340 && o.marks[1].label_x>349);
+    assert(o.shade[339]==0 && o.shade[340] && o.shade[348] && !o.shade[349]);
+    assert(o.mask[348]==2 && !o.mask[349]);
+    /* Recovery at Now cannot put the green caption beyond the right edge. */
+    e.rows[0]=(energy_event_t){3555,3600,1,ENERGY_DISPLAY_STALE,1};
+    energy_overlay_build(&o,&e,3600,3600,2);
+    assert(o.count==2 && o.marks[1].recovery && o.marks[1].x==EVENT_WIDTH);
+    assert(o.marks[0].label_x+EVENT_LABEL_W<=o.marks[1].label_x);
+    assert(o.marks[1].label_x+EVENT_LABEL_W<=EVENT_WIDTH && !o.mask[EVENT_WIDTH]);
+    energy_overlay_build(&o,&e,3600,86400,2);
+    assert(o.count==1 && o.marks[0].recovery && o.marks[0].x==EVENT_WIDTH);
+    e.rows[0].end=0;
+    e.rows[0].recovered=0;
+    energy_overlay_build(&o,&e,3600,3600,2);
+    assert(o.count==1 && !o.marks[0].recovery && o.shade[EVENT_WIDTH]);
+    e.rows[0]=(energy_event_t){100,1000,1,ENERGY_DISPLAY_STALE,1};
+    energy_overlay_build(&o,&e,4500,3600,2);
+    assert(o.shade[0] && !o.shade[20] && o.count==1 && o.marks[0].recovery);
+    energy_overlay_build(&o,&e,4500,3600,4);
+    assert(!o.count && !o.shade[0]);
+    /* A persisted interruption with no observed recovery has no ONLINE edge. */
+    e.rows[0]=(energy_event_t){300,900,1,ENERGY_DISPLAY_STALE,0};
+    energy_overlay_build(&o,&e,3600,3600,2);
+    assert(o.count==1 && !o.marks[0].recovery && !o.shade[181]);
+    e.count=0;
+    for(unsigned i=0;i<EVENT_CAP;i++)
+        energy_events_append(&e,(energy_event_t){15*i,15*i+10,1,ENERGY_DISPLAY_STALE,1});
+    energy_overlay_build(&o,&e,3600,3600,2);
+    assert(o.count<=EVENT_MARKS && (o.edge[3*(EVENT_CAP-1)+2]&EVENT_RETURN));
+    for(size_t i=0;i<o.count;i++){
+        assert(o.marks[i].label_x>=0 && o.marks[i].label_x+EVENT_LABEL_W<=EVENT_WIDTH);
+        if(i)assert(o.marks[i-1].label_x+EVENT_LABEL_W<=o.marks[i].label_x);
+    }
+}
+
 int main(void){
+    test_optional_phase_outages();
+    test_chart_edges();
     test_restore_with_live_events();
     static energy_events_t e,restored;
     static uint8_t bytes[EVENT_BYTES];

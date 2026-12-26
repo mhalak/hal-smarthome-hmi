@@ -2,6 +2,9 @@
 #include "hmi_panel_geometry.h"
 #include <stdbool.h>
 
+/* Use the existing dashboard face for mode and connection status. */
+LV_FONT_DECLARE(hmi_roboto_12)
+
 /* Geometry from the 800 x 480 reference artwork. Touch targets stay at
  * least 36 x 43 px although the glyphs are small. */
 enum {
@@ -11,6 +14,7 @@ enum {
     TOUCH = 44, TOUCH_NARROW = 36, ONLINE = 0x65D2A7
 };
 #include "dashboard_icons.inc"
+#include "dashboard_caption.inc"
 
 static const lv_image_dsc_t *const badges[] = {
     [HMI_BADGE_ENERGY] = &energyBadge, [HMI_BADGE_WATER] = &waterBadge,
@@ -162,7 +166,7 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
             actions->connectivity->wifi = wifi;
             actions->connectivity->level = HMI_WIFI_HIDDEN;
             lv_obj_add_event_cb(wifi, draw_wifi, LV_EVENT_DRAW_MAIN, actions->connectivity);
-            actions->connectivity->mqtt = header_label(header, LV_SYMBOL_REFRESH " MQTT", ONLINE, &lv_font_montserrat_12, 80);
+            actions->connectivity->mqtt = header_label(header, LV_SYMBOL_REFRESH " MQTT", ONLINE, &hmi_roboto_12, 80);
             actions->connectivity->age=header_label(header,"",DIM,&lv_font_montserrat_12,80);
             actions->connectivity->age_seconds=0;
             lv_obj_set_y(actions->connectivity->age,23);
@@ -185,7 +189,7 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
                 lv_obj_t *frame = lv_obj_create(button);
                 lv_obj_remove_style_all(frame);
                 lv_obj_remove_flag(frame, LV_OBJ_FLAG_CLICKABLE);
-                lv_obj_set_size(frame, slot - 6, HMI_VIEW_HEADER_HEIGHT - 2);
+                lv_obj_set_size(frame, slot - 14, HMI_VIEW_HEADER_HEIGHT - 4);
                 lv_obj_center(frame);
                 lv_obj_set_style_radius(frame, 6, 0);
                 lv_obj_set_style_bg_color(frame, lv_color_hex(SELECTED_BG), 0);
@@ -195,17 +199,17 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
             }
             lv_obj_t *icon = illustration(button, badges[actions->page_icons[i]]);
             if (!selected) lv_obj_set_style_image_opa(icon, LV_OPA_80, 0);
-            lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 2);
+            lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, 3);
             lv_obj_t *name = header_label(button, actions->page_names[i], selected ? TEXT : DIM,
-                                          &lv_font_montserrat_10, 0);
-            lv_obj_align(name, LV_ALIGN_BOTTOM_MID, 0, -3);
+                                          &caption_font, 0);
+            lv_obj_align(name, LV_ALIGN_BOTTOM_MID, 0, -4);
             if (actions->select)
                 lv_obj_add_event_cb(button, actions->select, LV_EVENT_CLICKED, (void *)(uintptr_t)i);
         }
     } else {
         header_label(header, title, TEXT, &lv_font_montserrat_20, 46);
     }
-    lv_obj_t *mode = header_label(header, "AUTO", DIM, &lv_font_montserrat_12, 662);
+    lv_obj_t *mode = header_label(header, "AUTO", DIM, &hmi_roboto_12, 666);
     header_button(header, NULL, 728, TOUCH_NARROW, actions->settings, NULL);
     header_button(header, LV_SYMBOL_RIGHT, 764, TOUCH_NARROW, actions->navigate, actions->next);
     return mode;

@@ -66,11 +66,11 @@ that field. They never supply physical position.
 | `main_valve_gateway_lock_pending` | boolean | Lock confirmation pending |
 | `main_valve_open_pending` | boolean | Protected opening pending |
 | `main_valve_open_permitted` | boolean | Physical reset eligibility only |
-| `main_valve_hmi_open_permitted` | boolean | Dedicated MQTT panel may start a hold, subject to independent controller checks |
+| `main_valve_hmi_open_permitted` | boolean | Panel eligibility for DISARM while Armed or manual ON after a confirmed manual OFF while Disarmed |
 | `main_valve_leak` | boolean | Grouped leak alarm, true for wet, separate from the mechanical room |
 | `softener_state` | string | `online`, `offline`, `regenerating`, `holiday` or `fault` from fresh device status |
 
-Copy these booleans from the protection sensor attributes using the key without `main_valve_`. Publish null for unavailable or unverified values. Missing, null and non-boolean scalar values leave the corresponding flag unknown. Old publishers keep their meter readings but cannot authorize a command. Held readings clear all guard fields. The panel ignores legacy `main_valve_lock` and latch metadata. Neither Disarmed nor a true eligibility flag allows ON. See [gateway policy](gateway-relay.md).
+Copy these booleans from the protection sensor attributes using the key without `main_valve_`. Publish null for unavailable or unverified values. Missing, null and non-boolean scalar values leave the corresponding flag unknown. Old publishers keep their meter readings but cannot authorize a command. Held readings clear all guard fields. The panel ignores legacy `main_valve_lock` and latch metadata. Disarmed and eligibility alone are insufficient for ON. The controller verifies ownership of the current manual lock. See [gateway policy](gateway-relay.md).
 
 ## Optional softener telemetry
 

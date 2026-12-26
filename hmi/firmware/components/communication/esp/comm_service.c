@@ -393,12 +393,16 @@ void comm_service_diagnostics(comm_diagnostics_t *out)
         memset(out, 0, sizeof *out);
         return;
     }
+    /* Sample the radio outside the adapter lock, then snapshot its channel
+     * and link events under the same lock as the session counters. */
+    if(s_settings.config.transport==COMM_TRANSPORT_MQTT)(void)comm_mqtt_driver_rssi();
     xSemaphoreTake(s_lock, portMAX_DELAY);
     comm_adapter_diagnostics(now_ms(), out);
     if (s_settings.config.transport == COMM_TRANSPORT_MQTT) {
         comm_mqtt_session_stats_t st;
         comm_mqtt_driver_stats(&st);
         out->wifi_ready = comm_mqtt_driver_wifi_ready();
+        comm_mqtt_driver_link_stats(out);
         out->mqtt_sessions = st.sessions;
         out->mqtt_oversized = st.oversized;
         out->mqtt_malformed_fragments = st.malformed;
@@ -406,8 +410,6 @@ void comm_service_diagnostics(comm_diagnostics_t *out)
         out->mqtt_subscribe_failed = st.subscribe_failed;
     }
     xSemaphoreGive(s_lock);
-    if (out->transport == COMM_TRANSPORT_MQTT && out->wifi_ready)
-        out->wifi_rssi = comm_mqtt_driver_rssi();
 }
 
 

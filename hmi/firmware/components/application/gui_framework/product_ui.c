@@ -26,6 +26,11 @@ static void refresh_water(bool force);
 #endif
 
 #include "lvgl.h"
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#else
+#define EXT_RAM_BSS_ATTR
+#endif
 
 static lv_obj_t *views[VIEW_COUNT],*mode_labels[VIEW_COUNT];
 static hmi_view_header_connectivity_t connectivity[VIEW_COUNT];
@@ -34,8 +39,10 @@ static hmi_dashboard_registry_t dashboards;
 static bool ready,creation_attempted;
 static energy_clock_fn energy_clock;
 static hmi_gmr_config_t *climate_config;
-static climate_gmr_workspace_t climate_work;
-static climate_gmr_snapshot_t climate_snapshot;
+/* GUI timer scratch and snapshot have stable lifetimes and no DMA or ISR
+ * users. Keep internal RAM for Wi-Fi on profiles with external BSS. */
+static EXT_RAM_BSS_ATTR climate_gmr_workspace_t climate_work;
+static EXT_RAM_BSS_ATTR climate_gmr_snapshot_t climate_snapshot;
 static climate_gmr_poll_state_t climate_poll;
 
 static void refresh_climate(lv_timer_t *timer)
@@ -343,11 +350,17 @@ static void refresh_water(bool force)
     }
 }
 #endif
+static void sync_cabinet(bool active)
+{
+    uint64_t now;
+    if(energy_clock && energy_clock(&now))cabinet_overview_sync(active,now);
+}
 static void dashboard_activate(void *context)
 {
     const dashboard_context_t *d=context;
     if(lv_screen_active()!=views[d->page])lv_screen_load(views[d->page]);
     if(d->page==ENERGY_PAGE)energy_live_select(true);
+    if(d->page==CABINET_PAGE)sync_cabinet(true);
 #if CONFIG_HMI_ENABLE_WATER && (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_MAIN_VALVE_CONTROL) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->page==WATER_PAGE)refresh_water(true);
 #endif
@@ -355,6 +368,8 @@ static void dashboard_activate(void *context)
 static void dashboard_update(void *context,uint32_t tick)
 {
     const dashboard_context_t *d=context;
+    if(d->page==ENERGY_PAGE)hmi_view_header_set_age(&connectivity[ENERGY_PAGE],energy_live_warning());
+    if(d->page==CABINET_PAGE)sync_cabinet(true);
     if(d->page==DIAGNOSTICS_PAGE)gmr_explorer_view_update(tick);
 #if CONFIG_HMI_ENABLE_WATER && (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_MAIN_VALVE_CONTROL) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
     if(d->page==WATER_PAGE){
@@ -373,6 +388,7 @@ static void dashboard_deactivate(void *context)
 {
     const dashboard_context_t *d=context;
     if(d->page==ENERGY_PAGE)energy_live_select(false);
+    if(d->page==CABINET_PAGE)sync_cabinet(false);
     if(d->page==DIAGNOSTICS_PAGE)gmr_explorer_view_close_details();
 }
 static void dashboard_dismiss(void *context)

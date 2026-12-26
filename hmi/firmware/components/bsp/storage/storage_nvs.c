@@ -31,7 +31,7 @@ static esp_err_t open_record(void *context,const char *ns,nvs_open_mode_t mode,n
 static hmi_storage_result_t read_record(void *context,const char *ns,const char *key,
                                        uint8_t *out,size_t cap,size_t *written)
 {
-    /* Never erase or reformat storage; it contains unrelated settings. */
+    /* Only the normal history provider can rebuild its own partition. */
     nvs_handle_t handle;
     esp_err_t err=open_record(context,ns,NVS_READONLY,&handle);
     if(err!=ESP_OK)return map_read_error(err);
@@ -75,5 +75,11 @@ const hmi_storage_port_t *hmi_storage_history_nvs(void)
 {
     static const dedicated_partition_t part={"history",true};
     static const hmi_storage_port_t p={(void *)&part,read_record,commit_record};
+    return &p;
+}
+const hmi_storage_port_t *hmi_storage_history_probe_nvs(void)
+{
+    static const dedicated_partition_t part={"history",false};
+    static const hmi_storage_port_t p={(void *)&part,read_record,NULL};
     return &p;
 }

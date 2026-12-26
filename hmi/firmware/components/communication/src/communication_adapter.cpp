@@ -219,6 +219,12 @@ void CommunicationAdapter::tick(uint64_t now_ms)
     if (impl_->config.transport == COMM_TRANSPORT_MODBUS_RTU) impl_->rtu.check_directory(impl_->core, impl_->diag);   /* a late collision is exposed promptly */
 }
 
+bool CommunicationAdapter::source_alive(uint64_t now_ms)
+{
+    tick(now_ms);
+    return impl_->running && impl_->core.source_alive();
+}
+
 void CommunicationAdapter::snapshot(uint64_t now_ms, comm_live_data_t *out)
 {
     if (!out) return;
@@ -395,6 +401,7 @@ comm_error_t comm_adapter_start_live_mqtt(const comm_config_t *config, uint64_t 
 }
 bool comm_adapter_stop(uint64_t now_ms) { return instance().stop(now_ms); }
 void comm_adapter_tick(uint64_t now_ms) { instance().tick(now_ms); }
+bool comm_adapter_source_alive(uint64_t now_ms) { return instance().source_alive(now_ms); }
 bool comm_adapter_running(void) { return instance().running(); }
 void comm_adapter_snapshot(uint64_t now_ms, comm_live_data_t *out) { instance().snapshot(now_ms, out); }
 void comm_adapter_diagnostics(uint64_t now_ms, comm_diagnostics_t *out)

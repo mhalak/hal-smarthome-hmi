@@ -154,7 +154,7 @@ static inline energy_display_reading_t energy_history_reading(energy_history_sum
 /* One chart point: the average of the valid slots of its group, point p of ENERGY_CHART_POINTS
  * (0 oldest, the last one ends with the current slot). The oracle for every cached view. */
 static inline void energy_history_bucket(const energy_history_t *h,energy_history_span_t span,size_t p,
-                                         energy_display_hour_t *out)
+                                         energy_display_hour_t *out,energy_chart_weights_t *weights)
 {
     const size_t per=energy_history_span_slots(span)/ENERGY_CHART_POINTS;
     energy_history_sum_t pv={0.0,0},house={0.0,0},grid={0.0,0};
@@ -180,6 +180,10 @@ static inline void energy_history_bucket(const energy_history_t *h,energy_histor
     out->house=energy_history_reading(house);
     out->grid=energy_history_reading(grid);
     for(size_t k=0;k<3;k++)out->phase[k]=energy_history_reading(phase[k]);
+    if(weights){
+        weights->house=(uint8_t)house.count;
+        for(size_t k=0;k<3;k++)weights->phase[k]=(uint8_t)phase[k].count;
+    }
 }
 
 /* ENERGY_CHART_POINTS points oldest to newest over the given time base; the
@@ -189,12 +193,12 @@ static inline size_t energy_history_view(const energy_history_t *h,energy_histor
                                          energy_display_hour_t out[ENERGY_CHART_POINTS])
 {
     if(!h||!out||!h->started)return 0;
-    for(size_t p=0;p<ENERGY_CHART_POINTS;p++)energy_history_bucket(h,span,p,&out[p]);
+    for(size_t p=0;p<ENERGY_CHART_POINTS;p++)energy_history_bucket(h,span,p,&out[p],NULL);
     return ENERGY_CHART_POINTS;
 }
 
 /* Cached view (#121). The 48 points live in the caller's persistent buffer `out`, which the caller
- * must pass unchanged between calls and not modify; the cache only remembers what that buffer holds.
+ * must pass unchanged between calls and not modify. Keep sample weights alongside the cached view.
  * Within one slot only the newest point can change (it holds the running average), so one bucket is
  * recomputed; a new slot slides every age group and a span, buffer, revision or restart change
  * invalidates everything, so 48 are rebuilt. The result always equals energy_history_view. */
@@ -205,6 +209,7 @@ typedef struct {
     uint32_t revision;
     const energy_display_hour_t *buffer;
     size_t rebuilt;                 /* buckets computed by the last call, for tests and diagnostics */
+    energy_chart_weights_t weights[ENERGY_CHART_POINTS];
 } energy_history_view_cache_t;
 
 static inline void energy_history_view_cache_init(energy_history_view_cache_t *c)
@@ -221,10 +226,11 @@ static inline size_t energy_history_view_cached(const energy_history_t *h,energy
     if(!h->started){c->valid=false;return 0;}
     const bool current=c->valid&&c->span==span&&c->slot==h->slot&&c->revision==h->revision&&c->buffer==out;
     if(current){
-        energy_history_bucket(h,span,ENERGY_CHART_POINTS-1,&out[ENERGY_CHART_POINTS-1]);
+        const size_t last=ENERGY_CHART_POINTS-1;
+        energy_history_bucket(h,span,last,&out[last],&c->weights[last]);
         c->rebuilt=1;
     }else{
-        for(size_t p=0;p<ENERGY_CHART_POINTS;p++)energy_history_bucket(h,span,p,&out[p]);
+        for(size_t p=0;p<ENERGY_CHART_POINTS;p++)energy_history_bucket(h,span,p,&out[p],&c->weights[p]);
         c->rebuilt=ENERGY_CHART_POINTS;
         c->valid=true;
         c->span=span;

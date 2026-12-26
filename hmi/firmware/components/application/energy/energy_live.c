@@ -11,6 +11,7 @@
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "energy_gmr_bench.h"
 #else
+#include "energy_hold.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #endif
@@ -28,6 +29,13 @@ typedef struct {
     uint8_t record[ENERGY_HISTORY_RECORD_BYTES+EVENT_BYTES];
 } energy_chart_storage_t;
 
+/* Presentation survives failure to allocate optional history storage. */
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+static EXT_RAM_BSS_ATTR energy_hold_t display_hold;
+#else
+static energy_hold_t display_hold;
+#endif
 static energy_chart_storage_t *chart;
 static energy_history_span_t history_span=ENERGY_SPAN_24H;
 static const product_energy_history_port_t *history_port;
@@ -77,6 +85,8 @@ static bool simulator_ready,simulator_prepared;
 #endif
 
 static bool selected;
+static unsigned warning;
+unsigned energy_live_warning(void){return warning;}
 
 static void update(bool periodic)
 {
@@ -92,11 +102,16 @@ static void update(bool periodic)
     }
 #else
     GUI_PERF_TIMED(GUI_PERF_SPAN_GMR_READ,energy_gmr_read(time_ok?registry:NULL,now,&d));
+    if(chart && plan.sample && time_ok){
+        /* Advance elapsed boot-clock slots before anchoring the current sample to UTC. */
+        GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
+        history_use_utc(now);
+    }
+    /* History above consumes only authoritative data. Apply the hold even
+     * off screen so returning to Energy never restarts the age clock. */
+    warning=energy_hold_apply(&display_hold,&d,now);
     if(chart){
         if(plan.sample&&time_ok){
-            /* Advance elapsed boot-clock slots before anchoring the current sample to UTC. */
-            GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
-            history_use_utc(now);
             energy_events_sample(&chart->events,energy_history_clock_now(&history_clock,now)/1000,&d);
             history_save(now);
         }
@@ -106,6 +121,7 @@ static void update(bool periodic)
         d.event_now=energy_history_clock_now(&history_clock,now)/1000;
         d.event_utc=history_clock.utc;
         d.history=d.history_count?chart->view:NULL;
+        d.history_weights=d.history_count?chart->view_cache.weights:NULL;
     }
     d.history_span=history_span;
 #endif

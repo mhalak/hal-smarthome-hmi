@@ -121,6 +121,32 @@ int main(int argc,char **argv){
     on_screen=true;
     energy_live_select(true);
     assert(renders==12 && last==ENERGY_DISPLAY_STALE);
+    energy_hold_t h={0};
+    energy_display_consumer_t c={"load",{ENERGY_DISPLAY_VALID,25}};
+    energy_display_data_t fresh={.has_sample=true,.received_ms=4000,.consumers=&c,.consumer_count=1,
+        .grid={ENERGY_DISPLAY_VALID,0},.house={ENERGY_DISPLAY_VALID,500}};
+    assert(energy_hold_apply(&h,&fresh,4000)==0);
+    c.power.watts=77;
+    energy_display_data_t stale={.grid={ENERGY_DISPLAY_STALE,0},.expired=true};
+    energy_display_data_t x=stale;
+    assert(energy_hold_apply(&h,&x,18999)==0 && x.grid.state==ENERGY_DISPLAY_VALID && x.grid.watts==0);
+    assert(x.consumers[0].power.watts==25);
+    x=stale;
+    assert(energy_hold_apply(&h,&x,19000)==15 && x.delayed && x.house.watts==500);
+    x=stale;
+    assert(energy_hold_apply(&h,&x,64000)==60 && x.house.state==ENERGY_DISPLAY_VALID);
+    x=stale;
+    assert(energy_hold_apply(&h,&x,64001)==61 && x.grid.state==ENERGY_DISPLAY_STALE);
+    fresh.received_ms=65000;
+    assert(!energy_hold_apply(&h,&fresh,65000));
+    x=(energy_display_data_t){.grid={ENERGY_DISPLAY_INVALID,0}};
+    assert(!energy_hold_apply(&h,&x,66000) && x.grid.state==ENERGY_DISPLAY_INVALID);
+    x=stale;
+    assert(!energy_hold_apply(&h,&x,67000) && x.grid.state==ENERGY_DISPLAY_STALE);
+    fresh.received_ms=68000;
+    assert(!energy_hold_apply(&h,&fresh,68000));
+    x=(energy_display_data_t){0};
+    assert(!energy_hold_apply(&h,&x,69000) && x.grid.state==ENERGY_DISPLAY_MISSING);
     free(chart);
     return 0;
 }

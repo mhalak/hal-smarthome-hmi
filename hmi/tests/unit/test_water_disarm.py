@@ -21,9 +21,9 @@ class WaterDisarm(unittest.TestCase):
             return view[first:view.index(end, first)]
 
         callbacks = "\n".join([
-            section("static bool control_available(void)", "static void relay_off(void)"),
+            section("static bool control_available(void)", "static void relay_on(void)"),
             section("static uint32_t ring_level(void)", "static void draw_hold("),
-            section("static void end_hold(void)\n{", "static const char *gateway_status(void)"),
+            section("static void finish_hold(const char *reason)\n{", "static const char *gateway_status(void)"),
             section("static void hold_touch(lv_event_t *e)", "static void bind_hold(void)"),
         ])
         comm = COMPONENTS / "communication"

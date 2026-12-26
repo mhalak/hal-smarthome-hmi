@@ -82,7 +82,15 @@ static void run(const FxFixture &fx, comm_transport_t transport, const comm_mapp
     }
 }
 
-int main() {
+extern "C" void run_mqtt_recovery(void);
+
+int main(int argc, char **argv) {
+    if (argc == 2 && !std::strcmp(argv[1], "--mqtt-recovery")) {
+        run_mqtt_recovery();
+        std::puts("MQTT recovery: Energy, Water and Cabinet passed");
+        return 0;
+    }
+    if (argc != 1) return 2;
     const comm_mapping_t *m = fx_mapping();
     for (int i = 0; i < FX_FIXTURE_COUNT; i++) {
         run(fx_fixtures[i], COMM_TRANSPORT_MODBUS_RTU, m);

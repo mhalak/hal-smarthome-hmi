@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "communication_gmr.h"
+#include "gmr_cabinet.h"
 
 namespace smarthome {
 namespace detail {
@@ -448,6 +449,7 @@ bool Core::invalidate(uint64_t now_ms)
 
 void Core::lose_source(uint64_t now_ms)
 {
+    if(alive_)gmr_cabinet_disconnect(registry_,now_ms);
     alive_ = false;
     loss_epoch_++;
     if (!registry_) return;
@@ -459,6 +461,7 @@ void Core::lose_source(uint64_t now_ms)
 
 bool Core::shutdown(uint64_t now_ms)
 {
+    if(alive_)gmr_cabinet_disconnect(registry_,now_ms);
     bool ok = true;
     if (registry_) ok = invalidate(now_ms);
     release();

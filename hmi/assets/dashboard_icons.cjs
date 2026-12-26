@@ -127,7 +127,10 @@ function save(file,content){
 let nav=''
 for(const [name,draw] of Object.entries({energyBadge,waterBadge,heatingBadge,vrfBadge,
                                          cabinetBadge,diagnosticsBadge,settingsBadge})){
- nav+=image(name,draw(),26,24,.9)
+ // Ruler calibration on Rev 1.2: 448 horizontal pixels span 480 vertical
+ // pixels. Rasterize at the panel aspect to keep small strokes sharp.
+ const heightScale = name === 'settingsBadge' ? 0.9 : 0.84
+ nav+=image(name,draw(),24,24,`${heightScale*448/480} ${heightScale}`)
 }
 save('gui_framework/dashboard_icons.inc',nav)
 let flow=''

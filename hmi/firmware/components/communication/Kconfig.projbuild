@@ -38,7 +38,7 @@ config HMI_GATEWAY_VALVE
         Separate site build for an existing gateway. Requires private broker
         and relay mapping, trusted network and explicit commissioning.
         Use MQTT_POLL_READ_TIMEOUT_MS=50 and MQTT_EVENT_QUEUE_SIZE=4
-        for the guarded Open valve button.
+        for the guarded DISARM button.
         No other relay, generic register write or arbitrary publish.
 
 config HMI_GATEWAY_VALVE_BASE

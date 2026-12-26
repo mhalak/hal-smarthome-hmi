@@ -13,6 +13,7 @@ SOURCE = r"""
 #include <assert.h>
 #include <math.h>
 #include "energy_history.h"
+#include "energy_overview_model.h"
 #define V(w) ((energy_display_reading_t){ENERGY_DISPLAY_VALID,(w)})
 #define SLOT UINT64_C(75000)
 #define HOUR UINT64_C(3600000)
@@ -32,7 +33,47 @@ static void grid_at(uint64_t t,double w){
     energy_display_data_t d=sample(none,V(w>0?w:0.0),V(w));
     energy_history_add(&h,t,&d);
 }
+static void test_scope_average(void){
+    static energy_history_t samples;
+    energy_history_view_cache_t cache={0};
+    energy_display_data_t chart={.history=out,.history_weights=cache.weights};
+    assert(missing(energy_chart_average(&chart,false)));
+    energy_display_data_t d={.house=V(6000)};
+    energy_history_add(&samples,0,&d);
+    d.house=V(3000);
+    energy_history_add(&samples,6*HOUR,&d);
+    d.house=V(0);
+    energy_history_add(&samples,8*HOUR-SLOT,&d);
+    d.house=V(1000);
+    d.phase_current[0]=V(4);
+    d.phase_current[1]=V(0);
+    d.phase_current[2]=V(-1);
+    energy_history_add(&samples,8*HOUR,&d);
+    /* Sparse and dense buckets must give each valid slot the same weight. */
+    const energy_history_span_t spans[]={ENERGY_SPAN_1H,ENERGY_SPAN_6H,ENERGY_SPAN_24H,ENERGY_SPAN_1H};
+    const double mean[]={500,4000.0/3,2500,500};
+    for(size_t i=0;i<4;i++){
+        chart.history_count=energy_history_view_cached(&samples,&cache,spans[i],out);
+        assert(is(energy_chart_average(&chart,false),mean[i]));
+        assert(is(energy_chart_average(&chart,true),2));
+    }
+    d.house=V(3000);
+    energy_history_add(&samples,8*HOUR+1,&d);
+    chart.history_count=energy_history_view_cached(&samples,&cache,ENERGY_SPAN_1H,out);
+    assert(cache.rebuilt==1 && is(energy_chart_average(&chart,false),1000));
+    /* Unweighted preview points use the same validity rules. */
+    energy_display_hour_t points[4]={0};
+    chart=(energy_display_data_t){.history=points,.history_count=4};
+    points[0].house=V(NAN);
+    points[1].house=(energy_display_reading_t){ENERGY_DISPLAY_STALE,200};
+    points[2].house=(energy_display_reading_t){ENERGY_DISPLAY_INVALID,400};
+    assert(missing(energy_chart_average(&chart,false)));
+    points[3].house=V(0);
+    assert(is(energy_chart_average(&chart,false),0));
+    assert(missing(energy_chart_average(&chart,true)));
+}
 int main(void){
+    test_scope_average();
     const energy_display_reading_t none={ENERGY_DISPLAY_MISSING,NAN},
         stale={ENERGY_DISPLAY_STALE,5000.0},invalid={ENERGY_DISPLAY_INVALID,5000.0},
         nan_valid={ENERGY_DISPLAY_VALID,NAN};

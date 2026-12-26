@@ -8,3 +8,4 @@
 void cabinet_overview_create(lv_obj_t *parent);
 void cabinet_overview_render(const cab_display_data_t *data);
 void cabinet_overview_close_details(void);
+void cabinet_overview_sync(bool active,uint64_t now_ms);

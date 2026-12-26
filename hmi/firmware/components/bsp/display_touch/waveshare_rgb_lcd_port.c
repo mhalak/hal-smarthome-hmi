@@ -12,6 +12,12 @@
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 
+/* Both EOF and VSYNC can refill the internal bounce buffers from PSRAM.
+ * Reject cached sdkconfigs that still allow either ISR during flash writes. */
+#if CONFIG_LCD_RGB_ISR_IRAM_SAFE || CONFIG_GDMA_ISR_IRAM_SAFE
+#error "PSRAM RGB bounce buffers require LCD_RGB_ISR_IRAM_SAFE and GDMA_ISR_IRAM_SAFE off"
+#endif
+
 static const char *TAG = "lcd_port";
 static bool s_i2c_ready = false;
 

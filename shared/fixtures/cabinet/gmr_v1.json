@@ -1,0 +1,71 @@
+{
+  "contract": "smarthome.cabinet.gmr/1",
+  "inventory_crc_input": "R76,6,12\nR77,6,13\nR78,6,14\nR79,6,15\nR80,6,16\n",
+  "fc03": {
+    "start": 2000,
+    "count": 20,
+    "response_words": [
+      1,
+      1,
+      0,
+      17,
+      0,
+      152,
+      53295,
+      29535,
+      1,
+      35704,
+      78,
+      76,
+      77,
+      78,
+      79,
+      80,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "fc16": {
+    "start": 2020,
+    "count": 20,
+    "request_words": [
+      0,
+      17,
+      0,
+      152,
+      53295,
+      29535,
+      1,
+      35704,
+      9,
+      59,
+      120,
+      220,
+      65535,
+      120,
+      400,
+      700,
+      65535,
+      65535,
+      65535,
+      65535
+    ]
+  },
+  "now_ms": 101320,
+  "expected_states": [
+    "ON",
+    "OFF",
+    "UNKNOWN",
+    "ON",
+    "OFF",
+    "OFF",
+    "EMPTY",
+    "EMPTY",
+    "EMPTY",
+    "EMPTY"
+  ],
+  "age_s0_upper_bound_ms": 200,
+  "expires_s0_at_hmi_ms": 106120
+}

@@ -50,6 +50,8 @@ typedef struct {
     uint64_t received_ms;
     gmr_water_filter_t filters[3];
     gmr_softener_t softener;
+    /* Local continuity of permission for a manual action. Never taken from the wire. */
+    uint32_t manual_session;
 } gmr_water_t;
 void gmr_water_store(const gmr_water_t *sample,uint64_t now_ms);
 gmr_water_t gmr_water_read(uint64_t now_ms);
@@ -91,6 +93,13 @@ static inline bool gmr_water_physical_ready(const gmr_water_t *w)
 static inline bool gmr_water_live_request(const gmr_water_t *w)
 {
     return gmr_water_physical_ready(w) && w->gateway.hmi_open_permitted==GMR_GUARD_YES;
+}
+/* The controller owns the guard created by an intentional manual OFF.
+ * A leak lock requires a new DISARM hold, never a manual ON. */
+static inline bool gmr_water_manual_on(const gmr_water_t *w)
+{
+    return gmr_water_reset_context(w) && w->protection==GMR_PROTECTION_DISARMED &&
+           w->gateway.open_permitted==GMR_GUARD_NO && w->gateway.hmi_open_permitted==GMR_GUARD_YES;
 }
 static inline int gmr_water_control_fresh(const gmr_water_t *w,uint64_t now_ms)
 {

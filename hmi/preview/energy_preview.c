@@ -149,29 +149,54 @@ static bool matches_full_redraw(lv_display_t *display,lv_obj_t *view,const char 
     return true;
 }
 
-/* A quality change can hide and reveal isolated points without changing
- * the history itself. Exercise opposite plot corners in both units. */
-static bool event_edge_frames(lv_display_t *display,lv_obj_t *view,bool amps)
+/* A late sample can move the average over the gap between two vertical
+ * dashes. A second invalidation can also cut either marker at any row. */
+static bool average_marker_frames(lv_display_t *display,lv_obj_t *view)
 {
     energy_display_hour_t points[ENERGY_CHART_POINTS]={0};
-    points[0].grid=(energy_display_reading_t){ENERGY_DISPLAY_VALID,2000};
-    points[ENERGY_CHART_POINTS-1].grid=(energy_display_reading_t){ENERGY_DISPLAY_VALID,-1000};
-    points[0].phase[0]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,30};
-    points[ENERGY_CHART_POINTS-1].phase[0]=(energy_display_reading_t){ENERGY_DISPLAY_VALID,0};
-    const uint8_t source=amps?3:2; /* L1 or grid */
-    const uint32_t color=amps?0xF08A5D:0x65D2A7;
+    points[0].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,0};
+    points[ENERGY_CHART_POINTS-1].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,1600};
+    const energy_events_t events={.rows={{30000,47700,1,ENERGY_DISPLAY_STALE,1}},.count=1};
+    const energy_display_data_t d={.history=points,.history_count=ENERGY_CHART_POINTS,
+        .history_span=ENERGY_SPAN_24H,.event_now=86400,.events=&events};
+    energy_overview_render(&d);
+    lv_obj_invalidate(view);
+    lv_refr_now(display);
+    if(color_count(300,346,305,428,0xFF5858)<20||
+       color_count(447,346,453,428,0x56E295)<20)return false;
+
+    /* With the 1 kW step, 800 W to 830 W moves the mean from y=379 to 378. */
+    reset_flushed();
+    points[ENERGY_CHART_POINTS-1].house.watts=1660;
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    if(!flushed_plot||flushed_px>=W*H)return false;
+    if(!matches_full_redraw(display,view,"average crosses event markers"))return false;
+
+    const lv_area_t stripe={.x1=280,.y1=369,.x2=480,.y2=372};
+    const lv_area_t overlap={.x1=284,.y1=370,.x2=484,.y2=376};
+    lv_obj_invalidate_area(view,&stripe);
+    lv_obj_invalidate_area(view,&overlap);
+    lv_refr_now(display);
+    return matches_full_redraw(display,view,"clipped event markers");
+}
+
+/* A quality transition can hide a point without changing the historical
+ * averages. Check both ends of the time axis and both plot limits. */
+static bool event_edge_frames(lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_hour_t points[ENERGY_CHART_POINTS]={0};
+    points[0].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,2000};
+    points[ENERGY_CHART_POINTS-1].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,-1000};
     const energy_events_t events={.rows={
-        {60,90,source,ENERGY_DISPLAY_STALE,1},
-        {3650,0,source,ENERGY_DISPLAY_INVALID,0}
+        {60,90,1,ENERGY_DISPLAY_STALE,1},
+        {3650,0,1,ENERGY_DISPLAY_STALE,0}
     },.count=2};
     energy_display_data_t d={.history=points,.history_count=ENERGY_CHART_POINTS,
         .history_span=ENERGY_SPAN_1H,.event_now=3660};
-    energy_overview_select_unit(amps);
     energy_overview_render(&d);
-    redraw(display,view,0);
-    const unsigned left=color_count(49,343,56,350,color);
-    const unsigned right=color_count(769,425,776,432,color);
-    if(!left||!right){
+    redraw(display,view,100);
+    if(!color_count(49,343,56,350,0x49BDE9)||!color_count(769,425,776,432,0x49BDE9)){
         fprintf(stderr,"Isolated history points missing at plot edges\n");
         return false;
     }
@@ -179,20 +204,14 @@ static bool event_edge_frames(lv_display_t *display,lv_obj_t *view,bool amps)
     energy_overview_render(&d);
     lv_refr_now(display);
     if(!matches_full_redraw(display,view,"mask edge points"))return false;
-    if(color_count(49,343,56,350,color)||color_count(769,425,776,432,color)){
+    if(color_count(49,343,56,350,0x49BDE9)||color_count(769,425,776,432,0x49BDE9)){
         fprintf(stderr,"Masked edge points still visible\n");
         return false;
     }
     d.events=NULL;
     energy_overview_render(&d);
     lv_refr_now(display);
-    if(!matches_full_redraw(display,view,"restore edge points"))return false;
-    if(color_count(49,343,56,350,color)!=left||color_count(769,425,776,432,color)!=right){
-        fprintf(stderr,"Isolated history points did not return intact\n");
-        return false;
-    }
-    energy_overview_select_unit(false);
-    return true;
+    return matches_full_redraw(display,view,"restore edge points");
 }
 
 static bool within(const char *what,uint32_t px,uint32_t budget)
@@ -247,7 +266,7 @@ static bool incremental_frames(lv_display_t *display,lv_obj_t *view,bool battery
     }
     ok=matches_full_redraw(display,view,"value update")&&ok;
 
-    /* The newest history point moves: only the right end of the chart. */
+    /* The newest history point moves. Include the average key and changed reference rows. */
     hours[d.history_count-1].house.watts+=400;
     reset_flushed();
     energy_overview_render(&d);
@@ -314,20 +333,22 @@ static bool battery_frames(const char *prefix,lv_display_t *display,lv_obj_t *vi
     return write_frame(prefix,"battery_missing");
 }
 
-/* Source status is visible on the branch: in the fault case Solar is
- * offline (amber), Grid invalid (red) and House has no data (dashed track).
- * The battery case shows a configured battery with no data. */
+/* Solar is offline, Grid invalid and House has no data (dashed track).
+ * The two fault colours differ. Amber is reserved for delayed readings. */
 static bool status_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
 {
     energy_display_data_t d;
     energy_bench_scenario(3,&d);
     energy_overview_render(&d);
     redraw(display,view,100);
-    const bool ok=color_count(20,60,210,126,0xEDAA53)>100 &&
+    const bool ok=color_count(20,60,210,126,0xFF5858)>100 &&
+                  color_count(20,60,210,126,0xEDAA53)==0 &&
                   color_count(20,60,210,126,0xE5534B)==0 &&
                   color_count(20,215,210,282,0xE5534B)>100 &&
+                  color_count(20,215,210,282,0xFF5858)==0 &&
                   color_count(20,215,210,282,0xEDAA53)==0 &&
                   color_count(260,98,404,240,0x6B7C8D)>100 &&
+                  color_count(260,98,404,240,0xFF5858)==0 &&
                   color_count(260,98,404,240,0xEDAA53)==0 &&
                   color_count(260,98,404,240,0xE5534B)==0;
     if(!ok){
@@ -452,6 +473,48 @@ static void tap_at(lv_indev_t *device,int x,int y)
     lv_indev_read(device);
 }
 
+/* Use the actual framebuffer for a recovered interruption and a second
+ * interruption that is still open. Keep both sides of the gap visible. */
+static bool chart_quality_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
+{
+    energy_display_hour_t points[ENERGY_CHART_POINTS]={0};
+    for(size_t i=0;i<ENERGY_CHART_POINTS;i++){
+        if((i>=17 && i<=25)||i>=44)continue;
+        const double w=875+360*sin(i*.81)+150*cos(i*1.7);
+        points[i].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,w};
+    }
+    static const energy_events_t events={.rows={
+        {30000,47700,1,ENERGY_DISPLAY_STALE,1},
+        {79000,0,1,ENERGY_DISPLAY_STALE,0}
+    },.count=2};
+    energy_display_data_t d={.history=points,.history_count=ENERGY_CHART_POINTS,
+        .history_span=ENERGY_SPAN_24H,.event_now=86400,.events=&events,.simulated=true};
+    energy_overview_render(&d);
+    redraw(display,view,100);
+    if(!write_frame(prefix,"chart_quality"))return false;
+    if(color_count(302,346,304,428,0xFF5858)<20 ||
+       color_count(449,346,452,428,0x56E295)<20 ||
+       color_count(310,347,440,427,0x502C39)<8500 ||
+       color_count(742,347,770,427,0x502C39)<1600 ||
+       color_count(52,346,772,429,0xA6BFD1)<220){
+        fprintf(stderr,"Missing interruption shading, edges or chart average\n");
+        return false;
+    }
+    /* A tail-only change moves the reference across the entire chart. */
+    d.events=NULL;
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    points[47].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,1999};
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    if(!matches_full_redraw(display,view,"average moves"))return false;
+    d.history_count=0;
+    energy_overview_render(&d);
+    lv_refr_now(display);
+    return !color_count(52,346,772,429,0xA6BFD1) &&
+           matches_full_redraw(display,view,"remove average");
+}
+
 /* Live 1 h time base: 48 points span the whole axis, one per 1.25 min. */
 static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *view)
 {
@@ -503,6 +566,33 @@ static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *v
         return false;
     }
     return true;
+}
+
+/* A short interruption at Now pushes both vertical captions left.
+ * The OFFLINE text is then outside the line's 20 px touch radius. */
+static bool paired_labels(lv_display_t *display,lv_obj_t *view)
+{
+    static const energy_events_t events={.rows={{3575,3600,1,ENERGY_DISPLAY_STALE,1}},.count=1};
+    const energy_display_data_t d={.history_span=ENERGY_SPAN_1H,.event_now=3600,.events=&events};
+    energy_overview_render(&d);
+    redraw(display,view,0);
+    lv_indev_t *pointer=lv_indev_create();
+    lv_indev_set_type(pointer,LV_INDEV_TYPE_POINTER);
+    lv_indev_set_read_cb(pointer,read_touch);
+    const unsigned before=color_count(220,140,570,285,0x1D2835);
+    bool ok=true;
+    const int targets[]={737,755};
+    for(size_t i=0;i<2&&ok;i++){
+        tap_at(pointer,targets[i],388);
+        lv_refr_now(display);
+        ok=color_count(220,140,570,285,0x1D2835)>before+20000;
+        tap_at(pointer,300,270);
+        lv_refr_now(display);
+        ok=ok&&color_count(220,140,570,285,0x1D2835)==before;
+    }
+    lv_indev_delete(pointer);
+    if(!ok)fprintf(stderr,"Offset event caption did not open its detail\n");
+    return ok;
 }
 
 /* kW: the card lists consumers largest first, whatever the input order,
@@ -632,6 +722,25 @@ static bool replay_damage(lv_display_t *display,lv_obj_t *view)
     return true;
 }
 
+/* Keep the artwork compact without shrinking the full-width tap targets. */
+static bool check_header(lv_obj_t *view)
+{
+    for(int i=0;i<VIEW_COUNT;i++){
+        int x=(W-80*VIEW_COUNT)/2+80*i;
+        lv_point_t left={x,13},right={x+79,33};
+        lv_obj_t *button=lv_indev_search_obj(view,&left);
+        if(!button || button!=lv_indev_search_obj(view,&right) ||
+           lv_obj_get_width(button)!=80 || lv_obj_get_height(button)!=HMI_VIEW_HEADER_HEIGHT)
+            return false;
+        lv_obj_t *icon=lv_obj_get_child_by_type(button,0,&lv_image_class);
+        lv_obj_t *caption=lv_obj_get_child_by_type(button,0,&lv_label_class);
+        if(!icon || !caption || lv_obj_get_width(icon)>24 || lv_obj_get_height(icon)<20 ||
+           lv_obj_get_width(caption)>52 || lv_obj_get_height(caption)<11)
+            return false;
+    }
+    return true;
+}
+
 int main(int argc, char **argv)
 {
     const char *prefix = argc > 1 ? argv[1] : "energy";
@@ -674,6 +783,10 @@ int main(int argc, char **argv)
     energy_overview_create(view);
     lv_screen_load(view);
     if(!offline_frame(prefix,display,view,"offline_boot"))return 1;
+    if(!check_header(view)){
+        fprintf(stderr,"Header artwork or tap target outside its bounds\n");
+        return 1;
+    }
 
     /* Resolve physical pointer coordinates through LVGL after layout. */
     lv_point_t kw={706,71},amps={754,71},flow={220,285},centre={220,170};
@@ -718,7 +831,11 @@ int main(int argc, char **argv)
     if(!solar_frame(prefix,display,view))return 1;
     if(!density_frames(prefix,display,view))return 1;
     if(!first_hour_frame(prefix,display,view))return 1;
+    if(!chart_quality_frame(prefix,display,view))return 1;
     if(!hour_base_frame(prefix,display,view))return 1;
+    if(!paired_labels(display,view))return 1;
+    if(!event_edge_frames(display,view))return 1;
+    if(!average_marker_frames(display,view))return 1;
     if(!consumers_kw_frame(prefix,display,view))return 1;
     if(!phases_amps_frame(prefix,display,view))return 1;
     if(!phases_over_frame(prefix,display,view))return 1;
@@ -727,7 +844,5 @@ int main(int argc, char **argv)
     if(!offline_frame(prefix,display,view,"offline_recovery"))return 1;
     if(!junction_frames(display,view))return 1;
     if(!replay_damage(display,view))return 1;
-    energy_overview_configure_phase_fuse(25);
-    if(!event_edge_frames(display,view,false)||!event_edge_frames(display,view,true))return 1;
     return 0;
 }

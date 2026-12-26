@@ -11,6 +11,7 @@ typedef struct {
 typedef struct energy_events {
     energy_event_t rows[EVENT_CAP];
     size_t count;
+    bool phase_measured[3]; /* Current boot only, never restored from a checkpoint. */
 } energy_events_t;
 
 static inline void energy_events_append(energy_events_t *e,energy_event_t row)
@@ -27,8 +28,18 @@ static inline void energy_events_append(energy_events_t *e,energy_event_t row)
 
 static inline void energy_events_sample(energy_events_t *e,uint32_t now,const energy_display_data_t *d)
 {
-    const energy_display_state_t states[]={d->pv.state,d->house.state,d->grid.state,
-        d->phase_current[0].state,d->phase_current[1].state,d->phase_current[2].state};
+    energy_display_state_t states[6]={d->pv.state,d->house.state,d->grid.state};
+    /* A transport loss also marks omitted fields stale. Only a phase that
+     * supplied current since its last omission can lose that measurement. */
+    for(size_t p=0;p<3;p++){
+        const energy_display_reading_t r=d->phase_current[p];
+        energy_display_state_t s=r.state;
+        if(s==ENERGY_DISPLAY_VALID && (!energy_display_valid(r)||r.watts<0))s=ENERGY_DISPLAY_INVALID;
+        if(s==ENERGY_DISPLAY_VALID)e->phase_measured[p]=true;
+        if(s==ENERGY_DISPLAY_MISSING)e->phase_measured[p]=false;
+        if(s==ENERGY_DISPLAY_STALE && !e->phase_measured[p])s=ENERGY_DISPLAY_MISSING;
+        states[3+p]=s;
+    }
     bool ongoing[6]={false};
     for(size_t i=0;i<e->count;i++){
         energy_event_t *r=&e->rows[i];
@@ -96,14 +107,14 @@ static inline void energy_events_load(energy_events_t *e,uint32_t now,const uint
     if(first && e->count)memmove(e->rows,e->rows+first,e->count*sizeof *e->rows);
 }
 
-enum { EVENT_MARKS=EVENT_WIDTH/EVENT_GROUP+1 };
+enum { EVENT_MARKS=EVENT_WIDTH/EVENT_GROUP+1, EVENT_RETURN=128, EVENT_LABEL_W=16 };
 typedef struct {
-    int x;
+    int x,label_x;
     unsigned status;
     bool recovery;
 } energy_mark_t;
 typedef struct {
-    uint8_t mask[EVENT_WIDTH+1],shade[EVENT_WIDTH+1];
+    uint8_t mask[EVENT_WIDTH+1],shade[EVENT_WIDTH+1],edge[EVENT_WIDTH+1];
     energy_mark_t marks[EVENT_MARKS];
     size_t count;
 } energy_overlay_t;
@@ -115,31 +126,89 @@ static inline int energy_event_x(uint32_t time,uint32_t now,uint32_t span)
     return EVENT_WIDTH-(int)(((now-time)*EVENT_WIDTH+span/2)/span);
 }
 
+/* Keep edge lines independent of the label budget. Prefer the shaded
+ * side and put captions outside narrow intervals to keep both legible. */
+static inline void energy_overlay_labels(energy_overlay_t *o)
+{
+    int free_x=0;
+    for(int x=0;x<=EVENT_WIDTH && o->count<EVENT_MARKS;x++){
+        if(!o->edge[x])continue;
+        const unsigned status=o->edge[x]&~EVENT_RETURN;
+        const bool recovery=(o->edge[x]&EVENT_RETURN)!=0;
+        if(o->count){
+            energy_mark_t *last=&o->marks[o->count-1];
+            if(x-last->x<2 || (last->recovery==recovery && x-last->x<EVENT_GROUP)){
+                if(recovery && x==EVENT_WIDTH){
+                    last->recovery=true;
+                    last->status=status;
+                    last->x=x;
+                }
+                if(!recovery && (last->recovery||status>last->status)){
+                    last->recovery=false;
+                    last->status=status;
+                }
+                continue;
+            }
+        }
+        const int left=x-EVENT_LABEL_W-2,right=x+3;
+        bool prefer_left=recovery;
+        if(!recovery){
+            for(int i=x+1;i<=EVENT_WIDTH && i<x+2*(EVENT_LABEL_W+3);i++){
+                if(o->edge[i]&EVENT_RETURN){prefer_left=true;break;}
+            }
+        }else{
+            for(int i=x-1;i>=0 && i>=left;i--){
+                if(o->edge[i]){prefer_left=false;break;}
+            }
+        }
+        int pos=prefer_left && left>=free_x?left:right;
+        if(pos+EVENT_LABEL_W>EVENT_WIDTH){
+            pos=left;
+            /* Near Now, two close boundaries have room only on the left. */
+            if(pos<free_x && recovery && o->count){
+                energy_mark_t *last=&o->marks[o->count-1];
+                const int start=o->count>1?o->marks[o->count-2].label_x+EVENT_LABEL_W+2:0;
+                const int pair=last->x-2*(EVENT_LABEL_W+2);
+                if(!last->recovery && pair>=start){
+                    last->label_x=pair;
+                    free_x=pair+EVENT_LABEL_W+2;
+                    pos=free_x;
+                }
+            }
+        }
+        if(pos<free_x)continue;
+        o->marks[o->count++]=(energy_mark_t){x,pos,status,recovery};
+        free_x=pos+EVENT_LABEL_W+2;
+    }
+}
+
 static inline void energy_overlay_build(energy_overlay_t *o,const energy_events_t *e,
                                         uint32_t now,uint32_t span,unsigned sources)
 {
     memset(o,0,sizeof *o);
-    if(!e)return;
+    if(!e||!e->count||!span)return;
     for(size_t i=0;i<e->count;i++){
         const energy_event_t r=e->rows[i];
-        if(!(sources&(1u<<r.source))||r.start>now)continue;
-        int a=energy_event_x(r.start,now,span);
-        int b=energy_event_x(r.end?r.end:now,now,span);
-        for(int x=a<0?0:a;x<=b;x++){
+        if(r.source>=6||!(sources&(1u<<r.source))||r.start>now)continue;
+        const int a=energy_event_x(r.start,now,span);
+        const int b=energy_event_x(r.end?r.end:now,now,span);
+        if(b<0)continue;
+        /* The first recovered reading belongs to the live series. */
+        const bool recovery=r.end && r.end<=now && r.recovered;
+        for(int x=a<0?0:a;x<=b-(int)recovery;x++){
             o->mask[x]|=1u<<r.source;
             if(r.status>o->shade[x])o->shade[x]=r.status;
         }
-        for(int edge=0;edge<=r.recovered;edge++){
-            const int x=edge?b:a;
-            if(x<0)continue;
-            size_t k=0;
-            while(k<o->count&&(o->marks[k].x-x>=EVENT_GROUP||x-o->marks[k].x>=EVENT_GROUP))k++;
-            if(k==o->count){
-                o->marks[o->count++]=(energy_mark_t){x,r.status,edge!=0};
-            }else if(!edge&&(o->marks[k].recovery||r.status>o->marks[k].status)){
-                o->marks[k].recovery=false;
-                o->marks[k].status=r.status;
-            }
+        /* When both times round to one pixel, the latest observed state wins.
+         * A simultaneous fault on another visible channel still takes priority. */
+        if(a>=0 && (!recovery||a!=b)){
+            const unsigned other=o->edge[a]&~EVENT_RETURN;
+            o->edge[a]=other>r.status?other:r.status;
+        }
+        if(recovery){
+            if(!o->edge[b])o->edge[b]=EVENT_RETURN|r.status;
+            else if(r.status>(o->edge[b]&~EVENT_RETURN))o->edge[b]=(o->edge[b]&EVENT_RETURN)|r.status;
         }
     }
+    energy_overlay_labels(o);
 }

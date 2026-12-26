@@ -6,6 +6,7 @@
 
 /* Zero-initialise the config. Unused rows terminate the list. */
 enum { HMI_POPUP_MAX_ROWS=10, HMI_POPUP_COMMANDS=3 };
+typedef enum { HMI_HOLD_CANCEL, HMI_HOLD_WAIT, HMI_HOLD_READY } hmi_hold_result_t;
 typedef enum {
     HMI_POPUP_END, HMI_POPUP_FIELD, HMI_POPUP_SECONDARY, HMI_POPUP_RANGE, HMI_POPUP_NOTE
 } hmi_popup_kind_t;
@@ -29,6 +30,10 @@ typedef struct {
         const char *caption;
         uint32_t color;
         void (*press)(void); /* NULL means disabled. */
+        uint32_t hold_ms; /* Zero uses a click, otherwise continuous pointer contact. */
+        /* Optional bounded wait at the end of a hold. Never runs on release. */
+        hmi_hold_result_t (*hold_check)(unsigned index);
+        uint32_t max_wait_ms;
     } commands[HMI_POPUP_COMMANDS];
     hmi_popup_row_t rows[HMI_POPUP_MAX_ROWS];
 } hmi_popup_config_t;

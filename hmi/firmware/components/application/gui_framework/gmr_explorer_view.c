@@ -19,6 +19,8 @@ static hmi_split_keyboard_t keyboard;
 static lv_obj_t *mode,*panels,*health_panel,*health_text,*health_button_label;
 static EXT_RAM_BSS_ATTR hmi_diag_snapshot_t health_snapshot;
 static bool health_known,show_health;
+static bool show_links;
+static lv_obj_t *link_panel,*link_button_label,*link_summary[3],*link_header,*link_list;
 static lv_obj_t *history_text;
 static EXT_RAM_BSS_ATTR char history_buffer[3072];
 static EXT_RAM_BSS_ATTR hmi_dcore_dtc_t history_rows[HMI_DCORE_DTCS];
@@ -143,10 +145,94 @@ static void render(void)
     if(!detail)selected=0;
     render_detail(detail);
 }
+static void link_summary_text(unsigned layer,const char *name,bool known,bool online,
+                              const char *offline)
+{
+    const hmi_diag_status_t *s=&health_snapshot.status;
+    const uint64_t since=health_snapshot.links.since_ms[layer];
+    char text[80],duration[32];
+    if(!known)snprintf(text,sizeof text,"%s   --",name);
+    else if(online && layer==HMI_LINK_WIFI && s->wifi_rssi && s->wifi_channel)
+        snprintf(text,sizeof text,"Wi-Fi   Ch %u   %" PRId32 " dBm",(unsigned)s->wifi_channel,s->wifi_rssi);
+    else{
+        hmi_diag_duration(s->uptime_ms>=since?s->uptime_ms-since:0,duration);
+        snprintf(text,sizeof text,"%s   %s  %s",name,online?"Up":offline,duration);
+    }
+    lv_obj_t *l=link_summary[layer];
+    set_text(l,text);
+    const lv_color_t color=lv_color_hex(!known?MUTED:online?GREEN:WARN);
+    if(!lv_color_eq(lv_obj_get_style_text_color(l,0),color))lv_obj_set_style_text_color(l,color,0);
+}
+static void create_links(void)
+{
+    link_panel=box(root,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(link_panel,lv_pct(100));lv_obj_set_flex_grow(link_panel,1);
+    lv_obj_t *summary=box(link_panel,LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(summary,lv_pct(100),LV_SIZE_CONTENT);
+    for(unsigned i=0;i<3;i++){
+        lv_obj_t *l=link_summary[i]=label(summary,"",MUTED);
+        lv_obj_set_width(l,0);lv_obj_set_flex_grow(l,1);
+        lv_obj_set_style_text_align(l,LV_TEXT_ALIGN_CENTER,0);
+        lv_obj_set_style_bg_color(l,lv_color_hex(BG),0);lv_obj_set_style_bg_opa(l,LV_OPA_COVER,0);
+        lv_obj_set_style_pad_ver(l,10,0);lv_obj_set_style_radius(l,6,0);
+    }
+    link_header=label(link_panel,"",MUTED);
+    link_list=box(link_panel,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_width(link_list,lv_pct(100));lv_obj_set_flex_grow(link_list,1);
+    lv_obj_add_flag(link_list,LV_OBJ_FLAG_SCROLLABLE);lv_obj_set_scroll_dir(link_list,LV_DIR_VER);
+}
+static lv_obj_t *new_link_row(void)
+{
+    lv_obj_t *r=box(link_list,LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(r,lv_pct(100),38);
+    lv_obj_set_flex_align(r,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_bg_color(r,lv_color_hex(BG),0);
+    const int widths[]={164,100,116,0};
+    for(unsigned j=0;j<4;j++){
+        lv_obj_t *l=label(r,"",j==1?TEXT:MUTED);
+        lv_obj_set_width(l,widths[j]);
+        if(!widths[j])lv_obj_set_flex_grow(l,1);
+        lv_label_set_long_mode(l,LV_LABEL_LONG_DOT);
+    }
+    return r;
+}
+static void render_links(void)
+{
+    const hmi_diag_status_t *s=&health_snapshot.status;
+    const bool known=health_known&&s->comm_known&&s->uptime_known;
+    const bool mqtt=known&&s->transport==HMI_DIAG_MQTT;
+    link_summary_text(HMI_LINK_WIFI,"Wi-Fi",mqtt,s->wifi_ready,"No IP");
+    link_summary_text(HMI_LINK_BROKER,"MQTT",mqtt,s->wifi_ready&&s->mqtt_connected,"Down");
+    link_summary_text(HMI_LINK_SOURCE,"Source",known&&s->transport!=HMI_DIAG_NO_TRANSPORT&&
+        s->source!=HMI_DIAG_SOURCE_UNKNOWN,s->source==HMI_DIAG_SOURCE_ALIVE,
+        s->source==HMI_DIAG_SOURCE_NO_DATA?"Waiting":"Stale");
+    char header[120];
+    const unsigned count=health_known?health_snapshot.links.count:0;
+    snprintf(header,sizeof header,"This boot    /    %s    /    Newest first    /    Wi-Fi restarts  %" PRIu32,
+        s->utc_ms>0?"UTC (MM-DD)":"+ uptime",s->radio_restarts);
+    set_text(link_header,count?header:"No link history yet");
+    const unsigned rows=lv_obj_get_child_count(link_list);
+    for(unsigned i=0;i<count || i<rows;i++){
+        lv_obj_t *r=i<rows?lv_obj_get_child(link_list,i):new_link_row();
+        if(i>=count){lv_obj_add_flag(r,LV_OBJ_FLAG_HIDDEN);continue;}
+        if(lv_obj_has_flag(r,LV_OBJ_FLAG_HIDDEN))lv_obj_remove_flag(r,LV_OBJ_FLAG_HIDDEN);
+        const hmi_diag_link_event_t *e=&health_snapshot.links.events[i];
+        hmi_diag_link_row_t line;
+        hmi_diag_format_link(s,e,&line);
+        set_text(lv_obj_get_child(r,0),line.time);
+        set_text(lv_obj_get_child(r,1),line.layer);
+        lv_obj_t *state=lv_obj_get_child(r,2);
+        set_text(state,line.state);
+        const lv_color_t color=lv_color_hex(e->kind==HMI_LINK_UP?GREEN:e->kind==HMI_LINK_WAITING?MUTED:WARN);
+        if(!lv_color_eq(lv_obj_get_style_text_color(state,0),color))lv_obj_set_style_text_color(state,color,0);
+        set_text(lv_obj_get_child(r,3),line.note);
+    }
+}
 static void refresh(int direction)
 {
     diagnostics_request_details(diagnostics_global(),show_health&&lv_obj_is_visible(root));
     health_known=diagnostics_snapshot(diagnostics_global(),&health_snapshot)==HMI_DIAG_OK;
+    if(show_links){render_links();return;}
     if(show_health){
         const bool formatted=health_known&&
             hmi_diag_format_status(&health_snapshot,health_buffer,sizeof health_buffer);
@@ -174,15 +260,22 @@ static void changed(lv_event_t *event)
     query_ok=gmr_explorer_query(&model,lv_textarea_get_text(query),contains);
     product_ui_note_input();refresh(0);
 }
-static void toggle_health(lv_event_t *event)
+static void toggle_panel(lv_event_t *event)
 {
-    (void)event;
-    show_health=!show_health;
+    const bool links=lv_event_get_user_data(event)!=NULL;
+    show_health=!links&&!show_health;
+    show_links=links&&!show_links;
     hide_keyboard();
+    if(show_links&&!link_panel)create_links();
+    if(link_panel){
+        if(show_links)lv_obj_remove_flag(link_panel,LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(link_panel,LV_OBJ_FLAG_HIDDEN);
+    }
+    set_text(link_button_label,show_links?"GMR Explorer":"Link history");
     set_text(health_button_label,show_health?"GMR Explorer":"System health");
     lv_obj_t *explorer_widgets[]={query,mode,status,panels};
     for(size_t i=0;i<sizeof explorer_widgets/sizeof explorer_widgets[0];i++){
-        if(show_health)lv_obj_add_flag(explorer_widgets[i],LV_OBJ_FLAG_HIDDEN);
+        if(show_health||show_links)lv_obj_add_flag(explorer_widgets[i],LV_OBJ_FLAG_HIDDEN);
         else lv_obj_remove_flag(explorer_widgets[i],LV_OBJ_FLAG_HIDDEN);
     }
     if(show_health)lv_obj_remove_flag(health_panel,LV_OBJ_FLAG_HIDDEN);
@@ -245,8 +338,10 @@ void gmr_explorer_view_create(lv_obj_t *parent,bool (*clock)(uint64_t *))
     lv_textarea_set_placeholder_text(query,"Name, group or #ID");
     mode=button(toolbar,"Exact first",116,toggle_mode,NULL);
     mode_label=lv_obj_get_child(mode,0);
-    lv_obj_t *health_button=button(toolbar,"System health",140,toggle_health,NULL);
+    lv_obj_t *health_button=button(toolbar,"System health",140,toggle_panel,NULL);
     health_button_label=lv_obj_get_child(health_button,0);
+    lv_obj_t *links=button(toolbar,"Link history",140,toggle_panel,&link_panel);
+    link_button_label=lv_obj_get_child(links,0);
     button(toolbar,"Taps: 0",94,touch_test,NULL);
     status=label(root,"Registry unavailable",MUTED);
     lv_obj_set_width(status,lv_pct(100));
@@ -288,7 +383,7 @@ void gmr_explorer_view_create(lv_obj_t *parent,bool (*clock)(uint64_t *))
     lv_obj_set_width(history_text,lv_pct(100));
     lv_label_set_long_mode(history_text,LV_LABEL_LONG_WRAP);
     lv_obj_add_flag(health_panel,LV_OBJ_FLAG_HIDDEN);
-    show_health=false;
+    show_health=false;show_links=false;link_panel=NULL;
     hmi_split_keyboard_create(&keyboard,root,176);
     lv_obj_add_event_cb(query,changed,LV_EVENT_VALUE_CHANGED,NULL);
     lv_obj_add_event_cb(query,show_keyboard,LV_EVENT_CLICKED,NULL);

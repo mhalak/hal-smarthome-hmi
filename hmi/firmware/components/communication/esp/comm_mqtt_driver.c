@@ -26,6 +26,9 @@
 
 #include "communication_adapter_c.h"
 #include "comm_service_internal.h"
+#include "comm_link_stats.h"
+#include "gmr_data.h"
+#include "../src/cabinet_wire.h"
 #include "comm_service.h"
 #include "comm_actions.h"
 #include "../src/communication_water.h"
@@ -43,17 +46,43 @@ static unsigned water_count;
 static const comm_settings_t *s_settings;
 static comm_mqtt_session_t s_session;           /* guarded by comm_service_lock() */
 static esp_mqtt_client_handle_t s_client;
-static bool s_retry_registered;
-static atomic_bool s_radio_busy; /* Manual scan, join attempt or radio restart. */
 static uint32_t s_wifi_attempt;
 static char s_client_id[COMM_CLIENT_ID_MAX + 1];
 static esp_netif_t *s_netif;
-static bool s_wifi_inited, s_handlers;
+static bool s_wifi_inited, s_handlers, s_retry_registered;
 static bool s_wifi_ready; /* guarded by comm_service_lock() */
 static uint32_t s_wifi_generation;
 static int32_t s_rssi;
+static comm_rx_stats_t s_rx = {.peak_ms = -1};
+static comm_link_history_t s_history;
 static uint64_t s_next_rssi_ms;
 static atomic_bool s_broker_connected;
+static atomic_bool radio_busy; /* Manual scan or a station restart, never both. */
+static atomic_uint radio_restarts;
+static atomic_uint radio_try_s; /* Boot seconds of last stop attempt, including failures. */
+
+/* The timer can only queue a wake-up. The MQTT task re-reads the current
+ * view and owns the packet, topics and last successfully published view. */
+enum { CAB_VIEW_EVENT=0x4356 };
+static char view_topic[COMM_TOPIC_MAX],feedback_topic[COMM_TOPIC_MAX];
+static int view_sub=-1;
+static atomic_bool view_ready,view_pending,view_sent;
+static uint16_t last_view[GMR_CABINET_WORDS];
+
+static void publish_view(esp_mqtt_client_handle_t client)
+{
+    uint16_t words[GMR_CABINET_WORDS];
+    uint8_t bytes[CABINET_BYTES];
+    if(!atomic_load(&view_ready) || !atomic_load(&s_broker_connected) ||
+       !gmr_cabinet_view(gmr_global(),words))return;
+    const bool active=(words[1]&GMR_CABINET_ACTIVE)!=0;
+    if((!active && !atomic_load(&view_sent)) || !memcmp(last_view,words,sizeof words))return;
+    cabinet_pack(bytes,words);
+    if(esp_mqtt_client_publish(client,view_topic,(const char *)bytes,sizeof bytes,0,0)>=0){
+        memcpy(last_view,words,sizeof words);
+        atomic_store(&view_sent,active);
+    }
+}
 
 #ifdef CONFIG_HMI_GATEWAY_VALVE
 #include "esp_random.h"
@@ -82,6 +111,14 @@ static bool valve_ready(void)
     return s_wifi_ready && atomic_load(&s_broker_connected) && valve.subscribed;
 }
 
+#ifdef HMI_CABINET_MQTT_COMMANDS
+_Static_assert(COMM_CLIENT_ID_MAX+sizeof("hmi//cabinet/v1/command")<=COMM_TOPIC_MAX,
+               "Cabinet command topic too long");
+#include "comm_cabinet_v1.inc"
+#elif defined(HMI_CABINET_ROUTES_FILE)
+#include "comm_cabinet.inc"
+#endif
+
 static void valve_status(comm_action_result_t *out)
 {
     gateway_expire(&valve,comm_service_now_ms());
@@ -89,34 +126,58 @@ static void valve_status(comm_action_result_t *out)
     const bool panel=w.protection==GMR_PROTECTION_ARMED &&
                       w.gateway.hmi_open_permitted==GMR_GUARD_YES;
     out->ready=valve_ready() && (!panel || (valve.result_ready && valve.known && !valve.on));
-    if(valve.request_only)
-        out->ready=out->ready && valve.result_ready && (!panel || (valve.known && !valve.on));
     out->state=gateway_completion_queued(&valve)?COMM_ACTION_QUEUED:valve.state;
+    if(valve.request_only){
+        /* Manual requests use both Water and relay telemetry. Do not offer
+         * a new gesture when the two sources disagree after reconnect.
+         * During an outstanding request the two reports may arrive apart. */
+        const bool waiting=out->state==COMM_ACTION_QUEUED || out->state==COMM_ACTION_SENT ||
+                           out->state==COMM_ACTION_ACCEPTED;
+        const bool aligned=valve.known && w.relay==(valve.on?GMR_RELAY_ON:GMR_RELAY_OFF);
+        out->ready=out->ready && valve.result_ready &&
+                   (w.protection!=GMR_PROTECTION_DISARMED || waiting || aligned);
+    }
     memcpy(out->request_id,valve_id,sizeof valve_id);
 }
 
 bool comm_service_action_status(comm_action_result_t *out)
 {
-    if(!out || !comm_service_running() || !comm_service_try_valve_lock())return false;
+    if(!out || !comm_service_running())return false;
+    if(!comm_service_try_valve_lock()){
+        ESP_LOGW(TAG,"HMI_HOLD poll=lock_timeout");
+        return false;
+    }
     valve_status(out);
     comm_service_unlock();
     return true;
 }
 
-bool comm_service_action_submit(comm_action_t kind,unsigned slot,comm_action_result_t *out)
+static bool valve_submit(comm_action_t kind,unsigned slot,uint32_t session,comm_action_result_t *out)
 {
     if(!out || slot || (kind<COMM_MAIN_VALVE_ON || kind>COMM_MAIN_VALVE_OPEN_PRESS) ||
-       !comm_service_running() || !comm_service_try_valve_lock())return false;
+       !comm_service_running())return false;
+    if(!comm_service_try_valve_lock()){
+        ESP_LOGW(TAG,"HMI_HOLD submit=lock_timeout phase=%u",(unsigned)kind);
+        return false;
+    }
     const uint64_t now=comm_service_now_ms();
     const gmr_water_t w=gmr_water_read(now);
-    bool ok=valve_ready() && gateway_queue(&valve,&w,kind,now);
+    const bool ready=valve_ready();
+    bool ok=ready && (!session || session==w.manual_session) && gateway_queue(&valve,&w,kind,now);
+    const char *fault=!ready?"transport_not_ready":
+                      kind!=COMM_MAIN_VALVE_OPEN_PRESS && valve.hold_fault?valve.hold_fault:
+                      !gmr_water_control_fresh(&w,now)?"water_stale":
+                      !valve.result_ready?"result_unavailable":
+                      !valve.known || valve.on?"relay_changed":
+                      !gmr_water_live_request(&w)?"guard_changed":"queue_rejected";
     if(ok){
         esp_mqtt_event_t event={.client=s_client,.event_id=MQTT_USER_EVENT};
         if(esp_mqtt_dispatch_custom_event(s_client,&event)!=ESP_OK){
+            fault="event_queue_failed";
             gateway_button_cancel(&valve);
             valve.state=COMM_ACTION_REJECTED;
             ok=false;
-        }else if(kind==COMM_MAIN_VALVE_OPEN_PRESS || kind==COMM_MAIN_VALVE_OFF){
+        }else if(kind==COMM_MAIN_VALVE_OPEN_PRESS || kind==COMM_MAIN_VALVE_OFF || kind==COMM_MAIN_VALVE_ON){
             uint8_t bytes[16];
             esp_fill_random(bytes,sizeof bytes);
             for(unsigned i=0;i<16;i++)snprintf(valve_id+2*i,3,"%02x",(unsigned)bytes[i]);
@@ -125,9 +186,22 @@ bool comm_service_action_submit(comm_action_t kind,unsigned slot,comm_action_res
     }
     comm_service_unlock();
     if(!ok && kind>=COMM_MAIN_VALVE_DISARM)
-        ESP_LOGW(TAG,"HMI_VALVE button=rejected phase=%u",(unsigned)kind);
+        ESP_LOGW(TAG,"HMI_VALVE button=rejected phase=%u reason=%s",(unsigned)kind,fault);
     return ok;
 }
+
+bool comm_service_action_submit(comm_action_t kind,unsigned slot,comm_action_result_t *out)
+{
+    return valve_submit(kind,slot,0,out);
+}
+
+#ifdef HMI_CABINET_CONTROL
+bool comm_service_cabinet_manual(comm_action_t action,uint32_t session,comm_action_result_t *out)
+{
+    if(!session || (action!=COMM_MAIN_VALVE_ON && action!=COMM_MAIN_VALVE_OFF))return false;
+    return valve_submit(action,0,session,out);
+}
+#endif
 
 static void valve_dispatch(esp_mqtt_client_handle_t client)
 {
@@ -140,7 +214,10 @@ static void valve_dispatch(esp_mqtt_client_handle_t client)
     const uint64_t utc_ms=(uint64_t)tv.tv_sec*1000+tv.tv_usec/1000;
     const bool ready=client==s_client && valve_ready();
     const comm_action_t phase=valve.button;
+    const bool had_sample=phase || valve.release_pending;
+    const uint64_t elapsed=had_sample?(phase?valve.button_time:now)-valve.started:0;
     const uint64_t queued_ms=phase?now-valve.button_time:0;
+    const bool manual=valve.request_only && valve.state==COMM_ACTION_QUEUED;
     const bool button=ready && gateway_button_take(&valve,&w,now,valve_id,utc_ms,frame,sizeof frame);
 #ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
     const char *topic=PANEL_LIVE_REQUEST;
@@ -149,10 +226,20 @@ static void valve_dispatch(esp_mqtt_client_handle_t client)
     const char *topic=button?PANEL_LIVE_REQUEST:GATEWAY_SET;
     const char *payload=button?frame:ready?gateway_take(&valve,&w,now):NULL;
 #endif
+    char release_frame[192];
+    const bool paired=manual && button &&
+        gateway_manual_frame(valve.command,true,valve_id,utc_ms,release_frame,sizeof release_frame);
+    const char *fault=valve.hold_fault;
     comm_service_unlock();
-    if(!payload)return;
-    const int rc=esp_mqtt_client_publish(client,topic,
-                                         payload,strlen(payload),0,0);
+    if(!payload){
+        if(had_sample)ESP_LOGW(TAG,"HMI_HOLD dispatch_block=%s ms=%llu queue_ms=%llu",
+                              !ready?"transport_not_ready":fault?fault:"no_sample",
+                              (unsigned long long)elapsed,(unsigned long long)queued_ms);
+        return;
+    }
+    int rc=esp_mqtt_client_publish(client,topic,payload,strlen(payload),0,0);
+    if(manual && rc>=0)
+        rc=paired?esp_mqtt_client_publish(client,topic,release_frame,strlen(release_frame),0,0):-1;
     if(rc<0){
         comm_service_lock();
         if(button)gateway_button_cancel(&valve);
@@ -160,10 +247,12 @@ static void valve_dispatch(esp_mqtt_client_handle_t client)
         comm_service_unlock();
     }
     if(!button || rc<0)ESP_LOGI(TAG,"HMI_VALVE publish=%s",rc<0?"failed":"sent");
-    else if(phase!=COMM_MAIN_VALVE_HOLD || queued_ms>=250)
-        ESP_LOGI(TAG,"HMI_VALVE button=%s queue_ms=%llu",
+    if(manual)ESP_LOGI(TAG,"HMI_VALVE manual_publish=%s",rc<0?"failed":"sent");
+    else if(button)
+        ESP_LOGI(TAG,"HMI_VALVE button=%s ms=%llu queue_ms=%llu dispatch_ms=%llu ok=%d",
                  phase==COMM_MAIN_VALVE_OPEN_PRESS?"press":phase==COMM_MAIN_VALVE_HOLD?"hold":
-                 phase==COMM_MAIN_VALVE_DISARM?"complete":"release",(unsigned long long)queued_ms);
+                 phase==COMM_MAIN_VALVE_DISARM?"complete":"release",(unsigned long long)elapsed,
+                 (unsigned long long)queued_ms,(unsigned long long)(comm_service_now_ms()-now),(int)(rc>=0));
 }
 #endif
 
@@ -185,35 +274,87 @@ bool comm_service_mqtt_broker_connected(void) { return atomic_load(&s_broker_con
 void comm_mqtt_driver_stats(comm_mqtt_session_stats_t *out) { *out = s_session.stats; }
 bool comm_mqtt_driver_wifi_ready(void) { return s_wifi_ready; }
 
+void comm_mqtt_driver_link_stats(comm_diagnostics_t *out)
+{
+    out->wifi_loss_ms=s_history.wifi_loss_ms;
+    out->mqtt_loss_ms=s_history.mqtt_loss_ms;
+    out->wifi_reason=s_history.loss_reason;
+    out->join_reason=s_wifi_ready?0:s_history.join_reason;
+    out->wifi_channel=s_wifi_ready?s_history.channel:0;
+    out->wifi_rssi=s_wifi_ready?s_rssi:0;
+    out->radio_restarts=atomic_load(&radio_restarts);
+}
+
 /* Never hold the adapter lock across a Wi-Fi driver call. A disconnect
  * while sampling invalidates the response even if we already reconnected. */
 int32_t comm_mqtt_driver_rssi(void)
 {
     comm_service_lock();
     const uint64_t now = comm_service_now_ms();
-    if (!s_wifi_ready || now < s_next_rssi_ms) {
+    if (now < s_next_rssi_ms) {
         const int32_t cached = s_rssi;
         comm_service_unlock();
         return cached;
     }
+    const bool ready = s_wifi_ready;
     const uint32_t generation = s_wifi_generation;
     s_next_rssi_ms = now + 5000;
     comm_service_unlock();
 
     int dbm = 0;
-    if (esp_wifi_sta_get_rssi(&dbm) != ESP_OK) dbm = 0;
+    uint8_t primary = 0;
+    wifi_second_chan_t secondary = WIFI_SECOND_CHAN_NONE;
+    wifi_bandwidth_t bandwidth;
+    unsigned width = 0;
+    if (ready) {
+        if (esp_wifi_sta_get_rssi(&dbm) != ESP_OK || dbm >= 0 || dbm <= -128) dbm = 0;
+        if (esp_wifi_get_channel(&primary, &secondary) != ESP_OK) {
+            primary = 0;
+            secondary = WIFI_SECOND_CHAN_NONE;
+        }
+        if (esp_wifi_get_bandwidth(WIFI_IF_STA, &bandwidth) == ESP_OK)
+            width = bandwidth == WIFI_BW_HT20 ? 20 : bandwidth == WIFI_BW_HT40 ? 40 : 0;
+    }
+
     comm_service_lock();
-    if (generation == s_wifi_generation) s_rssi = dbm;
-    const int32_t sampled = s_rssi;
+    if (generation != s_wifi_generation) {
+        comm_service_unlock();
+        return 0;
+    }
+    s_rssi = dbm;
+    s_history.channel=primary;
+    const bool broker = atomic_load(&s_broker_connected);
+    const uint32_t session = s_session.stats.sessions;
+    const int32_t age = comm_rx_age(&s_rx, comm_service_now_ms());
+    const int32_t peak = comm_rx_take_peak(&s_rx);
+    const comm_link_history_t history = s_history;
     comm_service_unlock();
-    return sampled;
+
+    /* No SSID, addresses, topics or payloads. Zero radio values mean unknown,
+     * except sec=0 on HT20. Missing receive intervals are reported as -1. */
+    ESP_LOGI(TAG, "HMI_NET wifi=%d mqtt=%d sess=%lu rssi=%d ch=%u sec=%d bw=%u "
+                  "rx_age_ms=%ld gap_max_ms=%ld ip_losses=%lu mqtt_losses=%lu "
+                  "last_loss_s=%lu link_first=%d last_rssi=%d reason=%d sock_errno=%d "
+                  "wifi_loss_s=%lu loss_reason=%d join_reason=%d radio_restarts=%u radio_try_s=%u",
+             (int)ready, (int)broker, (unsigned long)session, dbm, (unsigned)primary,
+             secondary == WIFI_SECOND_CHAN_ABOVE ? 1 : secondary == WIFI_SECOND_CHAN_BELOW ? -1 : 0,
+             width, (long)age, (long)peak, (unsigned long)history.ip_losses,
+             (unsigned long)history.mqtt_losses, (unsigned long)history.last_s,
+             (int)history.link_first, history.rssi, history.wifi_reason, history.socket_errno,
+             (unsigned long)(history.wifi_loss_ms/1000), history.loss_reason,
+             ready ? 0 : history.join_reason, atomic_load(&radio_restarts), atomic_load(&radio_try_s));
+    return dbm;
 }
 
 /* The network or broker connection is gone: the session ends and the adapter is told. */
-static void session_lost(bool wifi_lost)
+static void session_lost(bool wifi_lost, int reason)
 {
     comm_service_lock();
+    comm_link_end(&s_history, wifi_lost && s_wifi_ready, atomic_load(&s_broker_connected),
+                  comm_service_now_ms(), s_rssi, reason);
     atomic_store(&s_broker_connected, false);
+    atomic_store(&view_ready,false);
+    comm_rx_reset(&s_rx);
     if (wifi_lost) {
         s_wifi_ready = false;
         ++s_wifi_generation;
@@ -225,7 +366,11 @@ static void session_lost(bool wifi_lost)
     gmr_presence_invalidate();
 #endif
 #ifdef CONFIG_HMI_GATEWAY_VALVE
+    const bool interrupted=valve.holding || valve.button || valve.release_pending;
     gateway_disconnect(&valve);
+#ifdef HMI_CABINET_CONTROL
+    cab_disconnect();
+#endif
     valve_sub=result_sub=-1;
 #endif
 #if HMI_WATER_LIVE
@@ -233,6 +378,9 @@ static void session_lost(bool wifi_lost)
 #endif
     comm_adapter_on_mqtt_connection(comm_service_now_ms(), false);
     comm_service_unlock();
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+    if(interrupted)ESP_LOGW(TAG,"HMI_HOLD disconnected=%s",wifi_lost?"wifi":"mqtt");
+#endif
 }
 
 static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -240,9 +388,17 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     (void)arg;
     (void)base;
     esp_mqtt_event_handle_t ev = (esp_mqtt_event_handle_t)data;
+    if(id==MQTT_USER_EVENT && ev->msg_id==CAB_VIEW_EVENT){
+        publish_view(ev->client);
+        atomic_store(&view_pending,false);
+        return;
+    }
     switch ((esp_mqtt_event_id_t)id) {
 #ifdef CONFIG_HMI_GATEWAY_VALVE
     case MQTT_USER_EVENT:
+#ifdef HMI_CABINET_CONTROL
+        if(ev->msg_id==CAB_EVENT){cab_dispatch(ev->client);break;}
+#endif
         valve_dispatch(ev->client);
         break;
 #endif
@@ -250,12 +406,26 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         comm_service_lock();
 #ifdef CONFIG_HMI_GATEWAY_VALVE
         gateway_disconnect(&valve);
+#ifdef HMI_CABINET_CONTROL
+        cab_disconnect();
+#endif
         valve_sub=result_sub=-1;
 #endif
+        s_history.pending_errno = 0;
+        /* A view wake-up can be lost with the previous session. A late one
+         * only re-reads the current view, gated by the new feedback SUBACK. */
+        atomic_store(&view_ready,false);
+        atomic_store(&view_pending,false);
+        atomic_store(&view_sent,false);
         atomic_store(&s_broker_connected, s_wifi_ready);
+        comm_rx_reset(&s_rx);
         comm_mqtt_session_begin(&s_session);
         const int n = comm_mqtt_session_topic_count(&s_session);
         comm_service_unlock();
+        memset(last_view,0,sizeof last_view);
+        view_sub=-1;
+        if(feedback_topic[0] && gmr_cabinet_bound(gmr_global()))
+            view_sub=esp_mqtt_client_subscribe_single(ev->client,feedback_topic,0);
         for (int i = 0; i < n; i++) {
             /* QoS 0: telemetry is replaced by the next value, and the heartbeat decides freshness. */
             const int msg_id = esp_mqtt_client_subscribe_single(ev->client, comm_mqtt_session_topic(&s_session, i), 0);
@@ -286,9 +456,19 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
             const bool panel=gateway_panel_identity(net->mqtt_uri,net->mqtt_user,CONFIG_HMI_PANEL_MQTT_USER);
 #endif
             const int result=panel?esp_mqtt_client_subscribe_single(ev->client,PANEL_LIVE_RESULT,0):-1;
+#ifdef HMI_CABINET_MQTT_COMMANDS
+            const int cab_sub=panel && cab_result_topic[0] && view_sub>0?
+                esp_mqtt_client_subscribe_single(ev->client,cab_result_topic,0):-1;
+#endif
             comm_service_lock();
 #ifdef CONFIG_HMI_PANEL_DEV_REQUEST_ONLY
             valve.request_only=true;
+#endif
+#ifdef HMI_CABINET_MQTT_COMMANDS
+            cab_result_sub=cab_sub;
+#endif
+#ifdef HMI_CABINET_CONTROL
+            cab_authorized=panel;
 #endif
             result_sub=result;
             valve_sub=sub;
@@ -306,6 +486,13 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         /* Return code 0x80 is a refusal. If this client version does not deliver the return
          * codes, a refusal goes unnoticed here and shows as a silent topic: stale, never wrong. */
         const bool granted = !(ev->data_len > 0 && ev->data && (uint8_t)ev->data[0] == 0x80);
+        if(view_sub>=0 && ev->msg_id==view_sub){
+            view_sub=-1;
+            const bool ok=ev->data_len==1 && ev->data && ev->data[0]==0;
+            atomic_store(&view_ready,ok);
+            ESP_LOGI(TAG,"HMI_CABINET view subscription=%s",ok?"granted":"refused");
+            break;
+        }
         comm_service_lock();
 #if HMI_PRESENCE_LIVE
         if (presence_sub_id >= 0 && ev->msg_id == presence_sub_id) {
@@ -317,6 +504,12 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 #endif
 #if HMI_WATER_LIVE
 #ifdef CONFIG_HMI_GATEWAY_VALVE
+#ifdef HMI_CABINET_CONTROL
+        if(cab_ack(ev->msg_id,ev->data_len==1 && ev->data && ev->data[0]==0)){
+            comm_service_unlock();
+            break;
+        }
+#endif
         if(result_sub>=0 && ev->msg_id==result_sub){
             result_sub=-1;
             valve.result_ready=ev->data_len==1 && ev->data && ev->data[0]==0;
@@ -354,11 +547,33 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if (comm_mqtt_session_fragment(&s_session, ev->topic, (size_t)ev->topic_len, (const uint8_t *)ev->data,
                                        (size_t)ev->data_len, (size_t)ev->current_data_offset,
                                        (size_t)ev->total_data_len, ev->retain, &msg) == COMM_MQTT_FRAG_MESSAGE) {
+            if(feedback_topic[0] && !strcmp(msg.topic,feedback_topic)){
+                if(atomic_load(&s_broker_connected) && atomic_load(&view_ready)){
+                    const uint64_t now=comm_service_now_ms();
+                    const bool alive=comm_adapter_source_alive(now);
+                    (void)cabinet_receive(gmr_global(),msg.payload,msg.length,msg.retained,alive,now);
+                }
+                comm_service_unlock();
+                break;
+            }
+            if (atomic_load(&s_broker_connected))
+                comm_rx_note(&s_rx, comm_service_now_ms(), msg.retained);
 #if HMI_WATER_LIVE
 #ifdef CONFIG_HMI_GATEWAY_VALVE
-            if(!strcmp(msg.topic,PANEL_LIVE_RESULT)){
-                gateway_receipt(&valve,valve_id,msg.payload,msg.length,msg.retained,comm_service_now_ms());
+#ifdef HMI_CABINET_CONTROL
+            if(cab_feedback(msg.topic,msg.payload,msg.length,msg.retained)){
                 comm_service_unlock();
+                break;
+            }
+#endif
+            if(!strcmp(msg.topic,PANEL_LIVE_RESULT)){
+                const bool had_receipt=valve.receipt;
+                const comm_action_state_t previous_state=valve.state;
+                gateway_receipt(&valve,valve_id,msg.payload,msg.length,msg.retained,comm_service_now_ms());
+                const char *outcome=!had_receipt && valve.receipt?"confirmed":
+                    previous_state!=valve.state && valve.state==COMM_ACTION_REJECTED?"failed":"ignored";
+                comm_service_unlock();
+                ESP_LOGI(TAG,"HMI_HOLD controller=%s",outcome);
                 break;
             }
             if(!strcmp(msg.topic,GATEWAY_STATE)){
@@ -374,9 +589,15 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
                 const bool ok=comm_adapter_on_mqtt_message(now,msg.topic,msg.payload,msg.length,msg.retained);
                 const gmr_water_t w=gmr_water_read(now);
 #ifdef CONFIG_HMI_GATEWAY_VALVE
+                const bool active=valve.holding || valve.button || valve.release_pending;
                 gateway_water(&valve,&w,msg.retained,now);
+                const char *cancel=active && !valve.holding && !valve.button && !valve.release_pending?
+                                   valve.hold_fault:NULL;
 #endif
                 comm_service_unlock();
+#ifdef CONFIG_HMI_GATEWAY_VALVE
+                if(cancel)ESP_LOGW(TAG,"HMI_HOLD cancelled=%s",cancel);
+#endif
                 if(ok)water_count++;
                 if(!ok||water_count<=4||water_count%60==0)
                     ESP_LOGI(TAG,"HMI_WATER accepted=%u count=%u valid=%u leak=%u",
@@ -414,9 +635,16 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         break;
     }
     case MQTT_EVENT_DISCONNECTED:
-        session_lost(false);
+        session_lost(false, 0);
+        ESP_LOGW(TAG, "MQTT down, last Wi-Fi RSSI=%ld (0 unknown)",
+                 (long)comm_mqtt_driver_rssi());
         break;
     case MQTT_EVENT_ERROR:
+        comm_service_lock();
+        if (atomic_load(&s_broker_connected) && ev->error_handle &&
+            ev->error_handle->error_type == MQTT_ERROR_TYPE_TCP_TRANSPORT)
+            s_history.pending_errno = ev->error_handle->esp_transport_sock_errno;
+        comm_service_unlock();
         ESP_LOGW(TAG, "client error (type %d)", ev->error_handle ? (int)ev->error_handle->error_type : -1);
         break;
     default:
@@ -434,6 +662,13 @@ static bool mqtt_create(void)
         esp_read_mac(mac, ESP_MAC_WIFI_STA);
         snprintf(s_client_id, sizeof s_client_id, "hmi-%02x%02x%02x", mac[3], mac[4], mac[5]);
     }
+    if(s_client_id[0] && !strpbrk(s_client_id,"/+#")){
+        snprintf(view_topic,sizeof view_topic,"hmi/%s/cabinet/v1/view",s_client_id);
+        snprintf(feedback_topic,sizeof feedback_topic,"hmi/%s/cabinet/v1/feedback",s_client_id);
+#ifdef HMI_CABINET_MQTT_COMMANDS
+        cab_topics(s_client_id);
+#endif
+    }
     esp_mqtt_client_config_t cfg = {0};
     cfg.broker.address.uri = net->mqtt_uri;
     cfg.credentials.client_id = s_client_id;
@@ -445,7 +680,10 @@ static bool mqtt_create(void)
     cfg.session.disable_clean_session = false;      /* every session starts clean and subscribes again */
     cfg.network.reconnect_timeout_ms = 5000;
     if (comm_service_manifest_enabled()) cfg.task.stack_size = 12288;
-    cfg.buffer.size = 1024;                         /* larger payloads arrive as fragments */
+    /* Keep all supported MQTT 3.1.1 publishes on the nonblocking path.
+     * Allow five fixed-header bytes, topic length and a packet id. */
+    cfg.buffer.size = COMM_MQTT_ENERGY_PAYLOAD + COMM_TOPIC_MAX + 9;
+    cfg.buffer.out_size = 1024;
     if (!strncmp(net->mqtt_uri, "mqtts://", 8)) {
 #ifdef CONFIG_MBEDTLS_CERTIFICATE_BUNDLE
         cfg.broker.verification.crt_bundle_attach = esp_crt_bundle_attach;
@@ -465,12 +703,21 @@ static bool mqtt_create(void)
     return true;
 }
 
+static void cabinet_view_tick(void)
+{
+    if(atomic_load(&s_broker_connected) && atomic_load(&view_ready) &&
+       (gmr_cabinet_active() || atomic_load(&view_sent)) && !atomic_exchange(&view_pending,true)){
+        esp_mqtt_event_t e={.client=s_client,.event_id=MQTT_USER_EVENT,.msg_id=CAB_VIEW_EVENT};
+        if(esp_mqtt_dispatch_custom_event(s_client,&e)!=ESP_OK)atomic_store(&view_pending,false);
+    }
+}
+
 /* Station recovery is owned by the default event loop, including initial MQTT
  * client creation. An existing MQTT client handles its own socket reconnects. */
 static ESP_EVENT_DEFINE_BASE(COMM_RETRY_EVENT);
 typedef enum { LINK_IDLE, LINK_WAIT_BOOT, LINK_PROBE, LINK_CLIENT, LINK_START_RADIO, LINK_WAIT_START } link_step_t;
-enum { RADIO_OUTAGE_MS = 180000, RADIO_COOLDOWN_MS = 900000 };
-static uint64_t s_radio_deadline, s_radio_allowed;
+enum { RADIO_OUTAGE_MS=180000, RADIO_COOLDOWN_MS=900000 };
+static uint64_t radio_deadline, radio_allowed;
 static link_step_t s_step;
 static bool s_station_started;
 static atomic_uint s_due_ms;
@@ -495,6 +742,7 @@ static bool link_due(void)
  * the loop is busy. A failed post leaves the deadline eligible next tick. */
 void comm_mqtt_driver_tick(void)
 {
+    cabinet_view_tick();
     if (!link_due() || atomic_load(&s_starting) || atomic_exchange(&s_posted, true)) return;
     if (esp_event_post(COMM_RETRY_EVENT, 0, NULL, 0, 0) != ESP_OK)
         atomic_store(&s_posted, false);
@@ -531,7 +779,7 @@ static void ensure_client(void)
 
 static void station_has_ip(void)
 {
-    s_radio_deadline = 0;
+    radio_deadline=0;
     comm_service_lock();
     ++s_wifi_generation;
     s_next_rssi_ms = 0;
@@ -557,39 +805,45 @@ static bool station_connected(void)
     return esp_wifi_sta_get_ap_info(&ap) == ESP_OK && station_address_ready();
 }
 
-/* Only an unassociated station can enter recovery. Keep the netif,
- * MQTT client and in-memory configuration across radio restarts. */
+/* Only an unassociated station can enter recovery. Never stop the netif,
+ * destroy the MQTT client, or erase the in-RAM station configuration. */
 static void join_or_recover(void)
 {
-    const uint64_t now = comm_service_now_ms();
-    if (!s_radio_deadline) s_radio_deadline = now + RADIO_OUTAGE_MS;
-    if (atomic_exchange(&s_radio_busy, true)) {
-        schedule_link(LINK_PROBE, 1000);
+    const uint64_t now=comm_service_now_ms();
+    if(!radio_deadline)radio_deadline=now+RADIO_OUTAGE_MS;
+    if(atomic_exchange(&radio_busy,true)){
+        schedule_link(LINK_PROBE,1000);
         return;
     }
-    if (!s_wifi_ready && now >= s_radio_deadline && now >= s_radio_allowed) {
-        s_radio_allowed = now + RADIO_COOLDOWN_MS;
-        const esp_err_t err = esp_wifi_stop();
-        if (err == ESP_OK) {
-            s_station_started = false;
-            ESP_LOGW(TAG, "Wi-Fi stopped after prolonged disassociation");
-            /* Keep the scan reservation until START or its fallback. */
-            schedule_link(LINK_START_RADIO, 3000);
+    if(!s_wifi_ready && now>=radio_deadline && now>=radio_allowed){
+        radio_allowed=now+RADIO_COOLDOWN_MS;
+        atomic_store(&radio_try_s,(unsigned)(now/1000));
+        const esp_err_t err=esp_wifi_stop();
+        if(err==ESP_OK){
+            s_station_started=false;
+            ++radio_restarts;
+            ESP_LOGW(TAG,"HMI_NET radio stopped after prolonged disassociation");
+            /* Prefer the STOP notification. Also recover if it was dropped. */
+            schedule_link(LINK_START_RADIO,3000);
             return;
         }
-        ESP_LOGW(TAG, "Wi-Fi stop failed (%d)", (int)err);
+        ESP_LOGW(TAG,"HMI_NET radio stop failed (%d)",(int)err);
     }
     join_result(esp_wifi_connect());
-    atomic_store(&s_radio_busy, false);
+    atomic_store(&radio_busy,false);
 }
 
 static void station_started(void)
 {
-    if (s_station_started) return;
-    s_station_started = true;
-    s_wifi_attempt = 0;
-    s_radio_deadline = comm_service_now_ms() + RADIO_OUTAGE_MS;
-    if (s_step == LINK_WAIT_START) atomic_store(&s_radio_busy, false);
+    if(s_station_started)return;
+    s_station_started=true;
+    s_wifi_attempt=0;
+    radio_deadline=comm_service_now_ms()+RADIO_OUTAGE_MS;
+    if(s_step==LINK_WAIT_START){
+        if(esp_wifi_set_ps(WIFI_PS_NONE)!=ESP_OK)ESP_LOGW(TAG,"Wi-Fi power policy unavailable");
+        atomic_store(&radio_busy,false);
+        ESP_LOGI(TAG,"HMI_NET radio started");
+    }
     join_result(esp_wifi_connect());
 }
 
@@ -622,28 +876,21 @@ static void check_link(void)
         station_started(); /* successful start without its event */
         return;
     }
-    /* A client retry may outlive its lease or association even if the
-     * disconnect notification was lost. Recheck both before starting MQTT. */
+    if (s_step == LINK_CLIENT) {
+        ensure_client();
+        return;
+    }
     wifi_ap_record_t ap;
     const esp_err_t status = esp_wifi_sta_get_ap_info(&ap);
-    if (status == ESP_ERR_WIFI_NOT_CONNECT) {
-        if (s_wifi_ready) session_lost(true);
-        join_or_recover();
-    } else if (status != ESP_OK) {
-        /* A failed lookup alone does not establish a disconnect. */
-        schedule_link(s_step, 5000);
-    } else {
-        s_radio_deadline = 0;
-        if (!station_address_ready()) {
-            /* Wait for DHCP without cycling an associated station. */
-            if (s_wifi_ready) session_lost(true);
-            schedule_link(LINK_PROBE, 5000);
-        } else if (s_step == LINK_CLIENT) {
-            ensure_client();
-        } else {
-            station_has_ip();
-        }
+    if (status != ESP_OK) {
+        if (status == ESP_ERR_WIFI_NOT_CONNECT) join_or_recover();
+        else schedule_link(LINK_PROBE, 5000);
+        return;
     }
+    radio_deadline = 0;
+    /* An associated station waiting for DHCP must not be cycled. */
+    if (station_address_ready()) station_has_ip();
+    else schedule_link(LINK_PROBE, 5000);
 }
 
 static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -660,24 +907,23 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         } else if (s_step != LINK_WAIT_START) {
             s_station_started = false;
             schedule_link(LINK_IDLE, 0);
-            session_lost(true);
+            session_lost(true, 0);
         }
     } else if (!s_station_started) {
         return;
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
-        s_radio_deadline = 0;
+        radio_deadline=0;
         if (!s_wifi_ready) schedule_link(LINK_PROBE, 30000);
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *lost = data;
-        if (!s_radio_deadline || s_wifi_attempt == 0)
-            s_radio_deadline = comm_service_now_ms() + RADIO_OUTAGE_MS;
-        session_lost(true);
+        if(!radio_deadline || s_wifi_attempt==0)radio_deadline=comm_service_now_ms()+RADIO_OUTAGE_MS;
+        session_lost(true, lost ? (int)lost->reason : 0);
         if (lost) ESP_LOGW(TAG, "Wi-Fi down, reason=%u RSSI=%d", (unsigned)lost->reason, (int)lost->rssi);
         retry_wifi();
     } else if (base == IP_EVENT && id == IP_EVENT_STA_LOST_IP) {
         /* A delayed loss from a previous lease must not end a new session. */
         if (s_wifi_ready && !station_connected()) {
-            session_lost(true);
+            session_lost(true, 0);
             schedule_link(LINK_PROBE, 5000);
         }
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
@@ -732,11 +978,22 @@ comm_error_t comm_mqtt_driver_start(const comm_settings_t *settings)
         memcpy(wc.sta.ssid, settings->net.wifi_ssid, strlen(settings->net.wifi_ssid));
         memcpy(wc.sta.password, settings->net.wifi_pass, strlen(settings->net.wifi_pass));
         wc.sta.threshold.authmode = settings->net.wifi_pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+        /* Look at all matching APs on each join. No background scan or BSSID pinning. */
+        wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+        wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
         wc.sta.pmf_cfg.capable = true;
         wc.sta.pmf_cfg.required = false;
-        if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK || esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK ||
-            start_initial_radio() != ESP_OK) goto fail;
+        if (esp_wifi_set_mode(WIFI_MODE_STA) != ESP_OK ||
+            esp_wifi_set_config(WIFI_IF_STA, &wc) != ESP_OK) goto fail;
+        /* Changing bandwidth on a running station can trigger association.
+         * Configure it before STA_START makes the single connection request. */
+        const esp_err_t bw = esp_wifi_set_bandwidth(WIFI_IF_STA, WIFI_BW_HT20);
+        if (bw != ESP_OK) ESP_LOGW(TAG, "Wi-Fi HT20 request failed (%d)", (int)bw);
+        if (start_initial_radio() != ESP_OK) goto fail;
     }
+    /* The wall panel is mains powered. Keep the station awake for live traffic. */
+    if (esp_wifi_set_ps(WIFI_PS_NONE) != ESP_OK)
+        ESP_LOGW(TAG, "Could not disable Wi-Fi modem sleep");
     ESP_LOGI(TAG, "Wi-Fi started; waiting for the network");
     return COMM_OK;
 
@@ -825,7 +1082,7 @@ done:
     if (owns_wifi) esp_wifi_deinit();
     portENTER_CRITICAL(&scan_lock);
     scan_result = count;
-    atomic_store(&s_radio_busy, false);
+    atomic_store(&radio_busy,false);
     portEXIT_CRITICAL(&scan_lock);
     vTaskDelete(NULL);
 }
@@ -851,7 +1108,7 @@ int comm_service_wifi_scan(bool start, char (*ssids)[33], size_t capacity)
         portEXIT_CRITICAL(&scan_lock);
         return result;
     }
-    if (atomic_exchange(&s_radio_busy, true)) {
+    if(atomic_exchange(&radio_busy,true)){
         portEXIT_CRITICAL(&scan_lock);
         return SCAN_FAILED;
     }
@@ -861,7 +1118,7 @@ int comm_service_wifi_scan(bool start, char (*ssids)[33], size_t capacity)
         return SCAN_BUSY;
     portENTER_CRITICAL(&scan_lock);
     scan_result = SCAN_FAILED;
-    atomic_store(&s_radio_busy, false);
+    atomic_store(&radio_busy,false);
     portEXIT_CRITICAL(&scan_lock);
     return SCAN_FAILED;
 }

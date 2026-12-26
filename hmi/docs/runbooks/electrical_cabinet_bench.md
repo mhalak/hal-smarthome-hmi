@@ -1,20 +1,101 @@
 # Electrical Cabinet — read-only bench acceptance
 
-First increment of Screen 05; no equipment controls or network integration.
-All fixture IDs, mappings, temperatures and meter readings are synthetic.
-Production starts with unavailable inventory and readings. The UI accepts an immutable validated inventory snapshot and separate telemetry from a future data owner. That owner retains their lifetime until replacement; rendering is on the LVGL thread only. No live spreadsheet synchronization or cache persistence is implemented.
+Cabinet displays a read-only inventory. The [Cabinet JSON v1 field reference](../architecture/cabinet-json-v1.md)
+and [synthetic example](../../../shared/fixtures/cabinet/v1/example.json) define the input.
+Bench builds use synthetic wiring and readings. Standard live and hardware-test
+images ship without site records. The physical panel can hold private records
+in the Cabinet data partition. There are no switching commands on this screen.
 
-## Acceptance
+## One-file update
 
-- Navigate from Energy through Water, Heating, VRF, Cabinet and Diagnostics in bench mode; production default hides VRF (five pages). Cabinet is read-only in AUTO and MANUAL. Verify navigation, Settings and inactivity while the search keyboard or a meter detail is open.
-- Scenario 1: sample inventory; temperature 28.6 C, connected gateway, explicitly unverified BENCH revision. Search R150, X150 and coffee. Exact matches precede partial matches; multiple matches stay separate. Cycle type filter, enter names and identifiers using the keyboard, scroll results and page through all results. Long labels may be shortened in result buttons; complete labels appear in detail. ASCII case folding; non-ASCII bytes are literal.
-- R150 has two downstream loads. Verify both documented paths with explicit phase, FID, breaker, direct M 1 meter and relay. Relay feedback is ON; no command controls exist. Select any asset in the path to inspect all of its paths.
-- X 2 has explicitly absent relay and meter; no fictitious meter or relay node. X 3 has unknown RCD/relay, three-phase supply and an unverified CT meter annotation at the measured conductor point (not series wiring).
-- Select M 1: shared scope and two paths, measured W/V/A/kWh, no inference of individual load consumption. Select M 2: valid zero W and A, not missing. Back returns to the previous selection. Meter detail is read-only and not a separate AUTO page.
-- Scenario 2: disconnected gateway, stale cabinet temperature and relay feedback, stale active power, unavailable other readings and valid cumulative energy if reported. The retained inventory is explicitly unverified. No stale ON or false numeric zeros.
-- Scenario 3: no inventory, no telemetry. No sample wiring is shown. Production cannot display simulated input.
-- Check keyboard height, clipping, touch targets, scroll and memory on 800x480; alternate viewport acceptance remains pending. Record candidate SHA and artifact digest.
+The initial upgrade requires both the compatible application and its new
+partition table. Preserve a verified rollback image and existing table first.
+The new data partition starts after history and does not move existing
+partitions. Before commissioning it, verify the reserved range is unused.
+Do not install an application-only upgrade and assume the table has changed.
+The updater refuses a missing or overlapping partition and never writes a
+partition table, bootloader, application, credentials or history.
 
-## Remaining integration
+Use Python 3.10+ and the ESP-IDF 5.5.6 Python environment with esptool 4.x.
+Install the HMI Python requirements once. From the repository root run
 
-Authoritative spreadsheet export/schema, revision age/freshness and atomic validated cache, canonical transport-independent live feed, real cabinet sensor and branch meter assignments, complete graphical topology layout, per-phase metrics/history, and long-name/large-inventory performance on hardware. The current view uses ordered vertical connection cards and an inline CT association rather than the final horizontal V2 artwork. Manual commands require separate approved authorization, interlocks, verified mappings and feedback semantics. No equipment command implementation, flash or deployment.
+```sh
+python -m pip install -r requirements-hmi.txt
+python hmi/scripts/cabinet_update.py /private/cabinet_en.json
+python hmi/scripts/cabinet_update.py /private/cabinet_en.json --upload
+```
+
+The first Cabinet command validates and packs in memory without touching
+hardware. The second uses native ESP32-S3 USB Serial/JTAG and restarts the
+display. Omit the file argument to use the file picker. With multiple boards,
+specify the desired port using `--port COM4` or the appropriate device name.
+The file is the only inventory input. To compare warnings on the very first
+transfer from a compiled catalog, optionally pass `--previous /private/old.json`.
+Subsequent comparisons read the active slot. If a warning disappears, inspect
+the source and type `UPDATE` only if intentional. A successful verify confirms
+the write. After restart check the inventory date, counts, warnings, search,
+graph and popup. A failure during transfer leaves the prior active slot intact.
+
+### Device format and recovery
+
+The host validates JSON, generates search aliases and maps icons once. It
+packs a data-only index into one of two 256 KiB slots in partition `cabinet`
+(data subtype 0x40 at 0x460000, length 0x80000). The panel maps the slots
+read-only at boot. It uses the newest complete decodable generation, then
+the other slot, then the optional compiled inventory. Without a usable source,
+the inventory is unavailable. Re-upload a prior JSON to revert intentionally.
+Copies and device backups contain private inventory data. Keep them out of Git.
+
+The private transport format is CBI1. A little-endian prefix contains
+four magic bytes, a nonzero 32-bit generation, 32-bit payload length and
+16-bit record and room counts. A 32-bit CRC32 of the prefix and payload
+follows. The payload contains the revision, room labels, then records. Each
+record holds 16 flag bits, one byte each for icon, metering, UPS and link count,
+then the fields in `cabinet_update.py` order and its linked IDs. Strings are
+NUL-terminated UTF-8. Missing fields are empty. CRC detects incomplete writes.
+It does not authenticate a source. Use only a trusted physical USB connection.
+
+## Optional compiled fallback
+
+Use a private directory outside the checkout for the source files, generated
+index, build directory and sdkconfig. Use Python 3.10 or later and the project's
+ESP-IDF environment. The following example runs from the repository root with
+a pre-existing private directory.
+
+```sh
+python hmi/scripts/cabinet_export.py /private/cabinet.json /private/cabinet_site.inc --header /private/cabinet_confirmed.h
+idf.py -C hmi/firmware -B /private/build -D "SDKCONFIG=/private/sdkconfig" -D "SDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.live.defaults" -D "HMI_CABINET_FILE=/private/cabinet_site.inc" build
+```
+
+The header argument is optional. The importer accepts confirmed-only, read-only Cabinet v1 JSON. When supplied,
+the companion header is parsed as text to cross-check the revision, relay
+addresses and documented paths, including meters. The importer keeps input
+assignments, warnings, source rows and address-only records separate from
+confirmed connections. Correct validation errors before building. Only use
+the generated index as the CMake input.
+
+Only changing the compiled fallback requires repeating the import and build.
+For routine updates use the one-file workflow above. CMake caches the path.
+Use a separate clean build directory without `HMI_CABINET_FILE` for a public
+build. A static export contains no live meter values.
+
+## Acceptance on the 800 × 480 display
+
+- Check the page in AUTO and MANUAL. Verify navigation, Settings and inactivity while the keyboard or a popup is open.
+- In the synthetic **BENCH v1** case, look up R150, X150 and coffee. Check exact matches before partial matches. Try type filtering and vertical scrolling. **Expand** shows up to eight items. Selecting an item restores the graph with five results below it. An empty search offers a reset.
+- Select R150 and use **Next path** to see both loads. Tap M 1 to verify the shared branch scope, meter readings and relay feedback. Close with the cross or outside the popup. Check that the selected row and search survive dismissal.
+- X 2 has explicitly absent relay and meter. X 3 has unknown RCD and relay, three-phase supply and an unverified CT association. M 2 shows valid zero W and A. A CT annotation identifies a monitored asset without implying series wiring.
+- Tap **Next case** for a disconnected gateway, stale cabinet temperature, stale relay feedback and stale active power. Check missing voltage and current alongside valid cumulative energy. Advance again to check the unavailable inventory.
+- Advance to the 60-relay simulation. Scroll the list a single row in each direction and then several rows. Verify that only a tap changes the selected output. Dragging on the diagram must leave the relay unchanged. Tap the board for its address.
+- Tap a known phase, RCD or breaker after searching for one relay. Confirm the search clears and all outputs on that branch appear. Verify the group hides the prior relay, address and load. Choose a row and check the counts against the entire export. Repeat through **All branches** and then apply room and type filters. Hold a component to open its shared popup.
+- Check a relay with missing phase, RCD and breaker IDs. Each missing ID gets a grey question mark and dashed links. Tap each to check the missing-data popup. Unknown IDs must never group unrelated records. A shared output voltage must never select a branch. Explicitly inapplicable protection and signal-only rows omit those stages.
+- With a local export, check revision, input and circuit counts, room and warning filters, searches without accents, linked relays, source rows, full warning text and missing readings. Check clipping, touch response and memory during repeated searches and popup changes.
+- Record candidate SHA, artifact digest and physical results separately.
+
+## Ownership and remaining integration
+
+The LVGL thread can also receive a validated inventory and telemetry through
+`cabinet_overview_render`. The caller retains the immutable arrays until the
+next replacement. Live network synchronization and telemetry mapping for
+exported records remain separate integration work. Other display
+sizes and physical performance require hardware checks.

@@ -21,6 +21,34 @@ class DiagnosticsStatusModelTests(unittest.TestCase):
 int main(void)
 {
     hmi_diag_snapshot_t snapshot = {0};
+    hmi_diag_link_row_t row;
+    hmi_diag_link_event_t e={.layer=HMI_LINK_WIFI,.kind=HMI_LINK_DOWN,.detail=200,.at_ms=3723000};
+    snapshot.status.uptime_ms=e.at_ms+10000;
+    hmi_diag_format_link(&snapshot.status,&e,&row);
+    assert(!strcmp(row.time,"+01:02:03") && !strcmp(row.layer,"Wi-Fi"));
+    assert(strstr(row.note,"Beacon timeout") && strstr(row.note,"200"));
+    snapshot.status.utc_ms=1704067210000LL;
+    hmi_diag_format_link(&snapshot.status,&e,&row);
+    assert(!strcmp(row.time,"01-01 00:00:00"));
+    e.kind=HMI_LINK_RETRY;e.detail=201;
+    hmi_diag_format_link(&snapshot.status,&e,&row);
+    assert(strstr(row.note,"No AP found"));
+    e.detail=4;
+    hmi_diag_format_link(&snapshot.status,&e,&row);
+    assert(strstr(row.note,"Association lost (4)"));
+    e.kind=HMI_LINK_UP;e.detail=8;e.duration_ms=393000;
+    hmi_diag_format_link(&snapshot.status,&e,&row);
+    assert(strstr(row.note,"Ch 8") && strstr(row.note,"6m 33s"));
+    e.kind=HMI_LINK_RESTART;
+    hmi_diag_format_link(&snapshot.status,&e,&row);
+    assert(strstr(row.note,"radio"));
+    e.layer=HMI_LINK_BROKER;e.kind=HMI_LINK_UP;e.duration_ms=0;
+    hmi_diag_format_link(&snapshot.status,&e,&row);
+    assert(!strcmp(row.layer,"MQTT") && !*row.note);
+    e.layer=HMI_LINK_SOURCE;e.kind=HMI_LINK_WAITING;
+    hmi_diag_format_link(&snapshot.status,&e,&row);
+    assert(!strcmp(row.layer,"Source") && !strcmp(row.state,"Waiting"));
+    snapshot.status=(hmi_diag_status_t){0};
     char text[HMI_DIAG_TEXT_CAP];
     assert(hmi_diag_format_status(&snapshot,text,sizeof text));
     assert(strstr(text,"Version: unavailable") && strstr(text,"Uptime: unavailable"));

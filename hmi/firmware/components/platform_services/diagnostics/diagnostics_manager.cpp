@@ -7,8 +7,70 @@ struct hmi_diagnostics {
     std::mutex mutex;
     bool details_requested=false;
     hmi_diag_snapshot_t value{};
+    struct Link {
+        bool seen=false, up=false;
+        uint64_t since=0,last_loss=0;
+    } link[3];
+    uint32_t restarts=0;
+    uint8_t join_reason=0;
 };
 namespace {
+/* The status producer runs even when Diagnostics is closed. Keep one bounded
+ * journal under its existing mutex, without flash writes or GUI callbacks. */
+void record(hmi_diag_links_t &log,hmi_diag_link_event_t e)
+{
+    unsigned i=0;
+    while(i<log.count && log.events[i].at_ms>e.at_ms)++i;
+    if(i==HMI_DIAG_LINK_CAP)return;
+    if(log.count<HMI_DIAG_LINK_CAP)++log.count;
+    for(unsigned j=log.count-1;j>i;--j)log.events[j]=log.events[j-1];
+    log.events[i]=e;
+}
+void track_link(hmi_diagnostics &d,hmi_link_layer_t layer,bool up,uint64_t last_loss,
+                uint8_t reason=0,uint8_t channel=0)
+{
+    auto &state=d.link[layer];
+    auto &log=d.value.links;
+    const uint64_t now=d.value.status.uptime_ms;
+    if(!state.seen){
+        state={true,up,now,last_loss};
+        log.since_ms[layer]=now;
+        record(log,{now,0,layer,up?HMI_LINK_UP:HMI_LINK_WAITING,channel});
+        return;
+    }
+    /* A disconnect and reconnect can both fit inside one sampling period. */
+    const bool lost=last_loss>state.last_loss && last_loss>=state.since && last_loss<=now;
+    if(state.up && (!up || lost)){
+        state.up=false;
+        state.since=lost?last_loss:now;
+        record(log,{state.since,0,layer,HMI_LINK_DOWN,reason});
+    }
+    if(last_loss<=now)state.last_loss=last_loss;
+    if(!state.up && up){
+        record(log,{now,now-state.since,layer,HMI_LINK_UP,channel});
+        state.up=true;
+        state.since=now;
+    }
+    log.since_ms[layer]=state.since;
+}
+void track_connections(hmi_diagnostics &d)
+{
+    const auto &s=d.value.status;
+    if(!s.uptime_known || !s.comm_known)return;
+    if(s.transport==HMI_DIAG_MQTT){
+        track_link(d,HMI_LINK_WIFI,s.wifi_ready,s.wifi_loss_ms,s.wifi_reason,s.wifi_channel);
+        track_link(d,HMI_LINK_BROKER,s.wifi_ready && s.mqtt_connected,s.mqtt_loss_ms);
+        if(!s.wifi_ready && s.join_reason && s.join_reason!=d.join_reason)
+            record(d.value.links,{s.uptime_ms,0,HMI_LINK_WIFI,HMI_LINK_RETRY,s.join_reason});
+        d.join_reason=s.wifi_ready?0:s.join_reason;
+        if(s.radio_restarts!=d.restarts){
+            record(d.value.links,{s.uptime_ms,0,HMI_LINK_WIFI,HMI_LINK_RESTART,0});
+            d.restarts=s.radio_restarts;
+        }
+    }
+    if(s.transport!=HMI_DIAG_NO_TRANSPORT && s.source!=HMI_DIAG_SOURCE_UNKNOWN)
+        track_link(d,HMI_LINK_SOURCE,s.source==HMI_DIAG_SOURCE_ALIVE,0);
+}
 bool source_ok(hmi_diag_source_t source){return source>=HMI_DIAG_SYSTEM&&source<=HMI_DIAG_REGISTRY;}
 bool state_ok(hmi_component_state_t state){return state>=HMI_COMPONENT_OFF&&state<=HMI_COMPONENT_DISABLED;}
 void bump(uint32_t &n){if(n<UINT32_MAX)n++;}
@@ -132,6 +194,7 @@ hmi_diag_result_t diagnostics_publish_status(hmi_diagnostics_t *d,const hmi_diag
     if(old.transport!=HMI_DIAG_MQTT||!old.wifi_ready||old.wifi_rssi>=0||old.wifi_rssi<=-128)
         old.wifi_rssi=0;
     scrub_perf(old.perf,old.comm_known);
+    track_connections(*d);
     return HMI_DIAG_OK;
 }
 hmi_diag_result_t diagnostics_snapshot(hmi_diagnostics_t *d,hmi_diag_snapshot_t *out)
@@ -148,7 +211,7 @@ hmi_diag_result_t diagnostics_connectivity(hmi_diagnostics_t *d,hmi_diag_connect
     const auto &status=d->value.status;
     out->enabled=status.comm_known&&status.transport==HMI_DIAG_MQTT;
     out->wifi=out->enabled&&status.wifi_ready;
-    out->mqtt=out->wifi&&status.mqtt_connected&&status.source==HMI_DIAG_SOURCE_ALIVE;
+    out->mqtt=out->wifi&&status.mqtt_connected;
     out->rssi=status.wifi_rssi;
     return HMI_DIAG_OK;
 }
