@@ -132,6 +132,9 @@ typedef struct {
     uint32_t gmr_write_failures;
     int32_t gmr_last_result;          /* gmr_result_t of the last refused write, 0 = none */
     uint32_t mqtt_sessions, mqtt_oversized, mqtt_malformed_fragments, mqtt_aborted_messages, mqtt_subscribe_failed;
+    uint64_t wifi_loss_ms, mqtt_loss_ms;
+    uint32_t radio_restarts;
+    uint8_t wifi_channel, wifi_reason, join_reason;
 } comm_diagnostics_t;
 
 /* The configured RTU address spans the transport owns (#71, #22): the legacy bank, the registry directory window and the

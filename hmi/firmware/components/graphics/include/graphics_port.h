@@ -17,7 +17,10 @@ typedef bool (*graphics_create_fn)(void *context);
 graphics_status_t graphics_start(graphics_create_fn create,void *context);
 /* Bind once in the UI creation callback, under the LVGL lock. */
 typedef bool (*graphics_light_fn)(uint64_t now_ms);
-bool graphics_bind_backlight(graphics_light_fn requested);
+/* Called on the LVGL thread only after a successful hardware transition.
+ * The observer receives the final state including the touch wake override. */
+typedef void (*graphics_light_observer_fn)(bool lit,uint64_t now_ms);
+bool graphics_bind_backlight(graphics_light_fn requested,graphics_light_observer_fn observer);
 #ifdef __cplusplus
 }
 #endif

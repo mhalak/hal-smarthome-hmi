@@ -7,6 +7,8 @@
 /* Serialized boot only: register fixed simulation power entities before dynamic inventory. */
 bool product_ui_prepare_bench(void);
 void product_ui_configure_energy(bool pv,bool grid,bool house);
+/* Called once before graphics startup. The mapped slots must outlive the UI. */
+bool product_ui_load_cabinet(const uint8_t *data,size_t length);
 
 struct hmi_gmr_config;
 /* LVGL thread only; config is borrowed for the GUI lifetime, or NULL when

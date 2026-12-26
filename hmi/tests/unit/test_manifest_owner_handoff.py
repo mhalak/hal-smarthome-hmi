@@ -36,6 +36,7 @@ class ManifestOwnerHandoffTests(unittest.TestCase):
             sources = [TESTS / "manifest_owner_e2e.cpp", generated, CFG / "hmi_manifest_wire.cpp",
                        CFG / "hmi_gmr_config.cpp", GMR / "src/gmr.cpp", GMR / "src/gmr_ledger.cpp",
                        GMR / "collections/dynamic_collections.cpp", GMR / "collections/gmr_record.cpp"]
+            sources.append(GMR / "src/gmr_cabinet.cpp")
             sources += sorted((COMPONENT / "src").glob("*.cpp"))
             exe = p / ("handoff.exe" if os.name == "nt" else "handoff")
             subprocess.run(cxx + ["-std=c++17", "-pthread", "-fno-exceptions", "-fno-rtti"] + flags + inc +

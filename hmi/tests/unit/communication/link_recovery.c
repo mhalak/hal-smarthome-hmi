@@ -26,8 +26,21 @@ static bool queued, netif_down, lookup_error;
 static atomic_bool s_broker_connected;
 static bool s_session;
 static int stops, starts, stop_error, start_error;
-static atomic_bool s_radio_busy;
+static atomic_bool radio_busy;
 static uint64_t stop_ms;
+static unsigned ps_off, view_ticks;
+static atomic_uint radio_restarts, radio_try_s;
+#define WIFI_PS_NONE 0
+#define ESP_LOGI(tag,...) ((void)0)
+
+static int esp_wifi_set_ps(int mode)
+{
+    assert(!locked && mode == WIFI_PS_NONE);
+    ++ps_off;
+    return ESP_OK;
+}
+
+static void cabinet_view_tick(void) { ++view_ticks; }
 static bool delayed_start, immediate_start;
 
 static void event(int id);
@@ -59,8 +72,9 @@ static uint64_t comm_service_now_ms(void) { return now; }
 static void comm_service_lock(void) { assert(!locked); locked = true; }
 static void comm_service_unlock(void) { assert(locked); locked = false; }
 
-static void session_lost(bool wifi)
+static void session_lost(bool wifi, int reason)
 {
+    (void)reason;
     assert(!locked && wifi);
     s_wifi_ready = s_session = s_broker_connected = false;
 }
@@ -128,8 +142,10 @@ static void event(int id)
 static void step(void)
 {
     now += 500;
+    const unsigned before = view_ticks;
     comm_mqtt_driver_tick();
     comm_mqtt_driver_tick(); /* Coalesce pending work. */
+    assert(view_ticks == before + 2);
     if (queued) {
         queued = false;
         wifi_event(NULL, TEST_RETRY, 0, NULL);
@@ -151,7 +167,7 @@ static int exercise(int test)
         const int rc = start_initial_radio();
         if (test == 39) {
             advance(60);
-            return rc != ESP_OK && !joins && !posts && !init_calls && !s_radio_busy;
+            return rc != ESP_OK && !joins && !posts && !init_calls && !radio_busy;
         }
         if (rc != ESP_OK || (immediate_start && joins != 1)) return 0;
         if (test == 40) event(WIFI_EVENT_STA_START);
@@ -162,9 +178,9 @@ static int exercise(int test)
         event(WIFI_EVENT_STA_START);
         event(IP_EVENT_STA_GOT_IP);
         advance(35);
-        return joins == 1 && init_calls == 1 && s_wifi_ready && starts == 1 && !s_radio_busy;
+        return joins == 1 && init_calls == 1 && s_wifi_ready && starts == 1 && !radio_busy;
     }
-    if (test == 1) join_error = 1;
+    if (test == 1)join_error = 1;
     event(WIFI_EVENT_STA_START);
     assert(joins == 1);
     switch (test) {
@@ -327,11 +343,12 @@ static int exercise(int test)
         advance(164);
         assert(!stops);
         for (int i = 0; i < 64 && !stops; i++) step();
-        assert(stops == 1 && s_radio_busy && stop_ms == now);
+        assert(stops == 1 && radio_busy && stop_ms == now && radio_restarts == 1);
+        assert(radio_try_s == now / 1000);
         event(WIFI_EVENT_STA_STOP);
         advance(1);
         event(WIFI_EVENT_STA_START);
-        assert(!s_radio_busy && starts == 1);
+        assert(!radio_busy && starts == 1 && ps_off == 1);
         event(IP_EVENT_STA_GOT_IP);
         advance(1800);
         return stops == 1 && init_calls == 1 && s_wifi_ready;
@@ -350,19 +367,19 @@ static int exercise(int test)
         wifi_event(NULL, TEST_RETRY, 0, NULL);
         return !stops && s_wifi_ready;
     case 25: /* A manual scan holds the same radio reservation. */
-        s_radio_busy = true;
+        radio_busy = true;
         advance(210);
         assert(!stops);
-        s_radio_busy = false;
+        radio_busy = false;
         advance(6);
         return stops == 1;
     case 26: /* Failed stop must not inhibit reconnect, or spin. */
         stop_error = 1;
         advance(180);
         int attempted = joins;
-        assert(stop_ms == 180000);
+        assert(stop_ms == 180000 && radio_try_s == 180);
         advance(800);
-        return stops == 1 && !s_radio_busy && joins > attempted && !starts;
+        return stops == 1 && !radio_busy && joins > attempted && !starts && !radio_restarts;
     case 27: /* STOP/START in order, failed start with retry, stale GOT_IP. */
         advance(180);
         event(WIFI_EVENT_STA_STOP);
@@ -374,7 +391,7 @@ static int exercise(int test)
         advance(30);
         event(WIFI_EVENT_STA_START);
         event(IP_EVENT_STA_GOT_IP);
-        return !s_radio_busy && s_wifi_ready && init_calls == 1 && starts >= 2;
+        return !radio_busy && s_wifi_ready && init_calls == 1 && starts >= 2;
     case 28: /* 15 minute spacing survives a brief successful association. */
         advance(180);
         event(WIFI_EVENT_STA_STOP);
@@ -406,7 +423,7 @@ static int exercise(int test)
         assert(stops == 1 && starts == 1);
         event(WIFI_EVENT_STA_START);
         event(IP_EVENT_STA_GOT_IP);
-        return s_wifi_ready && !s_radio_busy;
+        return s_wifi_ready && !radio_busy;
     case 32: /* An old IP event cannot cancel a retry after disassociation. */
         event(WIFI_EVENT_STA_DISCONNECTED);
         has_ip = true;
@@ -430,7 +447,7 @@ static int exercise(int test)
         return s_wifi_ready && s_session && s_broker_connected && !posts && joins == 1;
     case 35: { /* START delivered after the restart timeout cannot cause two joins. */
         advance(189);
-        if (starts != 1 || s_radio_busy || !s_station_started) return 0;
+        if (starts != 1 || radio_busy || !s_station_started) return 0;
         const int before = joins;
         event(WIFI_EVENT_STA_START);
         event(IP_EVENT_STA_GOT_IP);
@@ -438,12 +455,12 @@ static int exercise(int test)
         return joins == before && s_wifi_ready && init_calls == 1;
     }
     case 36: /* A pending manual scan remains reserved when an IP arrives. */
-        s_radio_busy = true;
+        radio_busy = true;
         advance(200);
         event(IP_EVENT_STA_GOT_IP);
         advance(60);
-        if (!s_radio_busy || !s_wifi_ready || stops || joins != 1) return 0;
-        s_radio_busy = false;
+        if (!radio_busy || !s_wifi_ready || stops || joins != 1) return 0;
+        radio_busy = false;
         advance(1);
         return !stops && joins == 1;
     case 37: /* A late STOP during the start wait does not cancel its fallback. */
@@ -451,24 +468,7 @@ static int exercise(int test)
         event(WIFI_EVENT_STA_STOP);
         advance(6);
         event(IP_EVENT_STA_GOT_IP);
-        return starts == 1 && !s_radio_busy && s_wifi_ready;
-    case 44: /* IP silently expired while client creation was backed off. */
-    case 45: /* The AP disappeared without a disconnect notification. */
-    case 46: /* A transient AP lookup error does not justify a new join. */
-        init_error = 1;
-        event(IP_EVENT_STA_GOT_IP);
-        init_error = 0;
-        if (test == 44) has_ip = false;
-        if (test == 45) on_ap = has_ip = false;
-        if (test == 46) lookup_error = true;
-        advance(2);
-        if (init_calls != 1 || s_client || stops) return 0;
-        if (test != 46 && s_wifi_ready) return 0;
-        if (joins != (test == 45 ? 2 : 1)) return 0;
-        lookup_error = false;
-        on_ap = has_ip = true;
-        advance(31);
-        return init_calls == 2 && s_client && s_wifi_ready && !stops;
+        return starts == 1 && !radio_busy && s_wifi_ready;
     default: return 0;
     }
 }

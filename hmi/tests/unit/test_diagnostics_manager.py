@@ -4,6 +4,15 @@ import os, shlex, subprocess, tempfile, unittest
 DIAG=Path(__file__).resolve().parents[2]/"firmware/components/platform_services/diagnostics"
 
 class DiagnosticsTests(unittest.TestCase):
+    def test_link_history(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe=Path(tmp)/"links.exe"
+            subprocess.run(shlex.split(os.environ.get("CXX","c++"))+[
+                "-std=c++17","-Wall","-Wextra","-Werror","-pthread","-fno-exceptions","-fno-rtti",
+                "-I",str(DIAG/"include"),str(Path(__file__).with_name("link_history.cpp")),
+                str(DIAG/"diagnostics_manager.cpp"),"-o",str(exe)],check=True)
+            subprocess.run([exe],check=True)
+
     def test_connectivity_wiring(self):
         root=DIAG.parents[1]
         driver=(root/"communication/esp/comm_mqtt_driver.c").read_text()
@@ -14,10 +23,11 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("s_wifi_ready = false",driver)
         self.assertIn("s_wifi_ready = true",driver)
         self.assertIn("IP_EVENT_STA_LOST_IP",driver)
-        self.assertIn("session_lost(false)",driver)
+        self.assertIn("session_lost(false, 0)",driver)
         self.assertIn("out->wifi_ready = comm_mqtt_driver_wifi_ready()",service)
         self.assertIn("esp_wifi_sta_get_rssi",driver)
-        self.assertIn("out->wifi_rssi = comm_mqtt_driver_rssi()",service)
+        self.assertIn("comm_mqtt_driver_link_stats(out)",service)
+        self.assertIn("out->wifi_rssi=s_wifi_ready?s_rssi:0",driver)
         self.assertIn("status.wifi_rssi=counters.wifi_rssi",manager)
         self.assertIn("status.wifi_ready=counters.wifi_ready",manager)
         self.assertIn("status.mqtt_connected=counters.connected",manager)
@@ -99,13 +109,13 @@ int main()
     status.wifi_rssi=-71;
     status.mqtt_connected=true;status.source=HMI_DIAG_SOURCE_NO_DATA;
     assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
-    read_link();assert(link.enabled&&link.wifi&&!link.mqtt);
+    read_link();assert(link.enabled&&link.wifi&&link.mqtt);
     status.source=HMI_DIAG_SOURCE_ALIVE;
     assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
     read_link();assert(link.wifi&&link.mqtt&&link.rssi==-71);
     status.source=HMI_DIAG_SOURCE_LOST;
     assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
-    read_link();assert(link.enabled&&link.wifi&&!link.mqtt);
+    read_link();assert(link.enabled&&link.wifi&&link.mqtt);
     assert(link.rssi==-71); // stale MQTT data does not invalidate Wi-Fi
     for(int bad : {0, 1, -128, -1000}){
         status.wifi_rssi=bad;

@@ -76,6 +76,50 @@ def main():
     with ThreadPoolExecutor(os.cpu_count() or 2) as pool:
         lvgl = list(pool.map(compile_one, enumerate(sources)))
     check_settings(cc, includes, lvgl, out)
+    cabinet = out / "cabinet_preview"
+    cab = APP / "cabinet"
+    gui = APP / "gui_framework"
+    subprocess.run(cc + ["-std=gnu99", "-Wall", "-Wextra", "-Werror", "-O1", *includes,
+                         "-I", str(cab), "-I", str(gui), "-I", str(APP.parent / "gmr/include"),
+                         str(HERE / "cabinet_preview.c"),
+                         str(cab / "cabinet_overview.c"), str(cab / "cabinet_details.c"),
+                         str(cab / "cabinet_graph.c"), str(cab / "cabinet_relay.c"),
+                         str(gui / "hmi_popup.c"),
+                         str(gui / "hmi_split_keyboard.c"), str(gui / "hmi_view_header.c"),
+                         *lvgl, "-lm", "-o", str(cabinet)], check=True)
+    subprocess.run([str(cabinet), "test-relay", "expect=SIMULATION", str(out / "cabinet.bgrx"),
+                    "tap=730,144", "tap=618,118", "expect=kettle", "tap=34,110",
+                    "tap=145,410", "expect=1-8 / 13", "tap=145,267", "expect=1-5 / 13",
+                    "query=Garage", "tap=322,213", "expect=?", "touch=210,111",
+                    "expect=RCD  ?", "expect=Not documented", "close",
+                    "touch=478,111", "expect=Relay  ?", "close",
+                    "tap=727,80", "expect=0.0 W", "close",
+                    "query=X150A", "tap=322,213",
+                    str(out / "cabinet_kettle.bgrx"), "tap=395,116", "expect=Active power",
+                    str(out / "cabinet_meter.bgrx"), "close", "tap=735,458",
+                    "query=X150A", "tap=322,213", "tap=395,116", "expect=Stale", "close",
+                    "tap=735,458", "expect=Inventory unavailable",
+                    "tap=735,458", "expect=Relay  1/60", "expect=49-53 / 60",
+                    "view=1,49,49,5", "view=0,0,0,0",
+                    "hold=526,104", "view=5,49,49,5", "close", "view=1,49,49,5",
+                    "tap=145,410", "view=3,49,49,8", "tap=145,267", "view=1,49,49,5",
+                    str(out / "cabinet_relays.bgrx"), "drag=510,96,0,51",
+                    "expect=49-53 / 60", "touch=418,157", "expect=Modbus output  S4/O1", "close",
+                    "touch=230,108", "expect=60 outputs", "expect=1-5 / 60",
+                    "drag=476,332,0,-49", "expect=2-6 / 60", "expect=Select a row",
+                    "view=1,0,2,5",
+                    "touch=330,214", "expect=Relay  1/60", "touch=420,157",
+                    "expect=Modbus output  S1/O2", "close",
+                    "query=R1", "expect=1-5 / 11", "touch=330,214", "expect=Relay  1/60",
+                    "touch=136,105", "expect=60 outputs", "expect=1-5 / 60",
+                    "touch=315,214", "touch=52,106", "expect=60 outputs",
+                    "touch=99,264", "touch=97,264", "expect=Phase    L2",
+                    "touch=346,171", "expect=60 outputs", "touch=324,215",
+                    "hold=222,105", "expect=60 paths", "close",
+                    "tap=735,458", "expect=BENCH v1"], check=True)
+    for raw in out.glob("cabinet*.bgrx"):
+        png(raw.with_suffix(".png"), raw.read_bytes())
+        raw.unlink()
     water = out / "water_preview"
     raw = out / "water_filter.bgrx"
     subprocess.run(cc + ["-std=gnu99", "-Wall", "-Wextra", "-Werror", "-O1", *includes,

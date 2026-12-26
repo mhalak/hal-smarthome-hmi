@@ -45,7 +45,7 @@ No command is sent on boot, connection, subscription, page open or recovery.
 
 The panel never writes an ON, toggle or unlock to the relay. Only the
 protection controller opens the supply following a verified physical
-reset or an authenticated hold from a commissioned panel. The
+reset, an authenticated hold or a verified manual request for its own manual lock. The
 Water [snapshot](water-update-contract.md) reports
 protection, gateway lock and pending operations separately. Physical
 eligibility is informational only. Retained relay feedback alone cannot
@@ -99,5 +99,24 @@ Never reuse TLS credentials. Restrict who can access the network and
 publish on each topic. Disable this profile when moving to Modbus.
 
 The development profile cannot send direct relay commands, including OFF.
-The popup exposes only the five-second opening request. Keep independent
+The popup offers DISARM while armed and one manual Open or Close action while disarmed. Keep independent
 leak protection and an emergency close route active.
+
+
+## Manual tap protocol
+
+The commissioned request-only profile uses the same ACL, topics and v1 fields as DISARM.
+A tap sends two consecutive QoS 0 non-retained messages with identical random ID, UTC
+timestamp, target state and zero elapsed milliseconds. The first phase is
+`manual_off` for OFF or `manual_on` for ON. The second is `manual_release`.
+Require both edges within one second and reject stale, mismatched and replayed pairs.
+There is no automatic retry. A single retained frame cannot complete a pair.
+
+OFF requires Disarmed, idle, unlocked and ON. The controller uses the existing
+guarded OFF plus lock operation. Only the matching confirmed OFF, lock and
+gateway session establish manual ownership. ON requires Disarmed, locked OFF,
+dry detectors, zero measured flow, no conflicting position, idle gateway,
+physical permission false and panel eligibility true. The controller validates
+its manual lock before sending guarded ON plus unlock. Loss of that proof or
+a leak requires a fresh protected reset. Never infer mechanical position from
+a command or from relay feedback alone.

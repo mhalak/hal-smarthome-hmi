@@ -64,6 +64,10 @@ typedef struct {
     bool uptime_known,heap_known,comm_known;
     bool wifi_ready,mqtt_connected;
     int32_t wifi_rssi; /* dBm, zero if unavailable */
+    uint64_t wifi_loss_ms,mqtt_loss_ms; /* Monotonic time of the last established-link loss. */
+    uint32_t radio_restarts;
+    uint8_t wifi_channel,wifi_reason,join_reason;
+    int64_t utc_ms; /* Positive only when synchronized. */
     uint64_t uptime_ms;
     size_t heap_free_bytes,heap_min_bytes;
     uint32_t updates_accepted,updates_rejected,heartbeats,rtu_crc_errors,mqtt_bad_payload,gmr_write_failures;
@@ -71,8 +75,23 @@ typedef struct {
     hmi_diag_perf_t perf;
     char version[HMI_DIAG_VERSION_CAP];
 } hmi_diag_status_t;
+enum { HMI_DIAG_LINK_CAP=32 };
+typedef enum { HMI_LINK_WIFI, HMI_LINK_BROKER, HMI_LINK_SOURCE } hmi_link_layer_t;
+typedef enum { HMI_LINK_WAITING, HMI_LINK_UP, HMI_LINK_DOWN, HMI_LINK_RETRY, HMI_LINK_RESTART } hmi_link_kind_t;
+typedef struct {
+    uint64_t at_ms,duration_ms;
+    hmi_link_layer_t layer;
+    hmi_link_kind_t kind;
+    uint8_t detail; /* Wi-Fi reason on failure, channel on connection. */
+} hmi_diag_link_event_t;
+typedef struct {
+    unsigned count;
+    uint64_t since_ms[3]; /* Current state of each layer, independent of eviction. */
+    hmi_diag_link_event_t events[HMI_DIAG_LINK_CAP]; /* Newest first, this boot. */
+} hmi_diag_links_t;
 typedef struct {
     hmi_diag_status_t status;
+    hmi_diag_links_t links;
     size_t active_count;
     uint32_t dropped_reports;
     hmi_diag_error_t errors[HMI_DIAG_MAX_ERRORS];

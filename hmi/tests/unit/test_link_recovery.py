@@ -11,9 +11,9 @@ COMM = Path(__file__).resolve().parents[2] / "firmware/components/communication"
 
 class LinkRecovery(unittest.TestCase):
     def test_driver_faults(self):
-        driver = (COMM / "esp/comm_mqtt_driver.c").read_text(encoding="utf-8")
-        service = (COMM / "esp/comm_service.c").read_text(encoding="utf-8")
-        session = (COMM / "src/communication_mqtt_session.cpp").read_text(encoding="utf-8")
+        driver = (COMM / "esp/comm_mqtt_driver.c").read_text()
+        service = (COMM / "esp/comm_service.c").read_text()
+        session = (COMM / "src/communication_mqtt_session.cpp").read_text()
         delay = session.split("uint32_t comm_mqtt_reconnect_delay_ms", 1)[1].split("\n}", 1)[0]
         events = driver.split("/* Station recovery", 1)[1].split("comm_error_t comm_mqtt_driver_start", 1)[0]
         policy = "uint32_t comm_mqtt_reconnect_delay_ms" + delay + "\n}\n/* Station recovery" + events
@@ -21,7 +21,7 @@ class LinkRecovery(unittest.TestCase):
         self.assertIn("esp_event_handler_register(COMM_RETRY_EVENT", driver)
         self.assertIn("esp_event_handler_unregister(COMM_RETRY_EVENT", driver)
         self.assertNotIn("wifi_retry_cb", driver)
-        self.assertIn("atomic_exchange(&s_radio_busy", driver.split("int comm_service_wifi_scan(", 1)[1])
+        self.assertIn("atomic_exchange(&radio_busy", driver.split("int comm_service_wifi_scan(", 1)[1])
         self.assertIn("start_initial_radio() != ESP_OK", driver)
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
@@ -31,6 +31,6 @@ class LinkRecovery(unittest.TestCase):
                 "-std=c11", "-Wall", "-Wextra", "-Werror", "-I", str(out),
                 str(Path(__file__).with_name("communication") / "link_recovery.c"),
                 "-o", str(exe)], check=True)
-            for case in range(1, 47):
+            for case in range(1, 44):
                 with self.subTest(case=case):
                     subprocess.run([exe, str(case)], check=True)

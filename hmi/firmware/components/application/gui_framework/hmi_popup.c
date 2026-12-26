@@ -48,8 +48,24 @@ bool hmi_popup_visible(const hmi_popup_t *p)
     return p->overlay && !lv_obj_has_flag(p->overlay,LV_OBJ_FLAG_HIDDEN);
 }
 
+static void cancel_hold(hmi_popup_t *p,unsigned i)
+{
+    if(p->commands[i].holding && p->hold_hint){
+        visible(p->hold_hint,false);
+        visible(p->hint,true);
+    }
+    p->commands[i].holding=false;
+    if(p->commands[i].progress)visible(p->commands[i].progress,false);
+}
+
+void hmi_popup_cancel_holds(hmi_popup_t *p)
+{
+    for(unsigned i=0;i<HMI_POPUP_COMMANDS;i++)cancel_hold(p,i);
+}
+
 void hmi_popup_close(hmi_popup_t *p)
 {
+    hmi_popup_cancel_holds(p);
     if(hmi_popup_visible(p) && p->on_close)p->on_close();
     if(p->overlay)visible(p->overlay,false);
 }
@@ -124,14 +140,74 @@ void hmi_popup_create(hmi_popup_t *p,lv_obj_t *parent,const lv_font_t *font,void
     lv_obj_center(p->action);
 }
 
+/* A hold never completes from a timer, click or release. A lost contact,
+ * a delayed sample or a disabled action requires a new press. */
+static bool completed(hmi_popup_t *p,unsigned i,lv_event_code_t event)
+{
+    uint32_t duration=p->commands[i].hold_ms;
+    if(!duration)return event==LV_EVENT_CLICKED;
+    lv_obj_t *button=p->commands[i].button;
+    lv_indev_t *dev=lv_indev_active();
+    if(event==LV_EVENT_PRESS_LOST || event==LV_EVENT_RELEASED ||
+       !dev || lv_indev_get_type(dev)!=LV_INDEV_TYPE_POINTER || !lv_obj_is_visible(button)){
+        cancel_hold(p,i);
+        return false;
+    }
+    lv_point_t at;
+    lv_indev_get_point(dev,&at);
+    uint32_t now=lv_tick_get();
+    if(!lv_obj_hit_test(button,&at) || (event==LV_EVENT_PRESSING && now-p->commands[i].last>=500)){
+        cancel_hold(p,i);
+        return false;
+    }
+    if(event==LV_EVENT_PRESSED){
+        p->commands[i].holding=true;
+        p->commands[i].started=p->commands[i].last=now;
+        if(p->on_input)p->on_input();
+    }
+    if(event!=LV_EVENT_PRESSING || !p->commands[i].holding)return false;
+    p->commands[i].last=now;
+    const uint32_t elapsed=now-p->commands[i].started;
+    if(elapsed>=duration){
+        if(p->commands[i].hold_check && elapsed-duration>=p->commands[i].max_wait_ms){
+            cancel_hold(p,i);
+            return false;
+        }
+        /* A full bar may wait for a fresh observation only while the same
+         * pointer is still pressing. Neither a timer nor a refresh fires it. */
+        hmi_hold_result_t result=p->commands[i].hold_check?p->commands[i].hold_check(i):HMI_HOLD_READY;
+        if(result!=HMI_HOLD_WAIT){
+            cancel_hold(p,i);
+            return result==HMI_HOLD_READY;
+        }
+        if(!p->hold_hint){
+            p->hold_hint=label(p->footer,&lv_font_montserrat_14);
+            lv_obj_set_width(p->hold_hint,0);
+            lv_obj_set_flex_grow(p->hold_hint,1);
+            lv_obj_move_to_index(p->hold_hint,1);
+            text(p->hold_hint,"Keep holding...",ACCENT);
+        }
+        visible(p->hint,false);
+        visible(p->hold_hint,true);
+    }
+    lv_obj_t *bar=p->commands[i].progress;
+    const uint32_t progress=elapsed<duration?elapsed:duration;
+    lv_obj_set_width(bar,(int32_t)((uint64_t)progress*lv_obj_get_width(button)/duration));
+    visible(bar,true);
+    return false;
+}
+
 static void run_command(lv_event_t *event)
 {
+    const lv_event_code_t code=lv_event_get_code(event);
+    if(code!=LV_EVENT_PRESSED && code!=LV_EVENT_PRESSING && code!=LV_EVENT_PRESS_LOST &&
+       code!=LV_EVENT_RELEASED && code!=LV_EVENT_CLICKED)return;
     hmi_popup_t *p=lv_event_get_user_data(event);
     if(!hmi_popup_visible(p))return;
     for(unsigned i=0;i<HMI_POPUP_COMMANDS;i++){
         lv_obj_t *button=p->commands[i].button;
         if(lv_event_get_target(event)!=button || !p->commands[i].press ||
-           lv_obj_has_state(button,LV_STATE_DISABLED))continue;
+           lv_obj_has_state(button,LV_STATE_DISABLED) || !completed(p,i,code))continue;
         if(p->on_input)p->on_input();
         p->commands[i].press();
         return;
@@ -140,13 +216,22 @@ static void run_command(lv_event_t *event)
 
 static void bind_commands(hmi_popup_t *p,const hmi_popup_config_t *cfg)
 {
-    const bool paired=cfg->commands[0].caption && cfg->commands[1].caption;
-    visible(p->footer,paired || cfg->disabled_action);
-    visible(lv_obj_get_parent(p->action),!paired);
+    unsigned count=0;
+    for(unsigned i=0;i<HMI_POPUP_COMMANDS;i++)if(cfg->commands[i].caption)count++;
+    visible(p->footer,count || cfg->disabled_action);
+    visible(lv_obj_get_parent(p->action),!count);
+    lv_obj_set_height(p->footer,count==1?64:52);
     for(unsigned i=0;i<HMI_POPUP_COMMANDS;i++){
         lv_obj_t *b=p->commands[i].button;
-        const bool present=paired && cfg->commands[i].caption;
+        const bool present=cfg->commands[i].caption!=NULL;
+        if(!present || p->commands[i].press!=cfg->commands[i].press ||
+           p->commands[i].hold_check!=cfg->commands[i].hold_check ||
+           p->commands[i].max_wait_ms!=cfg->commands[i].max_wait_ms ||
+           p->commands[i].hold_ms!=cfg->commands[i].hold_ms)cancel_hold(p,i);
         p->commands[i].press=present?cfg->commands[i].press:NULL;
+        p->commands[i].hold_check=present?cfg->commands[i].hold_check:NULL;
+        p->commands[i].max_wait_ms=present?cfg->commands[i].max_wait_ms:0;
+        p->commands[i].hold_ms=present?cfg->commands[i].hold_ms:0;
         if(!present){
             if(b)visible(b,false);
             continue;
@@ -157,14 +242,26 @@ static void bind_commands(hmi_popup_t *p,const hmi_popup_config_t *cfg)
             lv_obj_set_style_radius(b,9,0);
             lv_obj_set_style_bg_opa(b,LV_OPA_COVER,0);
             lv_obj_set_style_bg_opa(b,LV_OPA_40,LV_STATE_DISABLED);
-            lv_obj_set_style_bg_opa(b,LV_OPA_70,LV_STATE_PRESSED);
             p->commands[i].caption=label(b,&lv_font_montserrat_16);
             lv_obj_center(p->commands[i].caption);
-            lv_obj_add_event_cb(b,run_command,LV_EVENT_CLICKED,p);
+            lv_obj_add_event_cb(b,run_command,LV_EVENT_ALL,p);
         }
-        lv_obj_set_size(b,cfg->commands[2].caption?100:136,48);
+        if(p->commands[i].hold_ms && !p->commands[i].progress){
+            lv_obj_t *bar=p->commands[i].progress=lv_obj_create(b);
+            lv_obj_remove_style_all(bar);
+            lv_obj_remove_flag(bar,LV_OBJ_FLAG_CLICKABLE|LV_OBJ_FLAG_SCROLLABLE);
+            lv_obj_set_size(bar,0,4);
+            lv_obj_align(bar,LV_ALIGN_BOTTOM_LEFT,0,-1);
+            lv_obj_set_style_bg_color(bar,lv_color_hex(TEXT),0);
+            lv_obj_set_style_bg_opa(bar,LV_OPA_COVER,0);
+            visible(bar,false);
+        }
+        lv_obj_set_size(b,count==1?244:count==2?136:100,count==1?60:48);
+        lv_obj_set_style_text_font(p->commands[i].caption,
+                                   count==1?&lv_font_montserrat_24:&lv_font_montserrat_16,0);
         visible(b,true);
         lv_obj_set_style_bg_color(b,lv_color_hex(cfg->commands[i].color),0);
+        lv_obj_set_style_bg_color(b,lv_color_darken(lv_color_hex(cfg->commands[i].color),90),LV_STATE_PRESSED);
         text(p->commands[i].caption,cfg->commands[i].caption,p->commands[i].press?TEXT:MUTED);
         if(p->commands[i].press)lv_obj_remove_state(b,LV_STATE_DISABLED);
         else lv_obj_add_state(b,LV_STATE_DISABLED);
@@ -195,10 +292,10 @@ static void bind_range(hmi_popup_slot_t *slot,const hmi_popup_row_t *row,uint32_
     lv_obj_set_style_bg_color(slot->bar,lv_color_hex(color),LV_PART_INDICATOR);
 }
 
-static void bind_row(lv_obj_t *body,hmi_popup_slot_t *slot,const hmi_popup_row_t *row,unsigned width)
+static void bind_row(hmi_popup_t *popup,hmi_popup_slot_t *slot,const hmi_popup_row_t *row,unsigned width)
 {
     if(!slot->root){
-        slot->root=box(body,PANEL,LV_FLEX_FLOW_COLUMN,0,3);
+        slot->root=box(popup->body,PANEL,LV_FLEX_FLOW_COLUMN,0,3);
         lv_obj_set_style_border_side(slot->root,LV_BORDER_SIDE_BOTTOM,0);
         lv_obj_set_style_border_color(slot->root,lv_color_hex(BORDER),0);
         slot->line=box(slot->root,PANEL,LV_FLEX_FLOW_ROW,0,0);
@@ -210,7 +307,8 @@ static void bind_row(lv_obj_t *body,hmi_popup_slot_t *slot,const hmi_popup_row_t
     const bool note=row->kind==HMI_POPUP_NOTE;
     const bool small=note || row->kind==HMI_POPUP_SECONDARY;
     const bool range=row->kind==HMI_POPUP_RANGE;
-    const lv_font_t *font=small?&lv_font_montserrat_14:&lv_font_montserrat_16;
+    const lv_font_t *font=small?popup->secondary_font:popup->field_font;
+    if(!font)font=small?&lv_font_montserrat_14:&lv_font_montserrat_16;
     visible(slot->root,true);
     lv_obj_set_style_border_width(slot->root,row->divider?1:0,0);
     lv_obj_set_style_pad_bottom(slot->root,row->divider?3:0,0);
@@ -237,6 +335,9 @@ static void bind_row(lv_obj_t *body,hmi_popup_slot_t *slot,const hmi_popup_row_t
 void hmi_popup_show(hmi_popup_t *p,const hmi_popup_config_t *config)
 {
     const bool opening=!hmi_popup_visible(p);
+    if(!opening && (strcmp(lv_label_get_text(p->title),config->title?config->title:"") ||
+                    strcmp(lv_label_get_text(p->status),config->status?config->status:"")))
+        hmi_popup_cancel_holds(p);
     text(p->title,config->title,TEXT);
     text(p->status,config->status,config->status_color?config->status_color:MUTED);
     text(p->alert,config->alert,config->alert_color);
@@ -246,7 +347,7 @@ void hmi_popup_show(hmi_popup_t *p,const hmi_popup_config_t *config)
     bind_commands(p,config);
     const size_t count=hmi_popup_row_count(config);
     const unsigned width=config->name_width && config->name_width<=220?config->name_width:145;
-    for(size_t i=0;i<count;i++)bind_row(p->body,&p->slots[i],&config->rows[i],width);
+    for(size_t i=0;i<count;i++)bind_row(p,&p->slots[i],&config->rows[i],width);
     for(size_t i=count;i<HMI_POPUP_MAX_ROWS;i++)
         if(p->slots[i].root)visible(p->slots[i].root,false);
     if(opening){

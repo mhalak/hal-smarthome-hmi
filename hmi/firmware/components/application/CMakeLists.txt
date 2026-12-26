@@ -5,7 +5,9 @@ set(app_sources
     "diagnostics/diagnostics_status_model.c"
     "energy/energy_overview.c" "energy/energy_live.c" "energy/energy_gmr.c"
     "water/water_overview.c" "heating/heating_overview.c"
-    "vrf/vrf_overview.c" "cabinet/cabinet_overview.c"
+    "vrf/vrf_overview.c"
+    "cabinet/cabinet_overview.c" "cabinet/cabinet_graph.c" "cabinet/cabinet_details.c"
+    "cabinet/cabinet_relay.c" "cabinet/cabinet_store.c"
     "climate_shared/indoor_zone_view.c" "climate_shared/climate_gmr.c"
 )
 if(CONFIG_HMI_LIVE_TELEMETRY_ONLY OR CONFIG_HMI_GATEWAY_VALVE)
@@ -20,6 +22,19 @@ idf_component_register(
     PRIV_INCLUDE_DIRS "private" "settings" "diagnostics" "energy" "water" "heating" "vrf" "cabinet" "climate_shared" "navigation"
     PRIV_REQUIRES lvgl__lvgl configuration gmr diagnostics heap
 )
+
+# Explicit local opt-in. The generated index and resulting image are private.
+if(DEFINED HMI_CABINET_FILE AND NOT HMI_CABINET_FILE STREQUAL "")
+    get_filename_component(index_path "${HMI_CABINET_FILE}" REALPATH)
+    if(NOT EXISTS "${index_path}" OR NOT index_path MATCHES "[.]inc$")
+        message(FATAL_ERROR "Generate the private cabinet .inc using hmi/scripts/cabinet_export.py")
+    endif()
+    file(RELATIVE_PATH rel "${CMAKE_CURRENT_LIST_DIR}/../../../.." "${index_path}")
+    if(NOT rel MATCHES "^[.][.]/" AND NOT IS_ABSOLUTE "${rel}")
+        message(FATAL_ERROR "Keep the Cabinet inventory outside the repository")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE "HMI_CABINET_FILE=\"${index_path}\"")
+endif()
 
 # Optional manual setting for the read-only pressure regulator label.
 if(DEFINED HMI_WATER_SETPOINT_BAR AND NOT HMI_WATER_SETPOINT_BAR STREQUAL "")

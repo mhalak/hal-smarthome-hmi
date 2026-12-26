@@ -265,6 +265,29 @@ static inline void energy_format_footer(energy_footer_text_t *out,const energy_d
     (void)snprintf(out->tariff,sizeof out->tariff,"VT %s / NT %s kWh",a,b);
 }
 
+/* One reference for the visible window. Use House power or the mean of
+ * measured phase currents. Missing slots contribute neither value nor weight. */
+static inline energy_display_reading_t energy_chart_average(const energy_display_data_t *d,bool amps)
+{
+    double sum=0;
+    unsigned count=0;
+    if(d&&d->history){
+        for(size_t i=0;i<d->history_count&&i<ENERGY_CHART_POINTS;i++){
+            const energy_display_hour_t *h=&d->history[i];
+            const energy_chart_weights_t *w=d->history_weights?&d->history_weights[i]:NULL;
+            for(size_t k=0;k<(amps?3u:1u);k++){
+                const energy_display_reading_t r=amps?h->phase[k]:h->house;
+                if(!energy_display_valid(r)||(amps&&r.watts<0))continue;
+                const unsigned n=w?(amps?w->phase[k]:w->house):1;
+                sum+=r.watts*n;
+                count+=n;
+            }
+        }
+    }
+    if(!count)return (energy_display_reading_t){ENERGY_DISPLAY_MISSING,NAN};
+    return (energy_display_reading_t){ENERGY_DISPLAY_VALID,sum/count};
+}
+
 /* History chart: three equal intervals, top=2*step, zero, bottom=-step.
  * The step is the smallest 1/2/4/5 x 10^n W covering the visible data,
  * never below 1 kW. */

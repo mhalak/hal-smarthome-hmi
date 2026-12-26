@@ -107,6 +107,7 @@ int main(void)
     const uint64_t t=UINT64_C(4294967296)+100;
     write(r,1,GMR_VALID,1800,t);write(r,2,GMR_VALID,-600,t);write(r,3,GMR_VALID,1200,t);
     energy_gmr_read(r,t,&d);
+    assert(d.has_sample && d.received_ms==t);
     assert(d.pv.state==ENERGY_DISPLAY_VALID&&d.pv.watts==1800&&d.house.watts==1200);
     assert(energy_grid_direction(d.grid)==ENERGY_DIR_EXPORT&&!d.simulated&&!d.history&&!d.consumers);
     write(r,2,GMR_VALID,0,t+1);

@@ -32,10 +32,10 @@ class EnergyAnimationRateTests(unittest.TestCase):
         live = (FW / "components/application/energy/energy_live.c").read_text(encoding="utf-8")
         self.assertIn("ENERGY_LIVE_PERIOD_MS=1000", live)
 
-    def test_only_live_opts_into_the_measured_pair(self):
+    def test_live_and_valve_opt_into_the_measured_period(self):
         for path in FW.glob("sdkconfig*.defaults"):
             text = path.read_text()
-            if path.name == "sdkconfig.live.defaults":
+            if path.name in ("sdkconfig.live.defaults","sdkconfig.valve.defaults"):
                 self.assertEqual(re.findall(r"^CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS=(.*)$", text, re.M), ["25"])
             else:
                 self.assertNotIn("HMI_ENERGY_ANIMATION_PERIOD_MS", text, path.name)

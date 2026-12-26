@@ -25,6 +25,7 @@ static graphics_status_t state=GRAPHICS_NOT_STARTED;
 static lv_indev_t *touch_input;
 static lv_indev_read_cb_t read_touch;
 static graphics_light_fn request_light;
+static graphics_light_observer_fn light_observer;
 static display_touch_gate_t touch_gate;
 static bool dark, uncertain;
 static uint64_t retry_ms;
@@ -54,15 +55,17 @@ static void refresh_backlight(lv_timer_t *timer)
     }
     uncertain = false;
     dark = !lit;
+    if(light_observer)light_observer(lit,now);
     ESP_LOGI(TAG, "HMI_DISPLAY backlight=%s", lit ? "on" : "off");
 }
 
-bool graphics_bind_backlight(graphics_light_fn requested)
+bool graphics_bind_backlight(graphics_light_fn requested,graphics_light_observer_fn observer)
 {
     if (!requested || !touch_input || request_light) return false;
     read_touch = lv_indev_get_read_cb(touch_input);
     if (!read_touch || !lv_timer_create(refresh_backlight, 100, NULL)) return false;
     request_light = requested;
+    light_observer = observer;
     lv_indev_set_read_cb(touch_input, read_with_wake);
     return true;
 }

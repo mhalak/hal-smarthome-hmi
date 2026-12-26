@@ -13,6 +13,9 @@ comm_error_t comm_adapter_start_live_mqtt(const comm_config_t *config, uint64_t 
  * could not be invalidated. */
 bool comm_adapter_stop(uint64_t now_ms);
 void comm_adapter_tick(uint64_t now_ms);
+/* Applies the same periodic tick and returns current heartbeat validity, without copying signals.
+ * Call under the same adapter lock as tick and snapshot. False before a heartbeat or after stop. */
+bool comm_adapter_source_alive(uint64_t now_ms);
 bool comm_adapter_running(void);
 void comm_adapter_snapshot(uint64_t now_ms, comm_live_data_t *out);
 void comm_adapter_diagnostics(uint64_t now_ms, comm_diagnostics_t *out);

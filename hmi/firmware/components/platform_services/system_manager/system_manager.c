@@ -5,6 +5,8 @@
 #include "comm_service.h"
 #include "communication_gmr.h"
 #include "gmr_data.h"
+#include "gmr_cabinet.h"
+#include "esp_random.h"
 #include "hmi_time_port.h"
 #include "hmi_storage_port.h"
 #include "diagnostic_history.h"
@@ -324,6 +326,10 @@ static void publish_status(bool periodic)
 {
     static bool lost,layout_fault;
     status.uptime_known=monotonic_ms(&status.uptime_ms);
+    status.utc_ms=0;
+#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    if(status.uptime_known)(void)trusted_utc_ms(NULL,&status.utc_ms);
+#endif
     status.heap_known=true;
     status.heap_free_bytes=esp_get_free_heap_size();
     status.heap_min_bytes=esp_get_minimum_free_heap_size();
@@ -335,6 +341,12 @@ static void publish_status(bool periodic)
         status.comm_known=true;
         status.wifi_ready=counters.wifi_ready;
         status.wifi_rssi=counters.wifi_rssi;
+        status.wifi_channel=counters.wifi_channel;
+        status.wifi_loss_ms=counters.wifi_loss_ms;
+        status.mqtt_loss_ms=counters.mqtt_loss_ms;
+        status.wifi_reason=counters.wifi_reason;
+        status.join_reason=counters.join_reason;
+        status.radio_restarts=counters.radio_restarts;
         status.mqtt_connected=counters.connected;
         status.transport=counters.transport==COMM_TRANSPORT_MQTT?HMI_DIAG_MQTT:HMI_DIAG_RTU;
         status.source=live.source==COMM_SOURCE_ALIVE?HMI_DIAG_SOURCE_ALIVE:
@@ -519,45 +531,77 @@ static void log_ui_heap(const char *phase)
 #if CONFIG_HMI_MAIN_VALVE_CONTROL
 static char valve_request_id[33];
 
-static bool submit_valve(product_valve_command_t command)
+static bool submit_valve_checked(product_valve_command_t command,uint32_t session)
 {
     uint64_t now;
     if(!monotonic_ms(&now))return false;
     const gmr_water_t water=gmr_water_read(now);
-    if(command!=PRODUCT_VALVE_RELEASE &&
-       (!hmi_time_utc_trusted() || !gmr_water_control_fresh(&water,now)))return false;
+    if(command!=PRODUCT_VALVE_RELEASE){
+        const bool clock_ok=hmi_time_utc_trusted();
+        if(!clock_ok || !gmr_water_control_fresh(&water,now)){
+            ESP_LOGW("water","HMI_HOLD submit_block=%s",clock_ok?"water_stale":"clock_untrusted");
+            return false;
+        }
+    }
     comm_action_result_t sent;
     comm_action_t action;
     switch(command){
     case PRODUCT_VALVE_ON:
-        return false; /* Valve opening belongs to the physical protection controller. */
+        if(!gmr_water_manual_on(&water))return false;
+        action=COMM_MAIN_VALVE_ON;
+        break;
     case PRODUCT_VALVE_OFF:
         if(!gmr_water_can_stop(&water))return false;
         action=COMM_MAIN_VALVE_OFF;
         break;
 #if CONFIG_HMI_GATEWAY_VALVE
     case PRODUCT_VALVE_OPEN_PRESS:
-        if(!gmr_water_live_request(&water))return false;
+        if(!gmr_water_live_request(&water)){
+            ESP_LOGW("water","HMI_HOLD submit_block=guard_changed");
+            return false;
+        }
         action=COMM_MAIN_VALVE_OPEN_PRESS;
         break;
     case PRODUCT_VALVE_HOLD:case PRODUCT_VALVE_DISARM:
-        if(!gmr_water_live_request(&water))return false;
+        if(!gmr_water_live_request(&water)){
+            ESP_LOGW("water","HMI_HOLD submit_block=guard_changed");
+            return false;
+        }
         action=command==PRODUCT_VALVE_HOLD?COMM_MAIN_VALVE_HOLD:COMM_MAIN_VALVE_DISARM;
         break;
     case PRODUCT_VALVE_RELEASE:action=COMM_MAIN_VALVE_RELEASE;break;
 #endif
     default:return false;
     }
-    if(!comm_service_action_submit(action,0,&sent))return false;
+    if(session){
+#ifdef HMI_CABINET_CONTROL
+        if(session!=water.manual_session || !comm_service_cabinet_manual(action,session,&sent))return false;
+#else
+        return false;
+#endif
+    }else if(!comm_service_action_submit(action,0,&sent))return false;
     memcpy(valve_request_id,sent.request_id,sizeof valve_request_id);
     return true;
+}
+
+static bool submit_valve(product_valve_command_t command)
+{
+    return submit_valve_checked(command,0);
 }
 
 static product_valve_state_t poll_valve(void)
 {
     comm_action_result_t status;
-    if(!comm_service_action_status(&status) || !status.ready)return PRODUCT_VALVE_OFFLINE;
-    if(!hmi_time_utc_trusted())return PRODUCT_VALVE_OFFLINE;
+    static bool previously_ready;
+    const bool read=comm_service_action_status(&status);
+    if(!read || !status.ready || !hmi_time_utc_trusted()){
+        if(previously_ready)
+            ESP_LOGW("water","HMI_HOLD poll_lost=%s",!read?"status_unavailable":
+                     !status.ready?"transport_not_ready":"clock_untrusted");
+        previously_ready=false;
+        return PRODUCT_VALVE_OFFLINE;
+    }
+    previously_ready=true;
     if(status.state==COMM_ACTION_QUEUED || status.state==COMM_ACTION_SENT ||
        status.state==COMM_ACTION_ACCEPTED)return PRODUCT_VALVE_PENDING;
     if(!valve_request_id[0])return PRODUCT_VALVE_READY;
@@ -568,6 +612,9 @@ static product_valve_state_t poll_valve(void)
     default:return PRODUCT_VALVE_UNKNOWN;
     }
 }
+#ifdef HMI_CABINET_CONTROL
+#include "private/cabinet_port.h"
+#endif
 static const product_valve_port_t valve_port={
     .submit=submit_valve,.poll=poll_valve,
 #if CONFIG_HMI_GATEWAY_VALVE
@@ -620,7 +667,7 @@ static bool create_ui(void *context)
     const bool created=product_ui_create(monotonic_ms,NULL);
 #endif
 #if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
-    if (created && !graphics_bind_backlight(display_requested))
+    if (created && !graphics_bind_backlight(display_requested,gmr_cabinet_display))
         ESP_LOGW("hmi", "Display wake unavailable, leaving backlight on");
 #endif
     log_ui_heap("after");
@@ -684,6 +731,11 @@ void system_manager_start(void)
     }
 #endif
 #endif
+    uint64_t cabinet_now=0;
+    const uint32_t cabinet_session=esp_random();
+    if(!monotonic_ms(&cabinet_now)||
+       !gmr_cabinet_start(gmr_global(),cabinet_session?cabinet_session:1,cabinet_now))
+        ESP_LOGW("hmi","Cabinet telemetry unavailable");
     ESP_LOGI("hmi","Start graphics: free heap=%lu, minimum free heap=%lu",
         (unsigned long)esp_get_free_heap_size(),(unsigned long)esp_get_minimum_free_heap_size());
     (void)hmi_dcore_checkpoint(core,HMI_DID_SYS_GRAPHICS_START);
@@ -704,12 +756,19 @@ void system_manager_start(void)
     hmi_import_bind(hmi_usb_import_read);
 #endif
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    size_t cabinet_size=0;
+    const uint8_t *cabinet=hmi_storage_cabinet_map(&cabinet_size);
+    if(cabinet && product_ui_load_cabinet(cabinet,cabinet_size))
+        ESP_LOGI("hmi","Cabinet inventory loaded from data partition");
     /* Energy chart history survives restarts once UTC is known (#100). */
     product_ui_bind_energy_history(history_writer_start(trusted_utc_ms));
 #endif
     restore_dtc_history();
 #if CONFIG_HMI_MAIN_VALVE_CONTROL
     product_ui_bind_main_valve(&valve_port);
+#ifdef HMI_CABINET_CONTROL
+    cabinet_bind_relays(&cabinet_port);
+#endif
 #endif
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;

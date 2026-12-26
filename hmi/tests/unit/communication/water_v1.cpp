@@ -164,6 +164,34 @@ int main(){
     assert(parse(base+R"(true,"main_valve_lock":"armed","softener_state":1,"main_valve_leak":null})"));
     assert(!soft.status && !w.group_leak && w.leak==GMR_WATER_WET);
     assert(parse(json) && !soft.status);
+    // A fresh equivalent update continues the same hold. A gap, even if
+    // the GUI never sampled it, requires a new hold after recovery.
+    gmr_water_t manual{};
+    manual.relay=GMR_RELAY_ON;
+    manual.protection=GMR_PROTECTION_DISARMED;
+    manual.gateway.ready=GMR_GUARD_YES;
+    manual.gateway.lock_pending=manual.gateway.open_pending=GMR_GUARD_NO;
+    manual.gateway.locked=manual.gateway.open_permitted=GMR_GUARD_NO;
+    manual.manual_session=0xffffffff;
+    gmr_water_store(&manual,100000);
+    const auto first=gmr_water_read(100000).manual_session;
+    assert(first && first!=manual.manual_session);
+    gmr_water_store(&manual,114999);
+    assert(gmr_water_read(114999).manual_session==first);
+    assert(!gmr_water_display_read(129999).manual_session);
+    gmr_water_store(&manual,129999);
+    const auto second=gmr_water_read(129999).manual_session;
+    assert(second && second!=first);
+    gmr_water_disconnect();
+    gmr_water_store(&manual,130000);
+    const auto third=gmr_water_read(130000).manual_session;
+    assert(third && third!=second);
+    manual.gateway.ready=GMR_GUARD_NO;
+    gmr_water_store(&manual,130001);
+    assert(!gmr_water_read(130001).manual_session);
+    manual.gateway.ready=GMR_GUARD_YES;
+    gmr_water_store(&manual,130002);
+    assert(gmr_water_read(130002).manual_session!=third);
     gmr_water_store(nullptr,30101);
     assert(!gmr_water_read(30102).valid && !gmr_water_read(30102).leak);
 }

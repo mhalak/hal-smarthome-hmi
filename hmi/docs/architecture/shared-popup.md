@@ -40,3 +40,8 @@ hmi_popup_show(&popup, &spec);
 Water uses this template for all eight pipe elements. See
 [water_overview.c](../../firmware/components/application/water/water_overview.c)
 for meter fields, filter ranges, softener percentages and unavailable readings.
+
+Cabinet uses one instance for every diagram node. After creation it sets
+`field_font` and `secondary_font` to fonts with additional Latin glyphs for
+imported labels and warnings. Both pointers must remain valid for the screen
+lifetime. Leave them null to retain the default Montserrat 16 and 14 styles.

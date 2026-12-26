@@ -1,6 +1,7 @@
-# Water display freshness
+# Energy and Water display freshness
 
-Water tracks the time of its last accepted sample independently of Energy.
+Each dashboard tracks the time of its own last accepted sample. The MQTT
+indicator follows the connection independently of the age of those samples.
 
 - Under 15 s, keep recent values visible without an age warning.
 - From 15 s through 60 s, show amber LAST with the age in seconds and stop flow motion.

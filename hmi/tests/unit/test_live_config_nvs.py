@@ -11,7 +11,14 @@ BSP = Path(__file__).resolve().parents[2] / "firmware/components/bsp/storage"
 
 class LiveConfigNvsTests(unittest.TestCase):
     def test_partition_isolation(self):
-        header = r"""
+        build_and_run(NVS_HEADER, PARTITION_TEST)
+        build_and_run(NVS_HEADER, HISTORY_TEST)
+
+    def test_history_boot_recovery(self):
+        build_and_run(NVS_HEADER, WRITER_TEST, writer=True)
+
+
+NVS_HEADER = r"""
 #include <stddef.h>
 typedef int esp_err_t;
 typedef int nvs_handle_t;
@@ -28,7 +35,7 @@ esp_err_t nvs_set_blob(nvs_handle_t,const char *,const void *,size_t);
 esp_err_t nvs_commit(nvs_handle_t);
 void nvs_close(nvs_handle_t);
 """
-        test = r"""
+PARTITION_TEST = r"""
 #include "nvs.h"
 #include "hmi_storage_port.h"
 #include <assert.h>
@@ -89,8 +96,6 @@ int main(void){
     assert(hmi_storage_read(p,"comm","live_config",buf,2,&n)==HMI_STORAGE_OK&&defaults==1&&last==1);
 }
 """
-        build_and_run(header, test)
-        build_and_run(header, HISTORY_TEST)
 
 
 HISTORY_TEST = r"""
@@ -140,7 +145,114 @@ int main(void){
 """
 
 
-def build_and_run(header, test):
+# Run the actual startup task up to its first wait. The GUI can still call
+# load during a backoff and must never block or see a partial record.
+WRITER_TEST = r"""
+#include "history_writer.h"
+#include "nvs.h"
+#include "freertos/FreeRTOS.h"
+#include <assert.h>
+#include <stdlib.h>
+#include <string.h>
+static void (*worker)(void *);
+static const product_energy_history_port_t *port;
+static int locked, mode, mounts, delays, erases, handles, reads;
+int xTaskCreate(void (*entry)(void *),const char *name,int stack,void *arg,int priority,TaskHandle_t *out){
+    (void)name;(void)stack;(void)arg;(void)priority;
+    worker=entry;*out=1;return pdPASS;
+}
+SemaphoreHandle_t xSemaphoreCreateMutex(void){return &locked;}
+void vSemaphoreDelete(SemaphoreHandle_t m){(void)m;assert(0);}
+int xSemaphoreTake(SemaphoreHandle_t m,unsigned wait){
+    assert(m==&locked&&!locked&&(wait==0||wait==portMAX_DELAY));
+    locked=1;return pdTRUE;
+}
+int xSemaphoreGive(SemaphoreHandle_t m){assert(m==&locked&&locked);locked=0;return pdTRUE;}
+void xTaskNotifyGive(TaskHandle_t task){(void)task;assert(0);}
+void vTaskDelay(unsigned ticks){
+    uint8_t out[4];size_t n=0;
+    assert(!locked&&!handles&&++delays<=2);
+    assert(ticks==(delays==1?1000u:4000u));
+    assert(port->load(NULL,out,sizeof out,&n)==PRODUCT_HISTORY_PENDING&&!n);
+}
+unsigned ulTaskNotifyTake(int clear,unsigned wait){
+    assert(clear&&wait==portMAX_DELAY&&!locked&&!handles);
+    uint8_t out[4];size_t n=0;
+    const product_history_load_t status=port->load(NULL,out,sizeof out,&n);
+    if(mode<=2)assert(status==PRODUCT_HISTORY_LOADED&&n==4&&!memcmp(out,"good",4));
+    else assert(status==PRODUCT_HISTORY_NONE&&!n);
+    const int expected=mode<=2?mode:(mode==4?0:2);
+    assert(delays==expected&&mounts==1+expected&&reads==(mode==5?0:mounts));
+    assert(!erases);exit(0);
+}
+esp_err_t nvs_flash_init(void){assert(0);return ESP_FAIL;}
+esp_err_t nvs_flash_init_partition(const char *p){
+    assert(!strcmp(p,"history")&&++mounts<=3);
+    if(mode==5)return mounts==1?ESP_FAIL:ESP_ERR_NVS_NEW_VERSION_FOUND;
+    return ESP_OK;
+}
+esp_err_t nvs_flash_erase_partition(const char *p){(void)p;erases++;return ESP_FAIL;}
+esp_err_t nvs_open(const char *ns,nvs_open_mode_t m,nvs_handle_t *h){
+    (void)ns;(void)m;(void)h;assert(0);return ESP_FAIL;
+}
+esp_err_t nvs_open_from_partition(const char *p,const char *ns,nvs_open_mode_t m,nvs_handle_t *h){
+    assert(!strcmp(p,"history")&&!strcmp(ns,"energy")&&m==NVS_READONLY&&!handles);
+    *h=++handles;return ESP_OK;
+}
+esp_err_t nvs_get_blob(nvs_handle_t h,const char *key,void *out,size_t *n){
+    assert(h==1&&handles==1&&!strcmp(key,"chart"));
+    if(!out){reads++;*n=4;return mode==4?ESP_ERR_NVS_NOT_FOUND:ESP_OK;}
+    assert(*n>=4);*n=4;
+    if(reads<=mode){memcpy(out,"part",4);return ESP_FAIL;}
+    memcpy(out,"good",4);return ESP_OK;
+}
+esp_err_t nvs_set_blob(nvs_handle_t h,const char *key,const void *data,size_t size){
+    (void)h;(void)key;(void)data;(void)size;assert(0);return ESP_FAIL;
+}
+esp_err_t nvs_commit(nvs_handle_t h){(void)h;assert(0);return ESP_FAIL;}
+void nvs_close(nvs_handle_t h){assert(h==1&&handles==1);handles--;}
+int main(int argc,char **argv){
+    assert(argc==2);mode=atoi(argv[1]);
+    port=history_writer_start(NULL);
+    assert(port&&worker);worker(NULL);return 1;
+}
+"""
+
+RTOS = r"""
+#pragma once
+#define pdTRUE 1
+#define pdPASS 1
+#define tskIDLE_PRIORITY 0
+#define portMAX_DELAY 0x7fffffffu
+#define pdMS_TO_TICKS(t) (t)
+typedef void *SemaphoreHandle_t;
+typedef int TaskHandle_t;
+int xTaskCreate(void (*)(void *),const char *,int,void *,int,TaskHandle_t *);
+SemaphoreHandle_t xSemaphoreCreateMutex(void);
+void vSemaphoreDelete(SemaphoreHandle_t);
+int xSemaphoreTake(SemaphoreHandle_t,unsigned);
+int xSemaphoreGive(SemaphoreHandle_t);
+void vTaskDelay(unsigned);
+void xTaskNotifyGive(TaskHandle_t);
+unsigned ulTaskNotifyTake(int,unsigned);
+"""
+
+
+def writer_inputs(root):
+    (root / "freertos").mkdir()
+    (root / "freertos/FreeRTOS.h").write_text(RTOS)
+    for name in ("semphr.h", "task.h"):
+        (root / "freertos" / name).write_text('#include "FreeRTOS.h"\n')
+    (root / "esp_heap_caps.h").write_text(
+        "#include <stdlib.h>\n#define heap_caps_malloc(n,c) malloc(n)\n#define heap_caps_free(p) free(p)\n")
+    (root / "esp_log.h").write_text("#define ESP_LOGW(...) ((void)0)\n#define ESP_LOGI(...) ((void)0)\n")
+    components = BSP.parents[1]
+    manager = components / "platform_services/system_manager/private"
+    return ["-I", str(manager), "-I", str(components / "application/gui_framework"),
+            str(manager / "history_writer.c")]
+
+
+def build_and_run(header, test, writer=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "nvs.h").write_text(header)
@@ -150,5 +262,7 @@ def build_and_run(header, test):
         subprocess.run(shlex.split(os.environ.get("CC", "cc")) +
             ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
              "-I", str(root), "-I", str(BSP), str(src), str(BSP / "storage_port.c"),
-             str(BSP / "storage_nvs.c"), "-o", str(exe)], check=True)
-        subprocess.run([str(exe)], check=True)
+             str(BSP / "storage_nvs.c"), *(writer_inputs(root) if writer else []),
+             "-o", str(exe)], check=True)
+        for args in ([(str(mode),) for mode in range(6)] if writer else [()]):
+            subprocess.run([str(exe), *args], check=True, timeout=10)

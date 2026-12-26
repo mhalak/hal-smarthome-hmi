@@ -1,0 +1,361 @@
+{
+  "contract": "smarthome.hmi.modbus.register_map/1",
+  "status": "design_only",
+  "address_space": "hmi_pdu_zero_based_inclusive",
+  "register_bits": 16,
+  "word_order": "high_first",
+  "blocks": [
+    {
+      "id": "hmi",
+      "title": "HMI",
+      "first": 0,
+      "last": 999,
+      "allocation": "reserved",
+      "reference": "hmi/docs/architecture/communication-adapter.md",
+      "groups": [
+        {
+          "id": "panel",
+          "first": 0,
+          "fc": "FC03",
+          "status": "proposal",
+          "fields": [
+            {"address": 0, "name": "hmi.version", "type": "u16", "note": "Register map version 1."},
+            {"address": 1, "name": "hmi.active_page", "type": "u16", "note": "Dashboard base divided by 1000. Zero means no active dashboard."},
+            {"address": 2, "name": "hmi.transport", "type": "u16", "note": "0 RTU, 1 MQTT."},
+            {"address": 3, "name": "hmi.uptime_s", "type": "u32", "unit": "s", "decimals": 0},
+            {"address": 5, "name": "hmi.heartbeat", "type": "u16", "note": "Panel liveness only. Never refreshes telemetry."}
+          ],
+          "last": 5
+        },
+        {
+          "id": "manifest_request",
+          "first": 900,
+          "fc": "FC16",
+          "status": "existing_layout",
+          "fields": [
+            {"address": 900, "name": "hmi.manifest.opcode", "type": "u16", "note": "1 begin, 2 chunk, 3 commit, 4 abort. Authorized only."},
+            {"address": 901, "name": "hmi.manifest.request", "type": "bytes96"},
+            {"address": 949, "name": "hmi.manifest.request_length", "type": "u16", "unit": "B", "decimals": 0}
+          ],
+          "last": 949
+        },
+        {
+          "id": "manifest_reply",
+          "first": 950,
+          "fc": "FC03",
+          "status": "existing_layout",
+          "fields": [
+            {"address": 950, "name": "hmi.manifest.reply_length", "type": "u16", "unit": "B", "decimals": 0},
+            {"address": 951, "name": "hmi.manifest.reply", "type": "bytes64"}
+          ],
+          "last": 982
+        }
+      ]
+    },
+    {
+      "id": "energy",
+      "title": "Energy",
+      "first": 1000,
+      "last": 1999,
+      "allocation": "proposed",
+      "reference": "shared/config/communication_signal_mapping.v1.json",
+      "groups": [
+        {
+          "id": "telemetry",
+          "first": 1000,
+          "fc": "FC16",
+          "status": "existing_layout",
+          "fields": [
+            {"address": 1000, "name": "energy.sequence_begin", "type": "u16", "decimals": 0},
+            {"address": 1001, "name": "energy.heartbeat", "type": "u16", "decimals": 0},
+            {"address": 1002, "name": "energy.validity_bitmask", "type": "u16", "decimals": 0},
+            {"address": 1003, "name": "energy.pv_power", "type": "s32", "unit": "W", "decimals": 0, "validity_bit": 0},
+            {"address": 1005, "name": "energy.grid_power", "type": "s32", "unit": "W", "decimals": 0, "validity_bit": 1},
+            {"address": 1007, "name": "energy.house_power", "type": "s32", "unit": "W", "decimals": 0, "validity_bit": 2},
+            {"address": 1009, "name": "energy.l1_current", "type": "u16", "unit": "A", "decimals": 1, "validity_bit": 3},
+            {"address": 1010, "name": "energy.l2_current", "type": "u16", "unit": "A", "decimals": 1, "validity_bit": 4},
+            {"address": 1011, "name": "energy.l3_current", "type": "u16", "unit": "A", "decimals": 1, "validity_bit": 5},
+            {"address": 1012, "name": "energy.l1_power", "type": "s32", "unit": "W", "decimals": 0, "validity_bit": 6},
+            {"address": 1014, "name": "energy.l2_power", "type": "s32", "unit": "W", "decimals": 0, "validity_bit": 7},
+            {"address": 1016, "name": "energy.l3_power", "type": "s32", "unit": "W", "decimals": 0, "validity_bit": 8},
+            {"address": 1018, "name": "energy.pv_today_energy", "type": "u32", "unit": "kWh", "decimals": 3, "validity_bit": 9},
+            {"address": 1020, "name": "energy.house_today_energy", "type": "u32", "unit": "kWh", "decimals": 3, "validity_bit": 10},
+            {"address": 1022, "name": "energy.tariff_high_energy", "type": "u32", "unit": "kWh", "decimals": 3, "validity_bit": 11},
+            {"address": 1024, "name": "energy.tariff_low_energy", "type": "u32", "unit": "kWh", "decimals": 3, "validity_bit": 12},
+            {"address": 1026, "name": "energy.battery_power", "type": "s32", "unit": "W", "decimals": 0, "validity_bit": 13},
+            {"address": 1028, "name": "energy.battery_soc", "type": "u16", "unit": "%", "decimals": 1, "validity_bit": 14},
+            {"address": 1029, "name": "energy.sequence_commit", "type": "u16", "decimals": 0}
+          ],
+          "last": 1029
+        }
+      ]
+    },
+    {
+      "id": "cabinet",
+      "title": "Cabinet",
+      "first": 2000,
+      "last": 2999,
+      "allocation": "reserved",
+      "reference": "hmi/docs/architecture/modbus-register-map.md",
+      "groups": [
+        {
+          "id": "view",
+          "first": 2000,
+          "fc": "FC03",
+          "status": "specified",
+          "fields": [
+            {"address": 2000, "name": "cabinet.view.version", "type": "u16"},
+            {"address": 2001, "name": "cabinet.view.flags", "type": "u16"},
+            {"address": 2002, "name": "cabinet.view.session", "type": "u32"},
+            {"address": 2004, "name": "cabinet.view.revision", "type": "u32"},
+            {"address": 2006, "name": "cabinet.view.map_id", "type": "u32"},
+            {"address": 2008, "name": "cabinet.view.tick_ms", "type": "u32", "unit": "ms", "decimals": 0},
+            {"address": 2010, "name": "cabinet.view.selected", "type": "u16"},
+            {"address": 2011, "name": "cabinet.view.row_1", "type": "u16"},
+            {"address": 2012, "name": "cabinet.view.row_2", "type": "u16"},
+            {"address": 2013, "name": "cabinet.view.row_3", "type": "u16"},
+            {"address": 2014, "name": "cabinet.view.row_4", "type": "u16"},
+            {"address": 2015, "name": "cabinet.view.row_5", "type": "u16"},
+            {"address": 2016, "name": "cabinet.view.row_6", "type": "u16"},
+            {"address": 2017, "name": "cabinet.view.row_7", "type": "u16"},
+            {"address": 2018, "name": "cabinet.view.row_8", "type": "u16"},
+            {"address": 2019, "name": "cabinet.view.row_9", "type": "u16"}
+          ],
+          "last": 2019
+        },
+        {
+          "id": "feedback",
+          "first": 2020,
+          "fc": "FC16",
+          "status": "specified",
+          "fields": [
+            {"address": 2020, "name": "cabinet.feedback.session", "type": "u32"},
+            {"address": 2022, "name": "cabinet.feedback.revision", "type": "u32"},
+            {"address": 2024, "name": "cabinet.feedback.map_id", "type": "u32"},
+            {"address": 2026, "name": "cabinet.feedback.tick_ms", "type": "u32", "unit": "ms", "decimals": 0},
+            {"address": 2028, "name": "cabinet.feedback.on_mask", "type": "u16"},
+            {"address": 2029, "name": "cabinet.feedback.valid_mask", "type": "u16"},
+            {"address": 2030, "name": "cabinet.feedback.age_0_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2031, "name": "cabinet.feedback.age_1_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2032, "name": "cabinet.feedback.age_2_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2033, "name": "cabinet.feedback.age_3_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2034, "name": "cabinet.feedback.age_4_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2035, "name": "cabinet.feedback.age_5_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2036, "name": "cabinet.feedback.age_6_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2037, "name": "cabinet.feedback.age_7_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2038, "name": "cabinet.feedback.age_8_ms", "type": "u16", "unit": "ms", "decimals": 0},
+            {"address": 2039, "name": "cabinet.feedback.age_9_ms", "type": "u16", "unit": "ms", "decimals": 0}
+          ],
+          "last": 2039
+        }
+      ]
+    },
+    {
+      "id": "water",
+      "title": "Water",
+      "first": 3000,
+      "last": 3999,
+      "allocation": "proposed",
+      "reference": "hmi/docs/architecture/water-update-contract.md",
+      "groups": [
+        {
+          "id": "summary",
+          "first": 3000,
+          "fc": "FC16",
+          "status": "proposal",
+          "fields": [
+            {"address": 3000, "name": "water.sequence_begin", "type": "u16"},
+            {"address": 3001, "name": "water.validity_bitmask", "type": "u16"},
+            {"address": 3002, "name": "water.flow_lpm", "type": "u32", "unit": "L/min", "decimals": 2, "validity_bit": 0},
+            {"address": 3004, "name": "water.total_m3", "type": "u32", "unit": "m³", "decimals": 3, "validity_bit": 1},
+            {"address": 3006, "name": "water.today_m3", "type": "u32", "unit": "m³", "decimals": 3, "validity_bit": 2},
+            {"address": 3008, "name": "water.month_m3", "type": "u32", "unit": "m³", "decimals": 3, "validity_bit": 3},
+            {"address": 3010, "name": "water.year_m3", "type": "u32", "unit": "m³", "decimals": 3, "validity_bit": 4},
+            {"address": 3012, "name": "water.mechroom_leak", "type": "u16", "validity_bit": 5, "note": "0 dry, 1 wet."},
+            {"address": 3013, "name": "water.main_valve_relay", "type": "u16", "validity_bit": 6, "note": "0 off, 1 on. Relay only."},
+            {"address": 3014, "name": "water.main_valve_position", "type": "u16", "validity_bit": 7, "note": "Independent contact only. 0 closed, 1 open."},
+            {"address": 3015, "name": "water.main_valve_leak", "type": "u16", "validity_bit": 8, "note": "0 dry, 1 wet."},
+            {"address": 3016, "name": "water.main_valve_protection", "type": "u16", "validity_bit": 9, "note": "0 disarmed, 1 armed. Status only."},
+            {"address": 3017, "name": "water.sequence_commit", "type": "u16"}
+          ],
+          "last": 3017
+        },
+        {
+          "id": "filters",
+          "first": 3100,
+          "fc": "FC16",
+          "status": "proposal",
+          "fields": [
+            {"address": 3100, "name": "water.filters.sequence_begin", "type": "u16"},
+            {"address": 3101, "name": "water.filters.validity_bitmask", "type": "u16"},
+            {"address": 3102, "name": "water.filters.filter1_volume_l", "type": "u32", "unit": "L", "decimals": 0, "validity_bit": 0},
+            {"address": 3104, "name": "water.filters.filter1_age_days", "type": "u32", "unit": "d", "decimals": 0, "validity_bit": 1},
+            {"address": 3106, "name": "water.filters.filter1_volume_pct", "type": "u32", "unit": "%", "decimals": 1, "validity_bit": 2},
+            {"address": 3108, "name": "water.filters.filter1_age_pct", "type": "u32", "unit": "%", "decimals": 1, "validity_bit": 3},
+            {"address": 3110, "name": "water.filters.filter2_volume_l", "type": "u32", "unit": "L", "decimals": 0, "validity_bit": 4},
+            {"address": 3112, "name": "water.filters.filter2_age_days", "type": "u32", "unit": "d", "decimals": 0, "validity_bit": 5},
+            {"address": 3114, "name": "water.filters.filter2_volume_pct", "type": "u32", "unit": "%", "decimals": 1, "validity_bit": 6},
+            {"address": 3116, "name": "water.filters.filter2_age_pct", "type": "u32", "unit": "%", "decimals": 1, "validity_bit": 7},
+            {"address": 3118, "name": "water.filters.filter3_volume_l", "type": "u32", "unit": "L", "decimals": 0, "validity_bit": 8},
+            {"address": 3120, "name": "water.filters.filter3_age_days", "type": "u32", "unit": "d", "decimals": 0, "validity_bit": 9},
+            {"address": 3122, "name": "water.filters.filter3_volume_pct", "type": "u32", "unit": "%", "decimals": 1, "validity_bit": 10},
+            {"address": 3124, "name": "water.filters.filter3_age_pct", "type": "u32", "unit": "%", "decimals": 1, "validity_bit": 11},
+            {"address": 3126, "name": "water.filters.sequence_commit", "type": "u16"}
+          ],
+          "last": 3126
+        },
+        {
+          "id": "softener",
+          "first": 3200,
+          "fc": "FC16",
+          "status": "proposal",
+          "fields": [
+            {"address": 3200, "name": "water.softener.sequence_begin", "type": "u16"},
+            {"address": 3201, "name": "water.softener.validity_bitmask", "type": "u16"},
+            {"address": 3202, "name": "water.softener.salt_pct", "type": "u16", "unit": "%", "decimals": 1, "validity_bit": 0},
+            {"address": 3203, "name": "water.softener.available_l", "type": "u32", "unit": "L", "decimals": 1, "validity_bit": 1},
+            {"address": 3205, "name": "water.softener.flow_lpm", "type": "u32", "unit": "L/min", "decimals": 2, "validity_bit": 2},
+            {"address": 3207, "name": "water.softener.regen_days", "type": "u32", "unit": "d", "decimals": 1, "validity_bit": 3},
+            {"address": 3209, "name": "water.softener.regen_pct", "type": "u16", "unit": "%", "decimals": 1, "validity_bit": 4},
+            {"address": 3210, "name": "water.softener.regen_enabled", "type": "u16", "validity_bit": 5, "note": "0 disabled, 1 enabled."},
+            {"address": 3211, "name": "water.softener.holiday", "type": "u16", "validity_bit": 6, "note": "0 disabled, 1 enabled."},
+            {"address": 3212, "name": "water.softener.salt_added_kg", "type": "u32", "unit": "kg", "decimals": 2, "validity_bit": 7},
+            {"address": 3214, "name": "water.softener.refill_days", "type": "u32", "unit": "d", "decimals": 0, "validity_bit": 8},
+            {"address": 3216, "name": "water.softener.sequence_commit", "type": "u16"}
+          ],
+          "last": 3216
+        }
+      ]
+    },
+    {
+      "id": "heating",
+      "title": "Heating",
+      "first": 4000,
+      "last": 4999,
+      "allocation": "proposed",
+      "reference": "hmi/firmware/components/application/climate_shared/hvac_view_model.h",
+      "groups": [
+        {
+          "id": "summary",
+          "first": 4000,
+          "fc": "FC16",
+          "status": "proposal",
+          "fields": [
+            {"address": 4000, "name": "heating.sequence_begin", "type": "u16"},
+            {"address": 4001, "name": "heating.validity_bitmask", "type": "u16"},
+            {"address": 4002, "name": "heating.mode", "type": "u16", "validity_bit": 0, "note": "1 idle, 2 heating, 3 DHW, 4 defrost, 5 fault."},
+            {"address": 4003, "name": "heating.supply", "type": "s16", "unit": "°C", "decimals": 1, "validity_bit": 1},
+            {"address": 4004, "name": "heating.return_temp", "type": "s16", "unit": "°C", "decimals": 1, "validity_bit": 2},
+            {"address": 4005, "name": "heating.dhw", "type": "s16", "unit": "°C", "decimals": 1, "validity_bit": 3},
+            {"address": 4006, "name": "heating.dhw_target", "type": "s16", "unit": "°C", "decimals": 1, "validity_bit": 4},
+            {"address": 4007, "name": "heating.modulation", "type": "u32", "unit": "% / Hz", "decimals": 1, "validity_bit": 5},
+            {"address": 4009, "name": "heating.modulation_unit", "type": "u16", "validity_bit": 6, "note": "1 percent, 2 Hz."},
+            {"address": 4010, "name": "heating.cop", "type": "u16", "unit": "1", "decimals": 2, "validity_bit": 7},
+            {"address": 4011, "name": "heating.cop_scope", "type": "u16", "validity_bit": 8, "note": "1 system, 2 compressor."},
+            {"address": 4012, "name": "heating.defrost_starts", "type": "u32", "unit": "1", "decimals": 0, "validity_bit": 9},
+            {"address": 4014, "name": "heating.sequence_commit", "type": "u16"}
+          ],
+          "last": 4014
+        }
+      ]
+    },
+    {
+      "id": "vrf",
+      "title": "VRF",
+      "first": 5000,
+      "last": 5999,
+      "allocation": "proposed",
+      "reference": "hmi/firmware/components/application/vrf/vrf_view_model.h",
+      "groups": [
+        {
+          "id": "summary",
+          "first": 5000,
+          "fc": "FC16",
+          "status": "proposal",
+          "fields": [
+            {"address": 5000, "name": "vrf.sequence_begin", "type": "u16"},
+            {"address": 5001, "name": "vrf.validity_bitmask", "type": "u16"},
+            {"address": 5002, "name": "vrf.system_state", "type": "u16", "validity_bit": 0, "note": "1 off, 2 idle, 3 heating, 4 cooling, 5 fan, 6 fault."},
+            {"address": 5003, "name": "vrf.modulation", "type": "u32", "unit": "% / Hz", "decimals": 1, "validity_bit": 1},
+            {"address": 5005, "name": "vrf.modulation_unit", "type": "u16", "validity_bit": 2, "note": "1 percent, 2 Hz."},
+            {"address": 5006, "name": "vrf.efficiency", "type": "u16", "unit": "1", "decimals": 2, "validity_bit": 3},
+            {"address": 5007, "name": "vrf.efficiency_kind", "type": "u16", "validity_bit": 4, "note": "1 heating COP, 2 cooling EER in W/W."},
+            {"address": 5008, "name": "vrf.units_total", "type": "u16", "unit": "1", "decimals": 0, "validity_bit": 5},
+            {"address": 5009, "name": "vrf.units_available", "type": "u16", "unit": "1", "decimals": 0, "validity_bit": 6},
+            {"address": 5010, "name": "vrf.units_active", "type": "u16", "unit": "1", "decimals": 0, "validity_bit": 7},
+            {"address": 5011, "name": "vrf.units_faults", "type": "u16", "unit": "1", "decimals": 0, "validity_bit": 8},
+            {"address": 5012, "name": "vrf.sequence_commit", "type": "u16"}
+          ],
+          "last": 5012
+        }
+      ]
+    },
+    {
+      "id": "diagnostics",
+      "title": "Diagnostics",
+      "first": 6000,
+      "last": 6999,
+      "allocation": "proposed",
+      "reference": "hmi/firmware/components/communication/include/communication_types.h",
+      "groups": [
+        {
+          "id": "communications",
+          "first": 6000,
+          "fc": "FC03",
+          "status": "proposal",
+          "fields": [
+            {"address": 6000, "name": "diagnostics.connected", "type": "u16", "note": "1 connected, 0 disconnected."},
+            {"address": 6001, "name": "diagnostics.heartbeat_age_ms", "type": "u32", "unit": "ms", "decimals": 0, "note": "0xFFFFFFFF if not seen."},
+            {"address": 6003, "name": "diagnostics.updates_accepted", "type": "u32", "unit": "1", "decimals": 0},
+            {"address": 6005, "name": "diagnostics.updates_rejected", "type": "u32", "unit": "1", "decimals": 0},
+            {"address": 6007, "name": "diagnostics.rtu_frames_ok", "type": "u32", "unit": "1", "decimals": 0},
+            {"address": 6009, "name": "diagnostics.rtu_crc_errors", "type": "u32", "unit": "1", "decimals": 0},
+            {"address": 6011, "name": "diagnostics.rtu_exceptions", "type": "u32", "unit": "1", "decimals": 0},
+            {"address": 6013, "name": "diagnostics.mqtt_messages", "type": "u32", "unit": "1", "decimals": 0},
+            {"address": 6015, "name": "diagnostics.mqtt_unknown_topic", "type": "u32", "unit": "1", "decimals": 0},
+            {"address": 6017, "name": "diagnostics.mqtt_bad_payload", "type": "u32", "unit": "1", "decimals": 0},
+            {"address": 6019, "name": "diagnostics.gmr_write_failures", "type": "u32", "unit": "1", "decimals": 0}
+          ],
+          "last": 6020
+        }
+      ]
+    }
+  ],
+  "extensions": [
+    {
+      "id": "future",
+      "first": 7000,
+      "last": 9999,
+      "status": "unassigned",
+      "note": "Three future dashboard blocks of 1000 words."
+    },
+    {
+      "id": "climate",
+      "first": 10000,
+      "last": 14223,
+      "status": "optional",
+      "note": "Heating and VRF share climate.zones. Up to 128 ledger slots with stride 33, including tombstones."
+    },
+    {
+      "id": "climate_growth",
+      "first": 14224,
+      "last": 14999,
+      "status": "unassigned",
+      "note": "Unassigned gap before directory."
+    },
+    {
+      "id": "directory",
+      "first": 15000,
+      "last": 28455,
+      "status": "optional",
+      "note": "Example at C = 128. Recompute 16 + 105*C and check all overlaps before enabling."
+    },
+    {
+      "id": "unassigned",
+      "first": 28456,
+      "last": 65535,
+      "status": "unassigned",
+      "note": "Re-evaluate after any registry capacity change."
+    }
+  ]
+}

@@ -55,6 +55,7 @@ class PartitionLayoutTests(unittest.TestCase):
         self.assertEqual((kind, subtype, offset), ("data", "nvs", 0x416000))
         self.assertGreaterEqual(length, 0x40000)
         self.assertEqual(length % 0x1000, 0)
+        self.assertEqual(rows["cabinet"], ("data","0x40",0x460000,0x80000))
         spans = sorted((o, o + n) for _, _, o, n in rows.values())
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])))
 

@@ -37,14 +37,28 @@ See [Energy Overview requirements](../requirements/energy_overview_requirements.
 ### Signal quality on the live chart
 
 The one-second sampler records up to 192 intervals across Solar, House, Grid and
-L1–L3. Missing or unbound sources do not trigger outages. Valid zero remains a
-measurement. Amber OFFLINE and red INVALID shade affected intervals and break
-only the affected trace. Green ONLINE or VALID marks observed recovery.
-Edges within 32 logical pixels share a marker, prioritizing faults. Tap the
+L1–L3. Missing or unbound sources do not trigger outages. A phase must have
+supplied a valid current in this boot since its last omission before a stale
+reading can start an OFFLINE interval. This includes 0 A. A missing reading
+can close a previous interval without confirming recovery. Invalid readings
+remain visible even before the first measurement.
+OFFLINE and INVALID start a muted burgundy band with a red dashed
+edge. Only the affected trace breaks. A green dashed ONLINE or VALID edge
+marks the first good reading, which is outside the shaded interval.
+Distinct edge lines remain visible even where captions have to share space.
+Short interruptions place their captions outside the band when space allows. Tap the
 marker or shading to inspect an event snapshot and cycle through nearby events.
 Times use UTC when synchronized and uptime otherwise. Stale quality alone
 cannot distinguish transport loss from a timeout. Events between samples can
 be missed.
+
+The subtle dashed reference follows the selected hour, six hours or 24 hours.
+In kW, House AVG uses house consumption alone. In A, Phase AVG is the mean
+current per measured phase. The red fuse limit remains a separate reference.
+Each valid 75-second slot contributes once per measured series, including
+the current slot's running mean. Buckets retain their valid slot counts so
+sparse intervals receive less weight than full intervals. A measured zero
+counts. Without measurements the reference and its legend entry disappear.
 
 The existing 15-minute UTC checkpoint includes a separate checksummed trailer.
 Older charts load without events. Open intervals are capped at checkpoint time

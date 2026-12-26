@@ -1,5 +1,6 @@
 #pragma once
 #include <stdbool.h>
+#include <stdint.h>
 #include <stddef.h>
 #include <math.h>
 #include <stdio.h>
@@ -29,6 +30,8 @@ typedef struct {
     energy_display_reading_t pv,house,grid;
     energy_display_reading_t phase[3];
 } energy_display_hour_t;
+/* Number of valid 75 s slots behind each chart mean, at most 24 per point. */
+typedef struct { uint8_t house,phase[3]; } energy_chart_weights_t;
 /* A non-power quantity (energy in kWh, state of charge in %). */
 typedef struct { energy_display_state_t state; double value; } energy_display_quantity_t;
 /* Borrowed arrays are consumed synchronously by the LVGL view. History
@@ -43,6 +46,7 @@ typedef struct {
     /* Why a live list is empty: MISSING (none sent), STALE or INVALID. VALID with a list. */
     energy_display_state_t consumers_state;
     const energy_display_hour_t *history;
+    const energy_chart_weights_t *history_weights; /* optional, parallel to history */
     size_t history_count;
     energy_history_span_t history_span;   /* axis of the history points */
     bool simulated;
@@ -63,6 +67,9 @@ typedef struct {
     const struct energy_events *events;
     unsigned event_now;
     bool event_utc;
+    /* Monotonic time of the source sample, not the last GUI refresh. */
+    uint64_t received_ms;
+    bool has_sample, expired, delayed;
 } energy_display_data_t;
 
 static inline bool energy_quantity_valid(energy_display_quantity_t q)

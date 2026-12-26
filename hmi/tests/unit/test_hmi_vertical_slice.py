@@ -279,5 +279,6 @@ int main()
             exe=p/("vertical.exe" if os.name=="nt" else "vertical")
             sources=[str(f) for f in sorted((COMPONENT/"src").glob("*.cpp"))]
             subprocess.run(cxx+["-std=c++17","-Wall","-Wextra","-Werror","-pedantic","-pthread","-fno-exceptions","-fno-rtti"]+inc+
-                [str(src),str(generated),str(GMR/"src/gmr.cpp")]+sources+objs+["-lm","-o",str(exe)],check=True)
+                [str(src),str(generated),str(GMR/"src/gmr.cpp"),str(GMR/"src/gmr_cabinet.cpp")]+
+                sources+objs+["-lm","-o",str(exe)],check=True)
             subprocess.run([str(exe)],check=True)

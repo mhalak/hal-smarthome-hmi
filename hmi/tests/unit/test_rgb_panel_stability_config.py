@@ -1,12 +1,8 @@
-"""Every firmware variant keeps the RGB panel fed while the flash is written.
+"""RGB bounce refills must wait for the PSRAM cache during flash operations.
 
-The panel reads its frames from PSRAM through bounce buffers. A flash write
-(NVS, Wi-Fi settings, the saved energy chart) disables the cache, so the
-bounce buffers miss their refill and parts of the picture shift for a frame
-(#96, owner video of 19369fa). Running code and read-only data from PSRAM
-keeps the cache usable during flash writes, the IRAM-safe ISR keeps refilling
-then, and restarting the DMA in every vertical blank ends any desync at the
-next frame.
+The S3 panic at the history checkpoint reached lcd_rgb_panel_fill_bounce_buffer
+from the GDMA ISR while spi_flash_op_block_func was active. Both EOF and VSYNC
+can copy the framebuffer. Keep the VSYNC restart for missed refills (#96).
 """
 from pathlib import Path
 import unittest
@@ -15,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[3]
 FW = ROOT / "hmi/firmware"
 REQUIRED = (
     "CONFIG_SPIRAM_XIP_FROM_PSRAM",
-    "CONFIG_LCD_RGB_ISR_IRAM_SAFE",
     "CONFIG_LCD_RGB_RESTART_IN_VSYNC",
 )
+DEFERRED = ("CONFIG_LCD_RGB_ISR_IRAM_SAFE", "CONFIG_GDMA_ISR_IRAM_SAFE")
 
 
 def resolved_defaults(variant):
@@ -37,12 +33,15 @@ def resolved_defaults(variant):
 
 
 class RgbPanelStabilityConfigTests(unittest.TestCase):
-    def test_all_variants_keep_the_panel_fed_during_flash_writes(self):
+    def test_all_variants_defer_psram_access_and_restart_on_vsync(self):
         for variant in ("production", "bench", "hwtest", "live"):
             config = resolved_defaults(variant)
             for key in REQUIRED:
                 with self.subTest(variant=variant, key=key):
                     self.assertEqual(config.get(key), "y")
+            for key in DEFERRED:
+                with self.subTest(variant=variant, key=key):
+                    self.assertEqual(config.get(key), "n")
 
 
 if __name__ == "__main__":

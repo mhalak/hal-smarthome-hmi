@@ -8,6 +8,8 @@
 #include "communication_adapter.h"
 #include "communication_wire.h"
 #include "fixture_types.h"
+#include "communication_gmr.h"
+#include "gmr_cabinet.h"
 
 static int bad = 0;
 #define CHECK(cond) do { if (!(cond)) { std::fprintf(stderr, "FAIL rtu_mapped_cases.cpp:%d: %s\n", __LINE__, #cond); bad++; } } while (0)
@@ -395,6 +397,42 @@ static void entities_added_while_running_cannot_reach_the_legacy_window(const co
     CHECK(b.get(in, 6).quality == GMR_MISSING && b.get(across, 6).quality == GMR_MISSING);
 }
 
+static void cabinet_snapshot(const comm_mapping_t *m) {
+    gmr_t *reg=gmr_global();
+    CHECK(comm_gmr_register_mapping(reg,m,1)==GMR_OK);
+    CHECK(gmr_cabinet_start(reg,17,0));
+    CommunicationAdapter a;
+    comm_config_t cfg={COMM_TRANSPORT_MODBUS_RTU,m,1000,reg};
+    CHECK(a.start(cfg,0)==COMM_OK);
+    gmr_cabinet_view_t v{};
+    v.flags=1; v.ids[0]=78; v.ids[3]=78; v.map_id=42;
+    CHECK(gmr_cabinet_publish(&v,10));
+    uint8_t f[80],r[80];
+    auto send=[&](uint64_t t,size_t n){return a.on_rtu_frame(t,f,n,r,sizeof r);};
+    CHECK(send(10,read_req(f,3,2000,2))==9 && r[6]==1);
+    CHECK(send(10,read_req(f,3,2000,20))==45 && r[2]==40 && r[24]==78 && r[30]==78);
+    uint16_t words[20]={};
+    for(unsigned i=0;i<8;i++)words[i]=uint16_t(r[7+2*i]<<8|r[8+2*i]);
+    words[8]=words[9]=9;
+    for(int i=10;i<20;i++)words[i]=(i==10||i==13)?20:UINT16_MAX;
+    CHECK(send(10,write16(f,2020,words,20))==5 && r[2]==6); // no source heartbeat
+    CHECK(send(11,write06(f,101,1))==8);
+    CHECK(send(12,read_req(f,4,2000,20))==5 && r[2]==2);
+    CHECK(send(12,read_req(f,3,2020,20))==5 && r[2]==2);
+    CHECK(send(12,write06(f,2028,9))==5 && r[2]==2);
+    CHECK(send(12,write16(f,2000,words,20))==5 && r[2]==2);
+    CHECK(send(12,write16(f,2020,words,19))==5 && r[2]==2);
+    CHECK(send(13,write16(f,2020,words,20))==8 && r[1]==16);
+    CHECK(send(14,write16(f,2020,words,20))==5 && r[2]==3);
+    gmr_cabinet_output_t out{};
+    CHECK(gmr_cabinet_sample(14,&out) && out.on==9 && out.valid==9 && out.age_ms[0]==24);
+    a.tick(1100);
+    CHECK(gmr_cabinet_sample(1100,&out) && !out.valid);
+    CHECK(send(1101,write06(f,101,2))==8);
+    CHECK(send(1102,write16(f,2020,words,20))==5 && r[2]==3);
+    CHECK(a.stop(1103));
+}
+
 int run_rtu_mapped_cases(const comm_mapping_t *m) {
     bad = 0;
     write_then_read(m);
@@ -408,5 +446,6 @@ int run_rtu_mapped_cases(const comm_mapping_t *m) {
     mapped_writes_need_a_live_session(m);
     spans_never_wrap_the_address_space(m);
     entities_added_while_running_cannot_reach_the_legacy_window(m);
+    cabinet_snapshot(m);
     return bad;
 }

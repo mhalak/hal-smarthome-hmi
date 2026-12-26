@@ -1,4 +1,5 @@
 #include "communication_rtu.h"
+#include "gmr_cabinet.h"
 
 #include <string.h>
 
@@ -136,6 +137,22 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
             return exception(resp, slave, fc, kIllegalAddress, diag);
         }
         diag.rtu_frames_ok++;
+        if(address>=GMR_CABINET_VIEW && address<GMR_CABINET_FEEDBACK+GMR_CABINET_WORDS &&
+           gmr_cabinet_bound(core.registry())){
+            if(fc!=kFcReadHolding || address!=GMR_CABINET_VIEW || (count!=2 && count!=GMR_CABINET_WORDS)){
+                diag.rtu_access_denied++;
+                return exception(resp,slave,fc,kIllegalAddress,diag);
+            }
+            if(cap<5u+2u*count)return 0;
+            if(!gmr_cabinet_view(core.registry(),values))return exception(resp,slave,fc,kServerFailure,diag);
+            resp[0]=slave;resp[1]=fc;resp[2]=uint8_t(2*count);
+            for(unsigned i=0;i<count;++i){
+                resp[3+2*i]=uint8_t(values[i]>>8);
+                resp[4+2*i]=uint8_t(values[i]);
+            }
+            diag.rtu_mapped_reads++;
+            return seal(resp,3u+2u*count);
+        }
         if (directory_.touches(address, count))             /* read-only registry directory (#71) */
             return directory_.read(core, diag, now_ms, slave, fc, address, count, resp, cap);
         if (mailbox_.touches(address, count))               /* manifest mailbox reply window (#22): default deny */
@@ -153,6 +170,26 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
         for (int i = 0; i < count; i++) values[i] = be16(f + 7 + 2 * i);
     } else {
         return exception(resp, slave, fc, kIllegalFunction, diag);
+    }
+    if(address>=GMR_CABINET_VIEW && address<GMR_CABINET_FEEDBACK+GMR_CABINET_WORDS &&
+       gmr_cabinet_bound(core.registry())){
+        if(fc!=kFcWriteMultiple || address!=GMR_CABINET_FEEDBACK || count!=GMR_CABINET_WORDS){
+            diag.rtu_access_denied++;
+            return exception(resp,slave,fc,kIllegalAddress,diag);
+        }
+        if(!core.source_alive()){
+            diag.rtu_source_not_alive++;
+            return exception(resp,slave,fc,6,diag);
+        }
+        if(!gmr_cabinet_feedback(core.registry(),values,now_ms)){
+            diag.rtu_write_rejected++;
+            return exception(resp,slave,fc,kIllegalValue,diag);
+        }
+        diag.rtu_frames_ok++;
+        diag.rtu_mapped_writes++;
+        diag.updates_accepted++;
+        memcpy(resp,f,6);
+        return seal(resp,6);
     }
     if (directory_.touches(address, count)) {                /* the directory window is never writable */
         diag.rtu_access_denied++;

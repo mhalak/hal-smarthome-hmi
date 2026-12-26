@@ -127,7 +127,18 @@ void energy_gmr_read(gmr_t *r,uint64_t now,energy_display_data_t *out)
     gmr_sample_t samples[ENTITY_COUNT];
     if(count){
         if(gmr_read_batch_fenced(r,GMR_LOCAL,handles,count,now,v.revision,samples,NULL)!=GMR_OK)return;
-        for(size_t i=0;i<count;i++)*dest[index[i]]=reading(&samples[i],now,entities[index[i]].signed_value);
+        bool invalid=false,stale=false;
+        for(size_t i=0;i<count;i++){
+            energy_display_reading_t *field=dest[index[i]];
+            *field=reading(&samples[i],now,entities[index[i]].signed_value);
+            if(field->state==ENERGY_DISPLAY_VALID){
+                result.has_sample=true;
+                if(samples[i].received_ms>result.received_ms)result.received_ms=samples[i].received_ms;
+            }
+            if(field->state==ENERGY_DISPLAY_INVALID)invalid=true;
+            if(field->state==ENERGY_DISPLAY_STALE)stale=true;
+        }
+        result.expired=stale && !invalid && !result.has_sample;
     }else{
         gmr_versions_t after;
         if(gmr_versions(r,&after)!=GMR_OK||after.revision!=v.revision)return;

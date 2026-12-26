@@ -20,6 +20,7 @@ typedef struct {
     size_t segments;
     segment_t segment[ENERGY_DRAW_ROWS];
     int32_t step;
+    int32_t average_y;                  /* absolute plot row, 0 when absent */
     size_t history_points;              /* chart points, right-aligned at Now */
     energy_display_hour_t history[ENERGY_CHART_POINTS];
     uint8_t unit;                       /* energy_unit_mode_t: kW powers or A phase currents */

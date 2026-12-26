@@ -22,7 +22,14 @@ static void writer(void *arg)
 {
     (void)arg;
     size_t n=0;
-    const hmi_storage_result_t r=hmi_storage_read(hmi_storage_history_nvs(),NS,KEY,writing,HISTORY_RECORD_CAP,&n);
+    hmi_storage_result_t r=hmi_storage_read(hmi_storage_history_nvs(),NS,KEY,writing,HISTORY_RECORD_CAP,&n);
+    /* A transient boot failure must not look like an empty chart. Keep
+     * sampling in RAM with load pending. Only this worker waits, with no
+     * mutex or NVS handle held. Never repeat a partition erase on retry. */
+    for(unsigned retry=0;r==HMI_STORAGE_UNAVAILABLE && retry<2;retry++){
+        vTaskDelay(pdMS_TO_TICKS(retry?4000:1000));
+        r=hmi_storage_read(hmi_storage_history_probe_nvs(),NS,KEY,writing,HISTORY_RECORD_CAP,&n);
+    }
     xSemaphoreTake(lock,portMAX_DELAY);
     if(r==HMI_STORAGE_OK&&!staged_dirty){
         memcpy(staged,writing,n);
@@ -41,7 +48,9 @@ static void writer(void *arg)
         xSemaphoreGive(lock);
         if(!dirty)continue;
         const hmi_storage_result_t w=hmi_storage_commit(hmi_storage_history_nvs(),NS,KEY,writing,size);
-        if(w!=HMI_STORAGE_OK)ESP_LOGW("history","Chart save failed: %d",(int)w);
+        if(w==HMI_STORAGE_COMMIT_UNKNOWN)ESP_LOGW("history","Chart save unconfirmed");
+        else if(w!=HMI_STORAGE_OK)ESP_LOGW("history","Chart save failed: %d",(int)w);
+        else ESP_LOGI("history","Chart history committed (%u bytes)",(unsigned)size);
     }
 }
 

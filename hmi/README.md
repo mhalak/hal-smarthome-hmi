@@ -6,6 +6,8 @@ The cabinet touchscreen runs ESP-IDF and LVGL on a Waveshare ESP32-S3-Touch-LCD-
 
 ## Dashboard availability
 
+The [central Modbus register map](docs/architecture/modbus-register-map.md) lists the planned ranges, field layouts and reserved space for all dashboards.
+
 | Firmware defaults | Pages in navigation order |
 | --- | --- |
 | Base configuration | Energy, Cabinet, Diagnostics |

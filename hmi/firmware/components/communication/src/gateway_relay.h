@@ -14,9 +14,11 @@ typedef struct {
     comm_action_t button, following;
     uint64_t started, last_touch, button_time;
     uint32_t sent_revision;
+    uint32_t queued_manual_session;
     comm_action_t command;
     comm_action_state_t state;
     uint64_t deadline;
+    const char *hold_fault; /* Diagnostic only. Static reason, never an input to control. */
 } gateway_relay_t;
 
 void gateway_disconnect(gateway_relay_t *r);
@@ -30,6 +32,8 @@ const char *gateway_take(gateway_relay_t *r, const gmr_water_t *water, uint64_t 
 #define PANEL_LIVE_RESULT "hmi/water/open/result"
 bool gateway_panel_identity(const char *uri,const char *user,const char *expected);
 bool gateway_dev_panel(const char *uri,const char *broker,const char *user,const char *expected);
+bool gateway_manual_frame(comm_action_t command,bool release,const char *id,
+                          uint64_t utc_ms,char *frame,size_t size);
 bool gateway_button_take(gateway_relay_t *r,const gmr_water_t *water,uint64_t now,
                          const char *id,uint64_t utc_ms,char *frame,size_t size);
 void gateway_receipt(gateway_relay_t *r,const char *id,const void *payload,size_t length,

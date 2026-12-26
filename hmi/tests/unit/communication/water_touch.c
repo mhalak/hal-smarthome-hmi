@@ -13,6 +13,8 @@ static uint32_t clock_ms, hold_started, hold_last, hold_pulse, hold_progress;
 static uint32_t ring_origin;
 static void reset_ring(void) { ring_origin = 0; }
 static void drain_ring(uint32_t from) { ring_origin = from; }
+static bool manual_on;
+static int relay_state;
 static bool holding, submit_failed, show_result, live_request, water_live, can_stop, can_disarm;
 static product_valve_state_t valve_result;
 static product_valve_command_t requested;

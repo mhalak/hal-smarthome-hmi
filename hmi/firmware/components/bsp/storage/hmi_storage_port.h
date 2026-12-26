@@ -37,6 +37,10 @@ const hmi_storage_port_t *hmi_storage_comm_nvs(void);
 /* Dedicated energy history partition; never touches settings. It holds only
  * rebuildable chart data, so it is erased if NVS cannot mount it. */
 const hmi_storage_port_t *hmi_storage_history_nvs(void);
+/* Retry a history read without any erase or write capability. */
+const hmi_storage_port_t *hmi_storage_history_probe_nvs(void);
+/* Optional boot-only mapping, owned by the BSP for the display lifetime. */
+const uint8_t *hmi_storage_cabinet_map(size_t *length);
 #ifdef __cplusplus
 }
 #endif

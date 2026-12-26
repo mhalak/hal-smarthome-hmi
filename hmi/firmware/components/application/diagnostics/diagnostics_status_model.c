@@ -1,7 +1,71 @@
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "diagnostics_status_model.h"
 #include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
+#include <time.h>
+
+void hmi_diag_duration(uint64_t ms,char text[32])
+{
+    const uint64_t sec=ms/1000;
+    if(sec>=3600)snprintf(text,32,"%" PRIu64 "h %02um",sec/3600,(unsigned)(sec/60%60));
+    else if(sec>=60)snprintf(text,32,"%um %02us",(unsigned)(sec/60),(unsigned)(sec%60));
+    else if(ms && !sec)snprintf(text,32,"<1s");
+    else snprintf(text,32,"%us",(unsigned)sec);
+}
+
+/* Project the boot-relative observation onto the trusted clock. Never
+ * invent a calendar time when SNTP was unavailable during an outage. */
+static void link_time(const hmi_diag_status_t *now,uint64_t at,char text[28])
+{
+    if(now->utc_ms>0 && now->uptime_ms>=at && now->uptime_ms-at<(uint64_t)now->utc_ms){
+        const time_t stamp=(time_t)(((uint64_t)now->utc_ms-(now->uptime_ms-at))/1000);
+        struct tm utc;
+#ifdef _WIN32
+        if(gmtime_s(&utc,&stamp)==0)
+#else
+        if(gmtime_r(&stamp,&utc))
+#endif
+            if(strftime(text,28,"%m-%d %H:%M:%S",&utc))return;
+    }
+    const uint64_t sec=at/1000;
+    snprintf(text,28,"+%02" PRIu64 ":%02u:%02u",sec/3600,(unsigned)(sec/60%60),(unsigned)(sec%60));
+}
+
+void hmi_diag_format_link(const hmi_diag_status_t *now,const hmi_diag_link_event_t *e,
+                          hmi_diag_link_row_t *row)
+{
+    link_time(now,e->at_ms,row->time);
+    row->layer=e->layer==HMI_LINK_WIFI?"Wi-Fi":e->layer==HMI_LINK_BROKER?"MQTT":"Source";
+    row->note[0]=0;
+    switch(e->kind){
+    case HMI_LINK_UP:{
+        row->state=e->layer==HMI_LINK_SOURCE?"Fresh":"Online";
+        char ch[12]="",duration[32]="";
+        if(e->layer==HMI_LINK_WIFI && e->detail)snprintf(ch,sizeof ch,"Ch %u  ",(unsigned)e->detail);
+        if(e->duration_ms)hmi_diag_duration(e->duration_ms,duration);
+        snprintf(row->note,sizeof row->note,"%s%s%s",ch,e->duration_ms?"After ":"",duration);
+        break;
+    }
+    case HMI_LINK_DOWN:
+    case HMI_LINK_RETRY:
+        row->state=e->kind==HMI_LINK_RETRY?"Retrying":e->layer==HMI_LINK_SOURCE?"Stale":"Offline";
+        if(e->layer==HMI_LINK_WIFI && e->detail){
+            const char *why=e->detail==4?"Association lost":
+                            e->detail==200?"Beacon timeout":e->detail==201?"No AP found":
+                            e->detail==202?"Auth failed":e->detail==203?"Association failed":"Wi-Fi reason";
+            snprintf(row->note,sizeof row->note,"%s (%u)",why,(unsigned)e->detail);
+        }
+        break;
+    case HMI_LINK_RESTART:
+        row->state="Recovery";
+        snprintf(row->note,sizeof row->note,"Restarting Wi-Fi radio");
+        break;
+    default:row->state="Waiting";break;
+    }
+}
 
 static const char *component(hmi_component_state_t state)
 {
