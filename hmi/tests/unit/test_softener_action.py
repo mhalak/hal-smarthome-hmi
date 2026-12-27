@@ -25,7 +25,7 @@ class SoftenerAction(unittest.IsolatedAsyncioTestCase):
                 "-std=c11", "-Wall", "-Wextra", "-Werror",
                 "-I", str(COMM.parent / "gmr/include"), "-I", str(COMM / "include"),
                 "-I", str(COMM / "src"), str(COMM / "src/ha_action.c"),
-                str(Path(__file__).with_name("communication") / "ha_action.c"),
+                str(Path(__file__).with_name("communication") / "test_ha_action.c"),
                 "-o", str(exe)], check=True)
             lines = subprocess.check_output([exe, FIX["panel"], FIX["result"]], text=True).splitlines()
             self.assertEqual(lines, [FIX["request_topic"], FIX["result_topic"], REQUEST])
