@@ -29,11 +29,13 @@ The first Cabinet command validates and packs in memory without touching
 hardware. The second uses native ESP32-S3 USB Serial/JTAG and restarts the
 display. Omit the file argument to use the file picker. With multiple boards,
 specify the desired port using `--port COM4` or the appropriate device name.
-The file is the only inventory input. To compare warnings on the very first
-transfer from a compiled catalog, optionally pass `--previous /private/old.json`.
-Subsequent comparisons read the active slot. If a warning disappears, inspect
-the source and type `UPDATE` only if intentional. A successful verify confirms
-the write. After restart check the inventory date, counts, warnings, search,
+Use `--previous /private/old.json` without `--upload` for an offline comparison.
+On first transfer from a compiled catalog, the same option supplies a reference
+if both slots are erased. Later uploads always compare against the active slot.
+Review older export dates, dropped warnings or IDs, moved IDs and reassigned
+addresses against the source. Type `UPDATE` only if all changes are intentional.
+Cancelling leaves both slots intact. A successful verify confirms the write.
+After restart check the inventory date, counts, warnings, search,
 graph and popup. A failure during transfer leaves the prior active slot intact.
 
 ### Device format and recovery

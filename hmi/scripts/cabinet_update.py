@@ -49,7 +49,7 @@ def pack(data,generation):
     return head+struct.pack("<I",binascii.crc32(head+out))+out
 
 
-def inspect(blob):
+def inspect(blob, *, bindings=None):
     if len(blob)<HEADER:
         return None
     magic,gen,n,count,rooms=PREFIX.unpack_from(blob)
@@ -72,6 +72,7 @@ def inspect(blob):
         for _ in range(rooms):
             text()
         warnings={}
+        pairs=[]
         for _ in range(count):
             bits,icon,metered,ups,links=FIXED.unpack_from(blob,pos)
             pos+=FIXED.size
@@ -84,12 +85,18 @@ def inspect(blob):
                 return None
             if (bits&1 and not row["address"]) or (row["relay"] and "/O" not in row["address"]):
                 return None
+            if bindings is not None:
+                pairs.append((row["id"],row["address"]))
             if row["warning"]:
                 warnings[row["id"]]=row["warning"]
             for _ in range(links):
                 if not text():
                     return None
-        return (gen,revision,warnings) if pos==end else None
+        if pos!=end:
+            return None
+        if bindings is not None:
+            bindings.extend(pairs)
+        return gen,revision,warnings
     except (ValueError,struct.error):
         return None
 
@@ -99,10 +106,40 @@ def active_slot(slots):
     return -max(valid)[1] if valid else None
 
 
-def removed_warnings(old,new):
-    a,b=inspect(old),inspect(new)
-    catalog.check(a and b,"Invalid comparison inventory")
-    return sorted(a[2].keys()-b[2].keys())
+def review_index(blob):
+    # Reject ambiguous comparisons after selecting the same slot as firmware.
+    # Never silently fall back to an older generation.
+    pairs=[]
+    meta=inspect(blob,bindings=pairs)
+    catalog.check(meta,"Invalid comparison inventory")
+    ids={}
+    addresses={}
+    for key,address in pairs:
+        catalog.check(key not in ids,"Duplicate inventory ID "+key)
+        ids[key]=address
+        if address:
+            catalog.check(address not in addresses,"Duplicate inventory address "+address)
+            addresses[address]=key
+    return meta[1],meta[2],ids,addresses
+
+
+def review_changes(old,new):
+    date,warnings,ids,addresses=review_index(old)
+    next_date,next_warnings,next_ids,next_addresses=review_index(new)
+    changes=[]
+    if next_date<date:
+        changes.append(f"Older export date: {date} -> {next_date}")
+    for key in sorted(warnings.keys()-next_warnings.keys()):
+        changes.append(f"Removed warning: {key}")
+    for key in sorted(ids.keys()-next_ids.keys()):
+        changes.append(f"Removed ID: {key}")
+    for key in sorted(ids.keys() & next_ids.keys()):
+        if ids[key]!=next_ids[key]:
+            changes.append(f"Moved {key}: {ids[key] or '(none)'} -> {next_ids[key] or '(none)'}")
+    for address in sorted(addresses.keys() & next_addresses.keys()):
+        if addresses[address]!=next_addresses[address]:
+            changes.append(f"Reassigned {address}: {addresses[address]} -> {next_addresses[address]}")
+    return changes
 
 
 def plan(data,slots,previous=None):
@@ -116,7 +153,7 @@ def plan(data,slots,previous=None):
     catalog.check(inspect(packed),"Invalid generated inventory")
     if idx is not None and old[:4]==packed[:4] and old[HEADER:len(packed)]==packed[HEADER:] and old[8:16]==packed[8:16]:
         return None,packed,[]
-    return (0 if idx is None else 1-idx),packed,removed_warnings(old,packed) if old else []
+    return (0 if idx is None else 1-idx),packed,review_changes(old,packed) if old is not None else []
 
 
 def partition_ok(table):
@@ -150,12 +187,12 @@ def update(data,device,previous,confirm):
             content=raw.read_bytes()
             catalog.check(len(content)==2*SLOT,"Incomplete slot read")
             slots=[content[:SLOT],content[SLOT:]]
-            target,packed,removed=plan(data,slots,previous)
+            target,packed,changes=plan(data,slots,previous)
             if target is None:
                 print("Inventory is already current.")
                 return
-            if removed:
-                confirm(removed)
+            if changes:
+                confirm(changes)
             patch.write_bytes(packed)
             address=hex(OFFSET+target*SLOT)
             device("write_flash",address,patch)
@@ -194,8 +231,10 @@ def main():
     parser.add_argument("--port",help="native panel USB port")
     parser.add_argument("--upload",action="store_true",help="update data via USB and restart the panel")
     args=parser.parse_args()
-    def confirm(ids):
-        answer=input("Removed warnings: "+", ".join(ids)+". Type UPDATE to continue: ")
+    def confirm(changes):
+        for change in changes:
+            print(change)
+        answer=input("Review inventory changes. Type UPDATE to continue: ")
         catalog.check(answer=="UPDATE","Cancelled before writing.")
     try:
         if not args.json:
@@ -212,10 +251,9 @@ def main():
         previous=pack(catalog.read_json(args.previous),1) if args.previous else None
         print(f"Cabinet {data['export_date']}: {len(data['circuits'])} circuits, {len(data['inputs'])} inputs, "
               f"{len(inspect(blob)[2])} warning(s), {len(blob)} bytes.")
-        if previous:
-            removed=removed_warnings(previous,blob)
-            if removed:
-                print("Warnings no longer present:",", ".join(removed))
+        if previous and not args.upload:
+            for change in review_changes(previous,blob):
+                print(change)
         if args.upload:
             update(data,usb(args.port),previous,confirm)
     except (ValueError,OSError,EOFError,subprocess.TimeoutExpired,ImportError) as exc:
