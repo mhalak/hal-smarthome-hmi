@@ -45,6 +45,19 @@ static EXT_RAM_BSS_ATTR climate_gmr_workspace_t climate_work;
 static EXT_RAM_BSS_ATTR climate_gmr_snapshot_t climate_snapshot;
 static climate_gmr_poll_state_t climate_poll;
 
+#if CONFIG_HMI_ENABLE_HEATING || CONFIG_HMI_ENABLE_VRF
+static void render_zones(int step)
+{
+    if(step)product_ui_note_input();
+#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    const bool simulated=true;
+#else
+    const bool simulated=false;
+#endif
+    indoor_zone_shared_render(climate_snapshot.zones,climate_snapshot.count,simulated,step);
+}
+#endif
+
 static void refresh_climate(lv_timer_t *timer)
 {
     (void)timer;
@@ -60,13 +73,7 @@ static void refresh_climate(lv_timer_t *timer)
     const bool changed=climate_gmr_poll(&climate_poll,climate_config,gmr_global(),time_ok,now,
                                        &climate_work,&climate_snapshot,producer);
 #if CONFIG_HMI_ENABLE_HEATING || CONFIG_HMI_ENABLE_VRF
-#if CONFIG_HMI_DEVELOPMENT_SIMULATOR
-    const bool simulated=true;
-#else
-    const bool simulated=false;
-#endif
-    if(changed)
-        indoor_zone_shared_render(climate_snapshot.zones,climate_snapshot.count,simulated);
+    if(changed)render_zones(0);
 #else
     (void)changed;
 #endif
@@ -156,7 +163,7 @@ static void create_zone_screen(void)
     lv_obj_set_size(header,lv_pct(100),LV_SIZE_CONTENT);
     action_button(header,"Back",100,close_zones,NULL);
     label(header,"Indoor zones by floor",TEXT,&lv_font_montserrat_24);
-    indoor_zone_shared_create(zone_screen,open_zones);
+    indoor_zone_shared_create(zone_screen,open_zones,render_zones);
 }
 #endif
 
