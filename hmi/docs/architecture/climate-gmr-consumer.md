@@ -41,3 +41,18 @@ simulation remains separate. No physical deployment or production commissioning.
 Static memory is bounded by one workspace, one snapshot and the poll state;
 no second inventory or large timer-stack allocations are introduced. Actual
 heap budget/touch/scroll verification remains part of physical acceptance #11.
+
+## Shared floor detail
+
+Heating and VRF keep the whole-building average on their entry buttons.
+The detail screen shows one floor at a time in first-seen manifest order.
+Use the arrows to cycle between floors when multiple groups are available.
+A missing or empty floor shares the unassigned group. The selector remembers
+the current floor text across updates and returns to the first group when it
+disappears. This metadata is a grouping label, not a persistent geometry ID.
+
+Each floor reports its own valid/total coverage and mean of valid readings,
+including zero. Rows use the shared climate color bands and state why a
+temperature cannot be used. The preview exercises selection and loss of
+inventory with synthetic data. No room coordinates or equipment links are
+inferred. The commissioning defaults and Back destination are unchanged.

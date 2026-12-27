@@ -120,6 +120,15 @@ def main():
     for raw in out.glob("cabinet*.bgrx"):
         png(raw.with_suffix(".png"), raw.read_bytes())
         raw.unlink()
+    indoor = out / "indoor_preview"
+    raw = out / "indoor_floors.bgrx"
+    subprocess.run(cc + ["-std=gnu99", "-Wall", "-Wextra", "-Werror", "-O1", *includes,
+                         "-I", str(APP / "climate_shared"), "-I", str(APP.parent / "gmr/include"),
+                         str(HERE / "indoor_preview.c"), str(APP / "climate_shared/indoor_zone_view.c"),
+                         *lvgl, "-lm", "-o", str(indoor)], check=True)
+    subprocess.run([str(indoor), str(raw)], check=True)
+    png(raw.with_suffix(".png"), raw.read_bytes())
+    raw.unlink()
     water = out / "water_preview"
     raw = out / "water_filter.bgrx"
     subprocess.run(cc + ["-std=gnu99", "-Wall", "-Wextra", "-Werror", "-O1", *includes,
