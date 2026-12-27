@@ -81,3 +81,27 @@ python -m unittest discover -s hmi/tests/unit -p test_hmi_modbus_register_map.py
 ~~~
 
 Before deployment compare the full spans against actual settings, dynamic ranges, GMR capacity, mailbox and directory. This design check runs offline. It cannot verify live settings.
+
+## Offline Energy comparison
+
+To inspect the 30 relative words for a raw [Energy v1](energy-update-contract.md)
+JSON payload saved in a file, run this from the repository root.
+
+```sh
+python tools/energy_modbus.py sample.json --age-ms 0 --timeout-ms 30000 --sequence 1 --heartbeat 1
+```
+
+The example counters and age apply only to a new synthetic sample. The tool
+performs no transport I/O. It emits neither a slave ID nor a register address.
+Provide the actual observation age when comparing captured data. No bank
+is emitted for an absent, malformed or expired message. Within a fresh
+message, valid zero sets the corresponding mask bit. Null and invalid fields
+both clear it and use zero padding. The wire mask cannot distinguish those
+two cases. The separate `invalid` array identifies rejected fields locally.
+A supplied consumer list appears in `unmapped` because the scalar bank has
+no consumer slots. Never treat a missing field as measured zero.
+
+The host adapter test passes fresh contract fixtures through the encoder and
+the real FC16 decoder using an in-memory endpoint. Production assignments
+remain unset. Verify bus ownership, physical settings, address allocation,
+source heartbeat and sequence handling separately before commissioning.

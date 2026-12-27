@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import shlex
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -70,9 +71,30 @@ def entries_source(fixture, ids):
     return out
 
 
+def energy_banks():
+    # Feed the real adapter with the offline producer's words. Expected
+    # engineering values come independently from the Energy contract fixtures.
+    sys.path.insert(0,str(ROOT/"tools"))
+    import energy_modbus
+    import energy_update
+    rows=[]
+    for path in sorted((ROOT/"shared/fixtures/energy/update_v1").glob("*.json")):
+        fx=json.loads(path.read_text(encoding="utf-8"))
+        if fx["expect"]["message"]!="accepted" or fx["age_ms"]>fx["timeout_ms"]:
+            continue
+        payload=bytes.fromhex(fx["payload_hex"]) if "payload_hex" in fx else fx["payload"].encode()
+        result=energy_modbus.encode(payload,sequence=len(rows)+1,heartbeat=len(rows),
+                                    age_ms=fx["age_ms"],timeout_ms=fx["timeout_ms"])
+        values=[fx["expect"]["fields"][key] for key in energy_update.FIELDS]
+        expected=[num(v.get("value")) for v in values]
+        words=",".join(map(str,result["words"]))
+        rows.append("{{"+words+"},{"+",".join(expected)+"}}")
+    return "const FxEnergyBank fx_energy[] = {"+",\n".join(rows)+"};\nconst int FX_ENERGY_COUNT = %d;\n"%len(rows)
+
+
 def fixture_data(mapping, fixtures):
     ids = [s["id"] for s in mapping["signals"]]
-    parts = ['#include <cstdio>\n#include <cstring>\n#include "fixture_types.h"\n', mapping_source(mapping),
+    parts = ['#include <cstdio>\n#include <cstring>\n#include "fixture_types.h"\n', mapping_source(mapping),energy_banks(),
              production_check_source(json.loads(PRODUCTION_MAPPING.read_text(encoding="utf-8")))]
     names = []
     for i, f in enumerate(fixtures):

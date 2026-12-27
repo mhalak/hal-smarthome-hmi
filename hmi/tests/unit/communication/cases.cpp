@@ -433,7 +433,34 @@ static void c_bridge(const comm_mapping_t *m) {
     CHECK(std::strcmp(comm_error_name(COMM_ERR_UNASSIGNED_RTU), "unassigned_rtu") == 0);
 }
 
+static void energy_bank_round_trip() {
+    comm_mapping_t m = *comm_production_mapping();
+    // In-memory test endpoint only. Leave the actual site assignment unset.
+    m.rtu_slave_address = 17;
+    m.rtu_bank_base = 1000;
+    CommunicationAdapter a;
+    CHECK(FX_ENERGY_COUNT >= 3 && m.signal_count == 15 && m.rtu_commit_offset == 29);
+    CHECK(a.start(cfg(COMM_TRANSPORT_MODBUS_RTU, &m), 0) == COMM_OK);
+    for (int i = 0; i < FX_ENERGY_COUNT; ++i) {
+        const auto &bank = fx_energy[i];
+        uint8_t frame[80], reply[32] = {};
+        const size_t n = fc16(frame, 17, 1000, bank.words, 30);
+        const uint64_t now = i + 1;
+        CHECK(a.on_rtu_frame(now, frame, n, reply, sizeof reply) == 8);
+        CHECK(std::memcmp(frame, reply, 6) == 0);
+        for (int j = 0; j < 15; ++j) {
+            double value = 0;
+            const auto state = st(a, now, j, &value);
+            const double expected = bank.expected[j];
+            if (std::isnan(expected)) CHECK(state == COMM_STATE_MISSING);
+            else CHECK(state == COMM_STATE_VALID && std::fabs(value - expected) < 1e-6);
+        }
+    }
+    a.stop(FX_ENERGY_COUNT + 1);
+}
+
 int run_cases(const comm_mapping_t *m) {
+    energy_bank_round_trip();
     config_validation(m); only_selected_transport_exists(m); rtu_coherence_and_framing(m);
     rtu_full_bank_per_sequence(m); expiry_without_snapshot(m); mqtt_session_guard(m);
     mqtt_boundaries(m); mqtt_liveness_without_heartbeat(m); mqtt_retained_and_connection(m); max_age(m); clock_wraparound(m); c_bridge(m);
