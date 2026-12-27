@@ -1,4 +1,5 @@
 """Round-trip synthetic Cabinet inventories through the host and panel readers."""
+import binascii
 import json
 import os
 from pathlib import Path
@@ -96,7 +97,7 @@ class CabinetJson(unittest.TestCase):
         a=update.pack(data,1)
         data["circuits"][0].pop("warning")
         b=update.pack(data,2)
-        self.assertEqual(update.removed_warnings(a,b),["R51"])
+        self.assertEqual(update.review_changes(a,b),["Removed warning: R51"])
         self.assertEqual(update.active_slot([a,b]),1)
         self.assertEqual(update.active_slot([b,a]),0)
         self.assertIsNone(update.active_slot([b"",b""]))
@@ -105,6 +106,38 @@ class CabinetJson(unittest.TestCase):
         self.assertEqual(update.active_slot([a+b"\xff"*128,b""]),0)
         with self.assertRaises(ValueError):
             update.pack(data,0)
+
+    def test_binding_review(self):
+        data=sample()
+        old=update.pack(data,8)
+        row=data["circuits"][0]
+        row.update(power_supply={"voltage_v":12},name="Renamed")
+        blank=bytes([255])*update.SLOT
+        self.assertEqual(update.plan(data,[blank,blank],old)[2],[])
+        row.update(output=9,address="S7/O9")
+        data["export_date"]="2026-01-14"
+        data["circuits"][2]["relay"]="R99"
+        data["inputs"].pop()
+        expected=["Older export date: 2026-01-15 -> 2026-01-14",
+                  "Removed ID: R53","Removed ID: S7/I2",
+                  "Moved R51: S7/O1 -> S7/O9","Reassigned S7/O3: R53 -> R99"]
+        self.assertEqual(update.plan(data,[blank,blank],old)[2],expected)
+        new=update.pack(data,9)
+        self.assertEqual(update.plan(data,[blank,old],new)[2],expected)
+        self.assertEqual(update.plan(data,[old,new])[2],[])
+        self.assertEqual(update.plan(sample(),[old,new])[0],0)
+
+    def test_ambiguous_active_slot_is_never_replaced(self):
+        old=update.pack(sample(),3)
+        latest=update.pack(sample(),4)
+        for key,duplicate in [(b"R52",b"R51"),(b"S7/O2",b"S7/O1")]:
+            altered=latest.replace(b"\0"+key+b"\0",b"\0"+duplicate+b"\0")
+            head=altered[:update.PREFIX.size]
+            body=altered[update.HEADER:]
+            blob=head+struct.pack("<I",binascii.crc32(head+body))+body
+            self.assertEqual(update.active_slot([old,blob]),1)
+            with self.assertRaisesRegex(ValueError,"Duplicate inventory"):
+                update.plan(sample(),[old,blob])
 
     def test_device_update(self):
         data=sample()
@@ -131,7 +164,7 @@ class CabinetJson(unittest.TestCase):
                     self.assertEqual(op,"verify_flash")
                     self.assertEqual(flash[pos:pos+len(content)],content)
         def deny(removed):
-            self.assertEqual(removed,["R51"])
+            self.assertEqual(removed,["Removed warning: R51"])
             raise ValueError("review")
         update.update(data,usb,None,deny)
         update.update(data,usb,None,deny)
@@ -144,10 +177,18 @@ class CabinetJson(unittest.TestCase):
         update.update(data,usb,None,lambda ids:None)
         self.assertEqual(flash[:update.SLOT],first)
         self.assertEqual(writes,[0,update.SLOT])
+        data["circuits"][0].update(output=9,address="S7/O9")
+        before=bytes(flash)
+        def reject_move(items):
+            self.assertEqual(items,["Moved R51: S7/O1 -> S7/O9"])
+            raise ValueError("review")
+        with self.assertRaisesRegex(ValueError,"review"):
+            update.update(data,usb,update.pack(data,5),reject_move)
+        self.assertEqual(before,flash)
         table=table.replace(b"cabinet",b"unknown")
         with self.assertRaisesRegex(ValueError,"partition"):
             update.update(data,usb,None,deny)
-        self.assertEqual(len(resets),5)
+        self.assertEqual(len(resets),6)
         self.assertEqual(writes,[0,update.SLOT])
         with self.assertRaises(ValueError):
             update.plan(data,[b"unknown",b""])

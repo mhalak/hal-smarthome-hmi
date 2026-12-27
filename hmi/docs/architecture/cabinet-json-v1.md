@@ -160,6 +160,12 @@ links between rows, address arithmetic, encoded size or duplicate JSON keys.
   details and linked relays. The importer adds the optional aliases.
 - Only a supplied `warning` produces a red warning. `issue` and `note` are
   independent. Dropping a warning is not evidence that an issue was resolved.
+- The USB importer compares panel IDs and addresses in both CBI1 and CBI2.
+  It prompts before removing warnings or IDs, moving IDs, reusing an address
+  for a different ID or importing an earlier `export_date`. The date has day
+  precision. Within a day the same mapping checks apply. The selected slot's
+  generation governs recovery. This comparison cannot verify source ownership
+  or changes to gateway metadata omitted from the packed catalog.
   Review the comparison before replacing the snapshot. No live measurements,
   actions, relay commands or automation bindings are inferred from any field.
 
