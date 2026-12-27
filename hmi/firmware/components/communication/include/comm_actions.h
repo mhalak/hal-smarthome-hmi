@@ -25,6 +25,11 @@ typedef struct {
  * Unavailable in all standard firmware profiles. */
 bool comm_service_action_submit(comm_action_t action, unsigned slot, comm_action_result_t *out);
 bool comm_service_action_status(comm_action_result_t *out);
+#ifdef CONFIG_HMI_HA_REGENERATION
+/* Separate HA request channel. The composition root supplies trusted UTC. */
+bool comm_service_regeneration_submit(uint64_t utc_ms);
+bool comm_service_regeneration_status(comm_action_result_t *out);
+#endif
 #ifdef HMI_CABINET_CONTROL
 /* Same protected path for a Cabinet hold. Require its original Water session. */
 bool comm_service_cabinet_manual(comm_action_t action,uint32_t session,comm_action_result_t *out);

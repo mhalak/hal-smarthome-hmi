@@ -102,9 +102,8 @@ The firmware starts on 24 hours. The axis is relative (for example "-60m"
 to "Now"). The current slot is shown as its running average; right after a
 first boot it is a single dot.
 
-Tap a marker or shaded interval to inspect the affected signals. Amber
-OFFLINE and red INVALID interrupt the affected traces. Green ONLINE or
-VALID marks recovery. A timeout alone cannot identify the cause of an
+Tap a red band to inspect the affected signals, status and recovery.
+OFFLINE and INVALID interrupt only the affected traces. A timeout alone cannot identify the cause of an
 outage. See [signal quality on the live chart](../design/energy_overview_v3.md#signal-quality-on-the-live-chart)
 for sampling and checkpoint limits.
 

@@ -91,7 +91,9 @@ clear only the affected value. Zero and false are valid. The live status clears 
 
 Numbers must be finite and non-negative. Salt additions and refill age can
 remain available while the physical readings are unavailable. They never
-supply the salt level. The panel sends no refill or regeneration command.
+supply the salt level. No command travels on the Water telemetry topic.
+The [optional HA action](ha-actions.md) requests regeneration over a
+separate panel-specific channel. Salt logging remains unchanged.
 
 ## Transport and meter
 
@@ -111,7 +113,7 @@ The fragment assembler uses the existing 2048-byte JSON buffer. A malformed comp
 
 For verification, check HMI_WATER subscription and accepted count in the local UART log. Valid bits 1, 2, 4, 8 and 16 correspond to flow, total, day, month and year. Leak codes 0, 1 and 2 mean unknown, dry and wet. Compare the panel to the same HA readings. Exercise stale, wet and invalid samples in host tests only.
 
-The [optional main valve controller](../../receiver/README.md) uses a separate
+The [optional main valve controller](gateway-relay.md) uses a separate
 action request topic. It never writes to the telemetry topic. Relay feedback
 comes only from a new snapshot. The separate [direct gateway profile](gateway-relay.md) uses Water for controller and gateway status and a dedicated topic for relay feedback.
 

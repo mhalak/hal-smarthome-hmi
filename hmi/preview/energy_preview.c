@@ -149,9 +149,8 @@ static bool matches_full_redraw(lv_display_t *display,lv_obj_t *view,const char 
     return true;
 }
 
-/* A late sample can move the average over the gap between two vertical
- * dashes. A second invalidation can also cut either marker at any row. */
-static bool average_marker_frames(lv_display_t *display,lv_obj_t *view)
+/* Moving the mean and clipping through a band must preserve its fill. */
+static bool average_band_frames(lv_display_t *display,lv_obj_t *view)
 {
     energy_display_hour_t points[ENERGY_CHART_POINTS]={0};
     points[0].house=(energy_display_reading_t){ENERGY_DISPLAY_VALID,0};
@@ -162,8 +161,9 @@ static bool average_marker_frames(lv_display_t *display,lv_obj_t *view)
     energy_overview_render(&d);
     lv_obj_invalidate(view);
     lv_refr_now(display);
-    if(color_count(300,346,305,428,0xFF5858)<20||
-       color_count(447,346,453,428,0x56E295)<20)return false;
+    if(color_count(310,347,440,427,0x7E2937)<8500||
+       color_count(300,346,305,428,0xFF5858)!=0||
+       color_count(447,346,453,428,0x56E295)!=0)return false;
 
     /* With the 1 kW step, 800 W to 830 W moves the mean from y=379 to 378. */
     reset_flushed();
@@ -171,14 +171,14 @@ static bool average_marker_frames(lv_display_t *display,lv_obj_t *view)
     energy_overview_render(&d);
     lv_refr_now(display);
     if(!flushed_plot||flushed_px>=W*H)return false;
-    if(!matches_full_redraw(display,view,"average crosses event markers"))return false;
+    if(!matches_full_redraw(display,view,"average crosses outage bands"))return false;
 
     const lv_area_t stripe={.x1=280,.y1=369,.x2=480,.y2=372};
     const lv_area_t overlap={.x1=284,.y1=370,.x2=484,.y2=376};
     lv_obj_invalidate_area(view,&stripe);
     lv_obj_invalidate_area(view,&overlap);
     lv_refr_now(display);
-    return matches_full_redraw(display,view,"clipped event markers");
+    return matches_full_redraw(display,view,"clipped outage bands");
 }
 
 /* A quality transition can hide a point without changing the historical
@@ -492,12 +492,12 @@ static bool chart_quality_frame(const char *prefix,lv_display_t *display,lv_obj_
     energy_overview_render(&d);
     redraw(display,view,100);
     if(!write_frame(prefix,"chart_quality"))return false;
-    if(color_count(302,346,304,428,0xFF5858)<20 ||
-       color_count(449,346,452,428,0x56E295)<20 ||
-       color_count(310,347,440,427,0x502C39)<8500 ||
-       color_count(742,347,770,427,0x502C39)<1600 ||
+    if(color_count(302,346,304,428,0xFF5858)!=0 ||
+       color_count(449,346,452,428,0x56E295)!=0 ||
+       color_count(310,347,440,427,0x7E2937)<8500 ||
+       color_count(742,347,770,427,0x7E2937)<1600 ||
        color_count(52,346,772,429,0xA6BFD1)<220){
-        fprintf(stderr,"Missing interruption shading, edges or chart average\n");
+        fprintf(stderr,"Unexpected outage shading, edge colour or chart average\n");
         return false;
     }
     /* A tail-only change moves the reference across the entire chart. */
@@ -565,23 +565,34 @@ static bool hour_base_frame(const char *prefix,lv_display_t *display,lv_obj_t *v
         fprintf(stderr,"Event detail did not open or restore the same frame on close\n");
         return false;
     }
-    return true;
-}
-
-/* A short interruption at Now pushes both vertical captions left.
- * The OFFLINE text is then outside the line's 20 px touch radius. */
-static bool paired_labels(lv_display_t *display,lv_obj_t *view)
-{
-    static const energy_events_t events={.rows={{3575,3600,1,ENERGY_DISPLAY_STALE,1}},.count=1};
-    const energy_display_data_t d={.history_span=ENERGY_SPAN_1H,.event_now=3600,.events=&events};
+    energy_events_t dense={0};
+    for(unsigned i=0;i<24;i++){
+        unsigned start=2200+i*55;
+        energy_events_append(&dense,(energy_event_t){start,start+20,1,ENERGY_DISPLAY_STALE,1});
+    }
+    d.events=&dense;
     energy_overview_render(&d);
     redraw(display,view,0);
+    return !color_count(490,346,770,428,0xFF5858) &&
+           !color_count(490,346,770,428,0x56E295) &&
+           color_count(490,346,770,428,0x7E2937)>6500 &&
+           write_frame(prefix,"history_dense");
+}
+
+/* A subpixel outage at Now stays visible and touchable at 24 h. */
+static bool short_band(lv_display_t *display,lv_obj_t *view)
+{
+    static const energy_events_t events={.rows={{3575,3600,1,ENERGY_DISPLAY_STALE,1}},.count=1};
+    const energy_display_data_t d={.history_span=ENERGY_SPAN_24H,.event_now=3600,.events=&events};
+    energy_overview_render(&d);
+    redraw(display,view,0);
+    if(color_count(770,346,772,428,0x7E2937)<140)return false;
     lv_indev_t *pointer=lv_indev_create();
     lv_indev_set_type(pointer,LV_INDEV_TYPE_POINTER);
     lv_indev_set_read_cb(pointer,read_touch);
     const unsigned before=color_count(220,140,570,285,0x1D2835);
     bool ok=true;
-    const int targets[]={737,755};
+    const int targets[]={770,754};
     for(size_t i=0;i<2&&ok;i++){
         tap_at(pointer,targets[i],388);
         lv_refr_now(display);
@@ -591,7 +602,7 @@ static bool paired_labels(lv_display_t *display,lv_obj_t *view)
         ok=ok&&color_count(220,140,570,285,0x1D2835)==before;
     }
     lv_indev_delete(pointer);
-    if(!ok)fprintf(stderr,"Offset event caption did not open its detail\n");
+    if(!ok)fprintf(stderr,"Short outage band did not open its detail\n");
     return ok;
 }
 
@@ -833,9 +844,9 @@ int main(int argc, char **argv)
     if(!first_hour_frame(prefix,display,view))return 1;
     if(!chart_quality_frame(prefix,display,view))return 1;
     if(!hour_base_frame(prefix,display,view))return 1;
-    if(!paired_labels(display,view))return 1;
+    if(!short_band(display,view))return 1;
     if(!event_edge_frames(display,view))return 1;
-    if(!average_marker_frames(display,view))return 1;
+    if(!average_band_frames(display,view))return 1;
     if(!consumers_kw_frame(prefix,display,view))return 1;
     if(!phases_amps_frame(prefix,display,view))return 1;
     if(!phases_over_frame(prefix,display,view))return 1;

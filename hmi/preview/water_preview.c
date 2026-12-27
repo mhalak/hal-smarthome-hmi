@@ -97,6 +97,16 @@ static unsigned outline_pixels(lv_display_t *display,lv_obj_t *button)
     return count;
 }
 
+static int regen_count;
+static product_regen_state_t regen_state=PRODUCT_REGEN_READY;
+static product_regen_state_t poll_regen(void){return regen_state;}
+static bool submit_regen(void)
+{
+    regen_count++;
+    regen_state=PRODUCT_REGEN_PENDING;
+    return true;
+}
+
 static int on_count,off_count,disarm_count,press_count,hold_count,release_count;
 static product_valve_state_t result=PRODUCT_VALVE_READY;
 static product_valve_state_t poll_test(void){return result;}
@@ -571,8 +581,46 @@ int main(int argc,char **argv)
     assert(find_text(page,"Regenerating"));
     check_action("Add 20 kg salt");
     assert(find_text(page,"62.0%"));
+    static const product_regen_port_t regen={.poll=poll_regen,.submit=submit_regen};
+    product_ui_bind_regeneration(&regen);
+    water_overview_snapshot(&w);
+    check_action("Regenerate");
+    assert(find_text(page,"Regeneration active"));
+    w.softener.status=GMR_SOFT_ONLINE;
+    w.softener.enabled=GMR_SOFT_OFF;
+    w.softener.regen_pct=0;
+    water_overview_snapshot(&w);
+    assert(find_text(page,"Hold 2 s to start"));
+    if(argc==5)capture(display,"softener-action.bgrx");
+    lv_obj_t *regen_button=lv_obj_get_parent(exact_label(page,"Regenerate"));
+    touch(regen_button);
+    for(unsigned i=0;i<19;i++){lv_tick_inc(100);touch(regen_button);}
+    touch(NULL);
+    assert(!regen_count);
+    touch(regen_button);
+    for(unsigned i=0;i<10;i++){lv_tick_inc(100);touch(regen_button);}
+    regen_state=PRODUCT_REGEN_BLOCKED;
+    water_overview_poll_valve();
+    check_action("Regenerate");
+    regen_state=PRODUCT_REGEN_READY;
+    water_overview_poll_valve();
+    for(unsigned i=0;i<15;i++){lv_tick_inc(100);touch(regen_button);}
+    touch(NULL);
+    assert(!regen_count);
+    touch(regen_button);
+    for(unsigned i=0;i<25;i++){lv_tick_inc(100);touch(regen_button);}
+    touch(NULL);
+    assert(regen_count==1 && find_text(page,"Waiting for HA"));
+    check_action("Regenerate");
+    regen_state=PRODUCT_REGEN_REQUESTED;
+    water_overview_poll_valve();
+    assert(find_text(page,"Request accepted") && !find_text(page,"Regeneration active"));
+    w.softener.status=GMR_SOFT_REGENERATING;
+    water_overview_snapshot(&w);
+    assert(find_text(page,"Regeneration active"));
     w.state=GMR_WATER_STALE;
     water_overview_snapshot(&w);
+    check_action("Regenerate");
     assert(!find_text(page,"62.0%") && !find_text(page,"PP50M20BB"));
     assert(find_text(page,"Leak unknown"));
     water_overview_close_details();

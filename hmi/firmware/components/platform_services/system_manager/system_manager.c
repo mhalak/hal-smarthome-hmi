@@ -528,6 +528,31 @@ static void log_ui_heap(const char *phase)
         (unsigned long)heap_caps_get_free_size(external),
         (unsigned long)heap_caps_get_largest_free_block(external));
 }
+#ifdef CONFIG_HMI_HA_REGENERATION
+static bool submit_regeneration(void)
+{
+    int64_t utc;
+    return trusted_utc_ms(NULL,&utc) && utc>0 && comm_service_regeneration_submit((uint64_t)utc);
+}
+
+static product_regen_state_t poll_regeneration(void)
+{
+    comm_action_result_t result;
+    int64_t utc;
+    if(!comm_service_regeneration_status(&result))return PRODUCT_REGEN_BLOCKED;
+    switch(result.state){
+    case COMM_ACTION_QUEUED:case COMM_ACTION_SENT:return PRODUCT_REGEN_PENDING;
+    case COMM_ACTION_ACCEPTED:return PRODUCT_REGEN_REQUESTED;
+    case COMM_ACTION_TIMEOUT:case COMM_ACTION_UNKNOWN:return PRODUCT_REGEN_UNKNOWN;
+    default:break;
+    }
+    if(!result.ready || !trusted_utc_ms(NULL,&utc))return PRODUCT_REGEN_BLOCKED;
+    return result.state==COMM_ACTION_REJECTED?PRODUCT_REGEN_REJECTED:PRODUCT_REGEN_READY;
+}
+
+static const product_regen_port_t regen_port={.submit=submit_regeneration,.poll=poll_regeneration};
+#endif
+
 #if CONFIG_HMI_MAIN_VALVE_CONTROL
 static char valve_request_id[33];
 
@@ -766,6 +791,9 @@ void system_manager_start(void)
     restore_dtc_history();
 #if CONFIG_HMI_MAIN_VALVE_CONTROL
     product_ui_bind_main_valve(&valve_port);
+#ifdef CONFIG_HMI_HA_REGENERATION
+    product_ui_bind_regeneration(&regen_port);
+#endif
 #ifdef HMI_CABINET_CONTROL
     cabinet_bind_relays(&cabinet_port);
 #endif
