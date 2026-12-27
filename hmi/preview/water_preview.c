@@ -107,6 +107,23 @@ static bool submit_regen(void)
     return true;
 }
 
+static unsigned recorded_slot,service_calls;
+static product_regen_state_t service_state=PRODUCT_REGEN_READY;
+static bool record_service(unsigned slot)
+{
+    service_calls++;
+    recorded_slot=slot;
+    service_state=PRODUCT_REGEN_PENDING;
+    return true;
+}
+static product_regen_state_t poll_service(unsigned slot,product_service_log_t *history)
+{
+    assert(slot>=1 && slot<=4);
+    if(history)*history=(product_service_log_t){
+        .valid=true,.count=2,.mask=15,.rows={"2R202612241230","S+202612221530"}};
+    return service_state;
+}
+
 static int on_count,off_count,disarm_count,press_count,hold_count,release_count;
 static product_valve_state_t result=PRODUCT_VALVE_READY;
 static product_valve_state_t poll_test(void){return result;}
@@ -625,6 +642,48 @@ int main(int argc,char **argv)
     assert(find_text(page,"Leak unknown"));
     water_overview_close_details();
     assert(!find_text(page,LV_SYMBOL_CLOSE));
+
+    static const product_service_port_t services={.submit=record_service,.poll=poll_service};
+    product_ui_bind_maintenance(&services);
+    w.state=GMR_WATER_LIVE;
+    w.softener.status=GMR_SOFT_ONLINE;
+    w.softener.enabled=GMR_SOFT_OFF;
+    w.softener.regen_pct=0;
+    w.valid|=GMR_WATER_TOTAL;
+    regen_state=PRODUCT_REGEN_READY;
+    water_overview_snapshot(&w);
+    lv_obj_update_layout(page);
+    if(argc==5)capture(display,"service-history.bgrx");
+    assert(find_text(page,"Filter 2 replaced") && find_text(page,"Salt +20 kg"));
+    for(unsigned slot=1;slot<=4;slot++){
+        const char *titles[]={"Filter 1","Filter 2","Filter 3","Softener"};
+        service_state=PRODUCT_REGEN_READY;
+        tap_label(titles[slot-1]);
+        lv_obj_t *caption=exact_label(page,slot==4?"Log 20 kg":"Replace filter");
+        assert(caption && (slot!=4 || exact_label(page,"Regenerate")));
+        if(argc==5 && (slot==1 || slot==4))capture(display,slot==1?"replace.bgrx":"bag.bgrx");
+        lv_obj_t *b=lv_obj_get_parent(caption);
+        touch(b);
+        for(unsigned j=0;j<18;j++){lv_tick_inc(100);touch(b);}
+        touch(NULL);
+        assert(service_calls==slot-1);
+        touch(b);
+        for(unsigned j=0;j<24;j++){lv_tick_inc(100);touch(b);}
+        touch(NULL);
+        assert(service_calls==slot && recorded_slot==slot && regen_count==1);
+        assert(find_text(page,"Waiting for HA"));
+        service_state=PRODUCT_REGEN_REQUESTED;
+        water_overview_poll_valve();
+        assert(find_text(page,"Recorded"));
+        tap_label(LV_SYMBOL_CLOSE);
+    }
+    w.state=GMR_WATER_STALE;
+    water_overview_snapshot(&w);
+    assert(!find_text(page,"Filter 2 replaced"));
+    tap_label("Softener");
+    check_action("Log 20 kg");
+    water_overview_close_details();
+    product_ui_bind_maintenance(NULL);
 
     hmi_popup_t sheet;
     hmi_popup_create(&sheet,page,NULL,NULL);

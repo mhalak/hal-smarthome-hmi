@@ -62,6 +62,16 @@ static const product_valve_port_t *valve_port;
 static const product_regen_port_t *regen_port;
 static product_regen_state_t regen_result;
 static bool regen_failed;
+static const product_service_port_t *service_port;
+static product_service_log_t history_snapshot;
+static product_regen_state_t service_result;
+static bool service_failed;
+
+void product_ui_bind_maintenance(const product_service_port_t *port)
+{
+    service_port=port;
+    history_snapshot=(product_service_log_t){0};
+}
 
 void product_ui_bind_regeneration(const product_regen_port_t *port)
 {
@@ -412,6 +422,7 @@ static void select_node(lv_event_t *e)
 {
     selected=*(unsigned *)lv_event_get_user_data(e);
     regen_failed=false;
+    service_failed=false;
     if(selected==VALVE && valve_port)poll_command();
     submit_failed=false;
     show_result=false;
@@ -540,6 +551,8 @@ void water_overview_snapshot(const gmr_water_t *w)
         if(src->valid&GMR_FILTER_DAYS)
             dst->age_days=(water_reading_t){WATER_VALID,src->age_days};
     }
+    history_snapshot=(product_service_log_t){0};
+    if(live && service_port)service_port->poll(1,&history_snapshot);
     render_overview(&data);
     show_softener(w);
     const char *relay=!live?"UNKNOWN":w->relay==GMR_RELAY_ON?"RELAY ON":
@@ -572,6 +585,49 @@ static void used_text(char *out,size_t size,double p,bool partial)
 {
     if(p<0)snprintf(out,size,"--");
     else snprintf(out,size,"%.1f%%%s",floor(p*10.0)/10.0,partial?"*":"");
+}
+
+static unsigned service_slot(void)
+{
+    return selected==SOFTENER?4:selected-FILTER_1+1;
+}
+
+static bool service_ready(void)
+{
+    return water_live && (service_result==PRODUCT_REGEN_READY || service_result==PRODUCT_REGEN_REJECTED);
+}
+
+static void record_service(void)
+{
+    if(!service_port || !hmi_popup_visible(&popup) || selected<FILTER_1 || selected>SOFTENER ||
+       !service_ready())return;
+    service_failed=!service_port->submit(service_slot());
+    update_details();
+}
+
+static void service_control(hmi_popup_config_t *cfg,unsigned button)
+{
+    const unsigned slot=service_slot();
+    service_result=service_port->poll(slot,NULL);
+    cfg->disabled_action=NULL;
+    cfg->commands[button].caption=slot==4?"Log 20 kg":"Replace filter";
+    cfg->commands[button].color=0x116958;
+    cfg->commands[button].hold_ms=2000;
+    cfg->commands[button].press=service_ready()?record_service:NULL;
+    const char *hint=NULL;
+    if(!water_live)hint="Waiting for Water";
+    else if(button && (regen_result==PRODUCT_REGEN_PENDING || regen_result==PRODUCT_REGEN_UNKNOWN))
+        hint=cfg->footer_hint;
+    else if(service_result==PRODUCT_REGEN_PENDING)hint="Waiting for HA";
+    else if(service_result==PRODUCT_REGEN_REQUESTED)hint=slot==4?"Recorded +20 kg":"Recorded in HA";
+    else if(service_result==PRODUCT_REGEN_UNKNOWN)hint="Check HA log";
+    else if(service_result==PRODUCT_REGEN_REJECTED)hint="Record rejected";
+    else if(service_failed)hint="Not sent";
+    else if(!service_ready())hint=button?cfg->footer_hint:"Log unavailable";
+    else if(!button)hint="Hold 2 s to record";
+    else if(regen_result==PRODUCT_REGEN_READY)hint="Hold either for 2 s";
+    else if(regen_result==PRODUCT_REGEN_BLOCKED)hint="Hold 2 s to log salt";
+    if(hint)cfg->footer_hint=hint;
 }
 
 static void filter_rows(hmi_popup_config_t *cfg,const filter_info_t *info)
@@ -986,8 +1042,9 @@ static void valve_controls(hmi_popup_config_t *cfg)
 
 void water_overview_poll_valve(void)
 {
-    if(selected==SOFTENER && regen_port && hmi_popup_visible(&popup)){
-        if(regen_port->poll()!=regen_result)update_details();
+    if(selected>=FILTER_1 && selected<=SOFTENER && hmi_popup_visible(&popup)){
+        if((selected==SOFTENER && regen_port && regen_port->poll()!=regen_result) ||
+           (service_port && service_port->poll(service_slot(),NULL)!=service_result))update_details();
         return;
     }
     const product_valve_state_t old=valve_result;
@@ -1022,10 +1079,12 @@ static void update_details(void)
             cfg.title=title;
         }
         filter_rows(&cfg,&filter_info[i]);
+        if(service_port)service_control(&cfg,0);
         break;
     }
     case SOFTENER:
         softener_rows(&cfg,values);
+        if(service_port)service_control(&cfg,regen_port?1:0);
         break;
     case REGULATOR:
         cfg.name_width=184;
@@ -1117,6 +1176,7 @@ void water_overview_render(const water_display_data_t *d)
 {
     if(!overview)return;
     water_live=water_held=false;
+    history_snapshot=(product_service_log_t){0};
     relay_state=GMR_RELAY_UNKNOWN;
     if(protection!=GMR_PROTECTION_UNKNOWN)lv_obj_invalidate(pipeline);
     protection=GMR_PROTECTION_UNKNOWN;
@@ -1223,7 +1283,20 @@ static void render_overview(const water_display_data_t *d)
     if(partial)lv_obj_remove_flag(filter_legend,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(filter_legend,LV_OBJ_FLAG_HIDDEN);
     lv_obj_clean(log_list);
-    if(!d->services||!d->service_count)line(log_list,"No service records",MUTED);
+    if(history_snapshot.valid){
+        for(unsigned i=0;i<history_snapshot.count && i<6;i++){
+            const char *r=history_snapshot.rows[i];
+            char date[24],description[32];
+            snprintf(date,sizeof date,"%.2s.%.2s.%.4s  %.2s:%.2s",r+8,r+6,r+2,r+10,r+12);
+            if(r[0]=='S')snprintf(description,sizeof description,"Salt +20 kg");
+            else snprintf(description,sizeof description,"Filter %c %s",r[0],r[1]=='R'?"replaced":"installed");
+            line(log_list,date,MUTED);
+            line(log_list,description,TEXT);
+        }
+        if(!history_snapshot.count)
+            line(log_list,history_snapshot.mask?"No service records":"Log unavailable",MUTED);
+    }else if(!d->services||!d->service_count)
+        line(log_list,service_port?"Log unavailable":"No service records",MUTED);
     else for(size_t i=0;i<d->service_count;i++){
         lv_obj_t *l=line(log_list,"",TEXT);
         lv_label_set_text_fmt(l,"%s\n%s",d->services[i].date?d->services[i].date:"Unknown date",

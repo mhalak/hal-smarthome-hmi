@@ -5,5 +5,5 @@
   "dependencies": ["mqtt"],
   "documentation": "https://github.com/mhalak/hal-smarthome-hmi",
   "iot_class": "local_push",
-  "version": "1.0.0"
+  "version": "1.1.0"
 }

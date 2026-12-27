@@ -60,5 +60,17 @@ typedef struct {
 } product_regen_port_t;
 void product_ui_bind_regeneration(const product_regen_port_t *port);
 
+/* Slots 1..3 record filter replacements. Slot 4 records one 20 kg refill. */
+typedef struct {
+    unsigned mask,count;
+    char rows[6][15];
+    bool valid;
+} product_service_log_t;
+typedef struct {
+    bool (*submit)(unsigned slot);
+    product_regen_state_t (*poll)(unsigned slot,product_service_log_t *history);
+} product_service_port_t;
+void product_ui_bind_maintenance(const product_service_port_t *port);
+
 /* LVGL-thread-only: explicit interaction enters or extends MANUAL. */
 void product_ui_note_input(void);

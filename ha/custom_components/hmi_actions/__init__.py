@@ -1,6 +1,10 @@
 """Commission a single HMI panel for one Bosch softener in Home Assistant."""
 import logging
 from time import time_ns
+from datetime import timedelta
+
+from homeassistant.helpers.event import async_track_time_interval
+from .maintenance import Maintenance
 
 import voluptuous as vol
 from homeassistant.components import mqtt
@@ -15,6 +19,9 @@ _LOGGER = logging.getLogger(__name__)
 CONFIG_SCHEMA = vol.Schema({
     DOMAIN: vol.Schema({
         vol.Required("panel"): vol.All(str, vol.Match(r"^[A-Za-z0-9_.-]{1,32}\Z")),
+        vol.Optional("water_filters"): vol.All([vol.Match(r"^[a-z0-9_]+\Z")],
+                                                vol.Length(min=3, max=3), vol.Unique()),
+        vol.Optional("salt_refill"): bool,
         vol.Required("device_id"): vol.All(str, vol.Match(r"^[0-9a-f]{32}\Z")),
     }),
 }, extra=vol.ALLOW_EXTRA)
@@ -46,7 +53,21 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
             return "requested"
         return "unknown"
 
-    receiver = Receiver(site["panel"], start)
+    maintenance = Maintenance(hass, site) if site.get("water_filters") or site.get("salt_refill") else None
+    receiver = Receiver(site["panel"], start, maintenance.record if maintenance else None)
+    refreshing = False
+
+    async def refresh(_when=None):
+        nonlocal refreshing
+        if refreshing or not maintenance or hass.is_stopping:
+            return
+        refreshing = True
+        try:
+            payload = await maintenance.snapshot()
+            await mqtt.async_publish(hass, receiver.result_topic, payload, qos=0, retain=False)
+        finally:
+            refreshing = False
+
     # A previous HA process may already have acted on any pre-start frame.
     started_ms = time_ns() // 1_000_000
 
@@ -57,12 +78,18 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         result = await receiver.receive(msg.payload, msg.retain, now)
         if result is not None:
             await mqtt.async_publish(hass, receiver.result_topic, result, qos=0, retain=False)
+            if result.endswith(":recorded"):
+                await refresh()
 
     unsubscribe = await mqtt.async_subscribe(hass, receiver.request_topic, receive, qos=0)
+
+    cancel = async_track_time_interval(hass, refresh, timedelta(seconds=15)) if maintenance else None
 
     @callback
     def stop(_event):
         unsubscribe()
+        if cancel:
+            cancel()
 
     hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop)
     return True
