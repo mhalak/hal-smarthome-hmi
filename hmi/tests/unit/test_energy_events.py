@@ -89,7 +89,7 @@ static void test_optional_phase_outages(void){
     energy_events_sample(&e,20,&d);
     assert(e.count==2 && e.rows[0].source==1 && e.rows[1].source==3);
     energy_overlay_build(&o,&e,100,3600,56);
-    assert(o.count==1 && o.mask[EVENT_WIDTH]==8 && o.shade[EVENT_WIDTH]);
+    assert(o.mask[EVENT_WIDTH]==8 && o.shade[EVENT_WIDTH]);
     d.house=zero;
     d.phase_current[0]=zero;
     d.phase_current[1]=zero;
@@ -97,7 +97,7 @@ static void test_optional_phase_outages(void){
     energy_events_sample(&e,80,&d);
     assert(e.count==2 && e.rows[1].end==80 && e.rows[1].recovered);
     energy_overlay_build(&o,&e,100,3600,56);
-    assert(o.count==2 && o.marks[1].recovery && !o.mask[EVENT_WIDTH]);
+    assert(o.shade[715] && !o.shade[716] && !o.mask[EVENT_WIDTH]);
     /* A checkpoint carries past events, not a live meter binding. */
     energy_events_save(&e,90,bytes);
     energy_events_load(&restored,100,bytes);
@@ -130,43 +130,45 @@ static void test_optional_phase_outages(void){
 static void test_chart_edges(void){
     energy_overlay_t o;
     energy_events_t e={.rows={{1700,1745,1,ENERGY_DISPLAY_STALE,1}},.count=1};
-    /* A 45 s outage is nine pixels wide, less than one label group. */
     energy_overlay_build(&o,&e,3600,3600,2);
-    assert(o.count==2 && !o.marks[0].recovery && o.marks[1].recovery);
-    assert(o.marks[0].x==340 && o.marks[1].x==349);
-    assert(o.marks[0].label_x+EVENT_LABEL_W<340 && o.marks[1].label_x>349);
-    assert(o.shade[339]==0 && o.shade[340] && o.shade[348] && !o.shade[349]);
+    assert(!o.shade[339] && o.shade[340] && o.shade[348] && !o.shade[349]);
     assert(o.mask[348]==2 && !o.mask[349]);
-    /* Recovery at Now cannot put the green caption beyond the right edge. */
     e.rows[0]=(energy_event_t){3555,3600,1,ENERGY_DISPLAY_STALE,1};
     energy_overlay_build(&o,&e,3600,3600,2);
-    assert(o.count==2 && o.marks[1].recovery && o.marks[1].x==EVENT_WIDTH);
-    assert(o.marks[0].label_x+EVENT_LABEL_W<=o.marks[1].label_x);
-    assert(o.marks[1].label_x+EVENT_LABEL_W<=EVENT_WIDTH && !o.mask[EVENT_WIDTH]);
+    assert(o.mask[719]==2 && !o.mask[720] && !o.shade[720]);
+    /* Subpixel gaps have a visible minimum width without losing valid samples. */
     energy_overlay_build(&o,&e,3600,86400,2);
-    assert(o.count==1 && o.marks[0].recovery && o.marks[0].x==EVENT_WIDTH);
+    assert(!o.shade[717] && o.shade[718] && o.shade[719] && !o.shade[720]);
+    assert(!o.mask[718] && !o.mask[719] && !o.mask[720]);
+    assert(energy_band_nearest(&o,719)==719 && energy_band_nearest(&o,698)==718);
+    assert(energy_band_nearest(&o,697)==-1);
     e.rows[0].end=0;
     e.rows[0].recovered=0;
     energy_overlay_build(&o,&e,3600,3600,2);
-    assert(o.count==1 && !o.marks[0].recovery && o.shade[EVENT_WIDTH]);
+    assert(o.shade[719] && o.shade[720] && o.mask[720]==2);
     e.rows[0]=(energy_event_t){100,1000,1,ENERGY_DISPLAY_STALE,1};
     energy_overlay_build(&o,&e,4500,3600,2);
-    assert(o.shade[0] && !o.shade[20] && o.count==1 && o.marks[0].recovery);
+    assert(o.shade[0] && !o.shade[20]);
     energy_overlay_build(&o,&e,4500,3600,4);
-    assert(!o.count && !o.shade[0]);
-    /* A persisted interruption with no observed recovery has no ONLINE edge. */
+    assert(energy_band_nearest(&o,0)==-1 && !o.shade[0]);
+    /* A persisted interruption with no observed recovery includes the last bad sample. */
     e.rows[0]=(energy_event_t){300,900,1,ENERGY_DISPLAY_STALE,0};
     energy_overlay_build(&o,&e,3600,3600,2);
-    assert(o.count==1 && !o.marks[0].recovery && !o.shade[181]);
+    assert(o.mask[180]==2 && !o.shade[181]);
     e.count=0;
     for(unsigned i=0;i<EVENT_CAP;i++)
         energy_events_append(&e,(energy_event_t){15*i,15*i+10,1,ENERGY_DISPLAY_STALE,1});
     energy_overlay_build(&o,&e,3600,3600,2);
-    assert(o.count<=EVENT_MARKS && (o.edge[3*(EVENT_CAP-1)+2]&EVENT_RETURN));
-    for(size_t i=0;i<o.count;i++){
-        assert(o.marks[i].label_x>=0 && o.marks[i].label_x+EVENT_LABEL_W<=EVENT_WIDTH);
-        if(i)assert(o.marks[i-1].label_x+EVENT_LABEL_W<=o.marks[i].label_x);
+    for(unsigned i=0;i<EVENT_CAP;i++){
+        assert(o.shade[3*i] && o.shade[3*i+1] && !o.shade[3*i+2]);
+        assert(o.mask[3*i]==2 && o.mask[3*i+1]==2 && !o.mask[3*i+2]);
     }
+    e.count=1;
+    e.rows[0]=(energy_event_t){0,1,1,ENERGY_DISPLAY_STALE,1};
+    energy_overlay_build(&o,&e,3600,3600,2);
+    assert(o.shade[0] && o.shade[1] && !o.shade[2] && !o.mask[0]);
+    energy_overlay_build(&o,&e,7200,3600,2);
+    assert(!o.shade[0] && !o.mask[0]);
 }
 
 int main(void){
@@ -199,11 +201,11 @@ int main(void){
     assert(restored.count==3 && restored.rows[2].end==120 && !restored.rows[2].recovered);
     energy_overlay_t o;
     energy_overlay_build(&o,&restored,130,3600,7);
-    assert(o.count==1 && o.marks[0].status==ENERGY_DISPLAY_INVALID);
+    assert(o.shade[718]);
     assert(o.mask[718]==2 && energy_event_x(0,4000,3600)==-1);
     restored.rows[0].end=600; restored.rows[0].recovered=1;
     energy_overlay_build(&o,&restored,600,3600,4);
-    assert(o.count==2 && o.marks[1].recovery);
+    assert(o.shade[719] && !o.mask[720]);
     bytes[1]^=1;
     energy_events_load(&restored,140,bytes);
     assert(restored.count==3);

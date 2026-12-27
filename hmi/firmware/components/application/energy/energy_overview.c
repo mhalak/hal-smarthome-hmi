@@ -38,7 +38,7 @@ enum {
     C_PV=0xEDC35B, C_HOUSE=0x49BDE9, C_GRID=0x65D2A7, C_BATTERY=0xA6A0FA,
     /* Source status: offline is red, invalid red, no data a dashed rim. */
     C_OFFLINE=0xFF5858, C_INVALID=0xE5534B, C_DASH=0x6B7C8D,
-    C_ONLINE=0x56E295, C_INTERRUPTION=0x502C39, C_AVERAGE=0xA6BFD1,
+    C_INTERRUPTION=0x7E2937, C_AVERAGE=0xA6BFD1,
     /* Phases L1..L3; the fuse line is red like an exceeded limit. */
     C_L1=0xF08A5D, C_L2=0xE77FB3, C_L3=0xB8D86B, C_FUSE=0xE5534B
 };
@@ -506,15 +506,10 @@ static EXT_RAM_BSS_ATTR energy_events_t displayed,details;
 static uint32_t chart_now,chart_span;
 static unsigned chart_sources;
 static bool chart_utc;
-static lv_obj_t *markers[EVENT_MARKS],*popup,*info;
+static lv_obj_t *popup,*info;
 static size_t detail_index;
 static uint32_t detail_now;
 static bool detail_utc;
-
-static uint32_t event_color(unsigned status)
-{
-    return status==ENERGY_DISPLAY_STALE?C_OFFLINE:C_INVALID;
-}
 
 /* Paint the background first so other healthy series retain their colours. */
 static void draw_interruptions(lv_layer_t *l)
@@ -525,36 +520,6 @@ static void draw_interruptions(lv_layer_t *l)
         if(overlay.shade[x])rect(l,PLOT_L+x,PLOT_T,end-x,PLOT_B-PLOT_T,0,
                                  C_INTERRUPTION,LV_OPA_COVER,0,0);
         x=end;
-    }
-}
-
-enum { EVENT_DASH_PX=4, EVENT_GAP_PX=5, EVENT_PERIOD_PX=EVENT_DASH_PX+EVENT_GAP_PX };
-
-static void draw_events(lv_layer_t *l)
-{
-    if(!overlay.count)return;
-    lv_draw_line_dsc_t d;
-    lv_draw_line_dsc_init(&d);
-    d.dash_width=EVENT_DASH_PX;
-    d.dash_gap=EVENT_GAP_PX;
-    d.width=2;
-    int32_t top=origin.y1+PLOT_T;
-    const int32_t bottom=origin.y1+PLOT_B;
-    /* LVGL 9.3 starts a clipped vertical dash one pixel early on the
-     * period boundary. Skip that gap pixel even for unrelated damage. */
-    const int32_t clip=l->_clip_area.y1;
-    if(clip>top&&clip%EVENT_PERIOD_PX==0)top=clip+1;
-    if(top>=bottom||top>l->_clip_area.y2)return;
-    d.p1.y=top;
-    d.p2.y=bottom;
-    for(int x=0;x<=EVENT_WIDTH;x++){
-        const uint8_t edge=overlay.edge[x];
-        if(!edge)continue;
-        const int px=origin.x1+PLOT_L+x;
-        if(!visible(l,energy_line_box(px,d.p1.y,px,d.p2.y,d.width)))continue;
-        d.p1.x=d.p2.x=px;
-        d.color=lv_color_hex(edge&EVENT_RETURN?C_ONLINE:event_color(edge));
-        lv_draw_line(l,&d);
     }
 }
 
@@ -668,7 +633,6 @@ static void draw_body(lv_event_t *e)
         rect(l,10,CHART_TOP,780,CHART_H,7,C_CARD,LV_OPA_COVER,C_RIM,0);
         draw_interruptions(l);
         draw_chart(l);
-        draw_events(l);
     }
     if(drawn(l,0,FOOT_TOP,BODY_W,FOOT_H)){
         rect(l,0,FOOT_TOP,BODY_W,FOOT_H,0,C_HEADER,LV_OPA_COVER,C_HEADER,0);
@@ -897,15 +861,6 @@ static void render_events(const energy_display_data_t *d)
     const int32_t dot_height=hmi_panel_height(2*HISTORY_DOT_R+1);
     invalidate_design(PLOT_L-HISTORY_DOT_R,PLOT_T-HISTORY_DOT_R,
                       PLOT_R+HISTORY_DOT_R,PLOT_B-HISTORY_DOT_R+dot_height-1);
-    for(size_t i=0;i<EVENT_MARKS;i++){
-        show(markers[i],i<overlay.count);
-        if(i>=overlay.count)continue;
-        const energy_mark_t m=overlay.marks[i];
-        const bool stale=m.status==ENERGY_DISPLAY_STALE;
-        set_text(markers[i],m.recovery?(stale?"ONLINE":"VALID"):(stale?"OFFLINE":"INVALID"),
-                 m.recovery?C_ONLINE:event_color(m.status));
-        set_pos(markers[i],PLOT_L+m.label_x,PLOT_B-HEADER_H-4);
-    }
 }
 
 static void event_time(char *s,uint32_t t)
@@ -950,33 +905,15 @@ static void chart_click(lv_event_t *event)
     lv_area_t area;
     lv_indev_get_point(input,&p);
     lv_obj_get_coords(body,&area);
-    int x=p.x-area.x1-PLOT_L,best=21,anchor=-1;
-    /* Paired captions can sit farther from their lines than the tap radius.
-     * Resolve a tap on the rotated label back to its own edge. */
-    for(size_t i=0;i<overlay.count;i++){
-        const energy_mark_t *m=&overlay.marks[i];
-        if(x<m->label_x||x>=m->label_x+EVENT_LABEL_W)continue;
-        lv_area_t box;
-        lv_obj_get_coords(markers[i],&box);
-        lv_obj_get_transformed_area(markers[i],&box,LV_OBJ_POINT_TRANSFORM_FLAG_NONE);
-        if(p.x>=box.x1&&p.x<box.x2&&p.y>=box.y1&&p.y<box.y2)x=m->x;
-        break;
-    }
-    /* A line remains tappable even when its label shares a group. */
-    for(int i=x>20?x-20:0;i<=EVENT_WIDTH && i<=x+20;i++){
-        if(!overlay.edge[i])continue;
-        const int dx=abs(x-i);
-        if(dx<best){best=dx;anchor=i;}
-    }
+    const int anchor=energy_band_nearest(&overlay,p.x-area.x1-PLOT_L);
+    if(anchor<0)return;
     details.count=0;
     for(size_t i=0;i<displayed.count;i++){
         const energy_event_t r=displayed.rows[i];
-        if(!(chart_sources&(1u<<r.source)))continue;
-        const int a=energy_event_x(r.start,chart_now,chart_span);
-        const int b=energy_event_x(r.end?r.end:chart_now,chart_now,chart_span);
-        if((anchor>=0&&((a>=0&&abs(a-anchor)<EVENT_GROUP)||
-           (b>=0&&r.recovered&&abs(b-anchor)<EVENT_GROUP)))||(x>=a&&x<=b))
-            energy_events_append(&details,r);
+        int left,right;
+        if(!energy_event_band(r,chart_now,chart_span,chart_sources,&left,&right))continue;
+        energy_widen_fill(&left,&right);
+        if(anchor>=left && anchor<=right)energy_events_append(&details,r);
     }
     if(!details.count)return;
     detail_index=0;
@@ -1064,22 +1001,23 @@ static void invalidate_node(pt_t c)
     invalidate_design(c.x-32,c.y-36,c.x+36,c.y+36);
 }
 
+enum { AVERAGE_BAND_HEIGHT=9 };
 static int32_t average_band(int32_t y)
 {
     /* Keep neighbouring antialiased plot pixels in the same redraw. */
-    return y?y-(y-1)%EVENT_PERIOD_PX:0;
+    return y?y-(y-1)%AVERAGE_BAND_HEIGHT:0;
 }
 
 static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
 {
     const energy_state_diff_t diff=state_valid?energy_draw_state_diff(old,now):
         (energy_state_diff_t){.mask=ENERGY_DIFF_FULL};
-    /* Redraw complete event dash periods at the old and new mean.
+    /* Refresh the bands around the old and new mean.
      * If both rows fall in one band, request it just once. */
     if(!(diff.mask&(ENERGY_DIFF_FULL|ENERGY_DIFF_CHART_ALL))&&old->average_y!=now->average_y){
         const int32_t a=average_band(old->average_y),b=average_band(now->average_y);
-        if(a)invalidate_design(PLOT_L,a,PLOT_R,a+EVENT_PERIOD_PX-1);
-        if(b&&b!=a)invalidate_design(PLOT_L,b,PLOT_R,b+EVENT_PERIOD_PX-1);
+        if(a)invalidate_design(PLOT_L,a,PLOT_R,a+AVERAGE_BAND_HEIGHT-1);
+        if(b&&b!=a)invalidate_design(PLOT_L,b,PLOT_R,b+AVERAGE_BAND_HEIGHT-1);
         if(!old->average_y||!now->average_y)
             invalidate_design(AVG_KEY_X,LEGEND_Y,AVG_KEY_X+AVG_KEY_W,LEGEND_Y);
     }
@@ -1407,16 +1345,6 @@ void energy_overview_create(lv_obj_t *parent)
 #endif
 
     memset(&overlay,0,sizeof overlay);
-    for(size_t i=0;i<EVENT_MARKS;i++){
-        lv_obj_t *label=text(body,"",C_TEXT,f10,0,0,mid,72);
-        lv_obj_set_style_transform_pivot_x(label,0,0);
-        lv_obj_set_style_transform_pivot_y(label,0,0);
-        lv_obj_set_style_transform_rotation(label,2700,0);
-        lv_obj_set_style_bg_color(label,lv_color_hex(C_CARD),0);
-        lv_obj_set_style_bg_opa(label,LV_OPA_70,0);
-        markers[i]=label;
-        show(label,false);
-    }
     lv_obj_t *hit=plain(body,PLOT_L,PLOT_T-HEADER_H,EVENT_WIDTH+1,PLOT_B-PLOT_T+1);
     lv_obj_add_flag(hit,LV_OBJ_FLAG_CLICKABLE);
     lv_obj_add_event_cb(hit,chart_click,LV_EVENT_CLICKED,NULL);

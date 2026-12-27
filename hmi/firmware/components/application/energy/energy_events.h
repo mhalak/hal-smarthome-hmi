@@ -3,7 +3,7 @@
 
 /* Seconds on the chart clock. Open intervals survive churn on other channels. */
 enum { EVENT_CAP=192, EVENT_ROW_BYTES=10, EVENT_BYTES=8+EVENT_ROW_BYTES*EVENT_CAP,
-       EVENT_WIDTH=720, EVENT_GROUP=32 };
+       EVENT_WIDTH=720, EVENT_TAP_RADIUS=20 };
 typedef struct {
     uint32_t start,end;
     uint8_t source,status,recovered;
@@ -107,16 +107,8 @@ static inline void energy_events_load(energy_events_t *e,uint32_t now,const uint
     if(first && e->count)memmove(e->rows,e->rows+first,e->count*sizeof *e->rows);
 }
 
-enum { EVENT_MARKS=EVENT_WIDTH/EVENT_GROUP+1, EVENT_RETURN=128, EVENT_LABEL_W=16 };
 typedef struct {
-    int x,label_x;
-    unsigned status;
-    bool recovery;
-} energy_mark_t;
-typedef struct {
-    uint8_t mask[EVENT_WIDTH+1],shade[EVENT_WIDTH+1],edge[EVENT_WIDTH+1];
-    energy_mark_t marks[EVENT_MARKS];
-    size_t count;
+    uint8_t mask[EVENT_WIDTH+1],shade[EVENT_WIDTH+1];
 } energy_overlay_t;
 
 static inline int energy_event_x(uint32_t time,uint32_t now,uint32_t span)
@@ -126,89 +118,50 @@ static inline int energy_event_x(uint32_t time,uint32_t now,uint32_t span)
     return EVENT_WIDTH-(int)(((now-time)*EVENT_WIDTH+span/2)/span);
 }
 
-/* Keep edge lines independent of the label budget. Prefer the shaded
- * side and put captions outside narrow intervals to keep both legible. */
-static inline void energy_overlay_labels(energy_overlay_t *o)
+/* Inclusive bounds. Only the fill gets a two-pixel minimum, extending
+ * towards the past to leave the first recovered sample clear if possible. */
+static inline void energy_widen_fill(int *left,int *right)
 {
-    int free_x=0;
-    for(int x=0;x<=EVENT_WIDTH && o->count<EVENT_MARKS;x++){
-        if(!o->edge[x])continue;
-        const unsigned status=o->edge[x]&~EVENT_RETURN;
-        const bool recovery=(o->edge[x]&EVENT_RETURN)!=0;
-        if(o->count){
-            energy_mark_t *last=&o->marks[o->count-1];
-            if(x-last->x<2 || (last->recovery==recovery && x-last->x<EVENT_GROUP)){
-                if(recovery && x==EVENT_WIDTH){
-                    last->recovery=true;
-                    last->status=status;
-                    last->x=x;
-                }
-                if(!recovery && (last->recovery||status>last->status)){
-                    last->recovery=false;
-                    last->status=status;
-                }
-                continue;
-            }
-        }
-        const int left=x-EVENT_LABEL_W-2,right=x+3;
-        bool prefer_left=recovery;
-        if(!recovery){
-            for(int i=x+1;i<=EVENT_WIDTH && i<x+2*(EVENT_LABEL_W+3);i++){
-                if(o->edge[i]&EVENT_RETURN){prefer_left=true;break;}
-            }
-        }else{
-            for(int i=x-1;i>=0 && i>=left;i--){
-                if(o->edge[i]){prefer_left=false;break;}
-            }
-        }
-        int pos=prefer_left && left>=free_x?left:right;
-        if(pos+EVENT_LABEL_W>EVENT_WIDTH){
-            pos=left;
-            /* Near Now, two close boundaries have room only on the left. */
-            if(pos<free_x && recovery && o->count){
-                energy_mark_t *last=&o->marks[o->count-1];
-                const int start=o->count>1?o->marks[o->count-2].label_x+EVENT_LABEL_W+2:0;
-                const int pair=last->x-2*(EVENT_LABEL_W+2);
-                if(!last->recovery && pair>=start){
-                    last->label_x=pair;
-                    free_x=pair+EVENT_LABEL_W+2;
-                    pos=free_x;
-                }
-            }
-        }
-        if(pos<free_x)continue;
-        o->marks[o->count++]=(energy_mark_t){x,pos,status,recovery};
-        free_x=pos+EVENT_LABEL_W+2;
-    }
+    if(*right<1)*right=1;
+    if(*left>=*right)*left=*right-1;
+}
+
+/* Subpixel gaps can have an empty data mask. */
+static inline bool energy_event_band(energy_event_t r,uint32_t now,uint32_t span,
+                                     unsigned sources,int *left,int *right)
+{
+    if(!span||r.source>=6||!(sources&(1u<<r.source))||r.start>now)return false;
+    int a=energy_event_x(r.start,now,span);
+    int b=energy_event_x(r.end?r.end:now,now,span);
+    if(b<0)return false;
+    if(r.end && r.end<=now && r.recovered)b--;
+    *left=a<0?0:a;
+    *right=b;
+    return true;
 }
 
 static inline void energy_overlay_build(energy_overlay_t *o,const energy_events_t *e,
                                         uint32_t now,uint32_t span,unsigned sources)
 {
     memset(o,0,sizeof *o);
-    if(!e||!e->count||!span)return;
+    if(!e)return;
     for(size_t i=0;i<e->count;i++){
         const energy_event_t r=e->rows[i];
-        if(r.source>=6||!(sources&(1u<<r.source))||r.start>now)continue;
-        const int a=energy_event_x(r.start,now,span);
-        const int b=energy_event_x(r.end?r.end:now,now,span);
-        if(b<0)continue;
-        /* The first recovered reading belongs to the live series. */
-        const bool recovery=r.end && r.end<=now && r.recovered;
-        for(int x=a<0?0:a;x<=b-(int)recovery;x++){
-            o->mask[x]|=1u<<r.source;
-            if(r.status>o->shade[x])o->shade[x]=r.status;
-        }
-        /* When both times round to one pixel, the latest observed state wins.
-         * A simultaneous fault on another visible channel still takes priority. */
-        if(a>=0 && (!recovery||a!=b)){
-            const unsigned other=o->edge[a]&~EVENT_RETURN;
-            o->edge[a]=other>r.status?other:r.status;
-        }
-        if(recovery){
-            if(!o->edge[b])o->edge[b]=EVENT_RETURN|r.status;
-            else if(r.status>(o->edge[b]&~EVENT_RETURN))o->edge[b]=(o->edge[b]&EVENT_RETURN)|r.status;
-        }
+        int left,right;
+        if(!energy_event_band(r,now,span,sources,&left,&right))continue;
+        /* Never widen the data mask. Other sources remain visible. */
+        for(int x=left;x<=right;x++)o->mask[x]|=1u<<r.source;
+        energy_widen_fill(&left,&right);
+        for(int x=left;x<=right;x++)o->shade[x]=1;
     }
-    energy_overlay_labels(o);
+}
+
+static inline int energy_band_nearest(const energy_overlay_t *o,int x)
+{
+    if(x<0||x>EVENT_WIDTH)return -1;
+    for(int d=0;d<=EVENT_TAP_RADIUS;d++){
+        if(x>=d && o->shade[x-d])return x-d;
+        if(x+d<=EVENT_WIDTH && o->shade[x+d])return x+d;
+    }
+    return -1;
 }

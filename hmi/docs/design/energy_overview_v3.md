@@ -42,12 +42,11 @@ supplied a valid current in this boot since its last omission before a stale
 reading can start an OFFLINE interval. This includes 0 A. A missing reading
 can close a previous interval without confirming recovery. Invalid readings
 remain visible even before the first measurement.
-OFFLINE and INVALID start a muted burgundy band with a red dashed
-edge. Only the affected trace breaks. A green dashed ONLINE or VALID edge
-marks the first good reading, which is outside the shaded interval.
-Distinct edge lines remain visible even where captions have to share space.
-Short interruptions place their captions outside the band when space allows. Tap the
-marker or shading to inspect an event snapshot and cycle through nearby events.
+OFFLINE and INVALID share a red background band behind the grid and average.
+Only the affected trace breaks. The first good reading is visible again.
+The fill spans at least two pixels, without extending the data mask.
+Tap a band to inspect its status, time and duration and cycle through
+overlapping events. The plot has no vertical boundary lines or captions.
 Times use UTC when synchronized and uptime otherwise. Stale quality alone
 cannot distinguish transport loss from a timeout. Events between samples can
 be missed.
