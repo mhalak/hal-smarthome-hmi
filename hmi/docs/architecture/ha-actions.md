@@ -2,8 +2,8 @@
 
 The commissioned Water panel can ask Home Assistant to start regeneration
 on one softener. The panel does not store a Home Assistant token, choose a
-device or speak to Bosch. The only mapped action is
-`softener.start_regeneration`. The valve and Cabinet channels are unchanged.
+device or speak to Bosch. The default action is
+`softener.start_regeneration`. Service records require additional site bindings. The valve and Cabinet channels are unchanged.
 
 ## Commissioning
 
@@ -70,3 +70,48 @@ Run `python -m unittest discover -s hmi/tests/unit -p test_softener_action.py`
 for both protocol endpoints. In an environment with Home Assistant,
 pytest and pytest-asyncio, run `python -m pytest ha/tests/test_hmi_actions.py`
 for the HA service boundary. These tests use no live broker or equipment.
+
+## Water maintenance records
+
+Optional keys inside the existing HA configuration (synthetic equipment IDs,
+in filter order):
+
+~~~yaml
+hmi_actions:
+  panel: "panel-test"
+  device_id: "ffffffffffffffffffffffffffffffff"
+  water_filters: [example_coarse, example_fine, example_carbon]
+  salt_refill: true
+~~~
+
+Configure only after checking the three HAL Maintenance equipment IDs and
+the meter assigned to each filter. To record a real replacement, hold
+**Replace filter** for two seconds. Actions `filter1.replace`,
+`filter2.replace`, and `filter3.replace` invoke `hal_maintenance.record`
+with the corresponding local equipment ID and action `replaced`. HA supplies
+the timestamp and current meter reading. A missing installation baseline
+stays unknown until an actual service is recorded. Do not invent a reading.
+
+Holding **Log 20 kg** records one bag with `softener.salt20`. Only the
+commissioned Bosch device's local salt button and cumulative sensor are
+eligible. The receiver checks the 20 kg increase and a changed refill time.
+This records maintenance without initiating regeneration. Service replies
+use the original request ID with `:recorded`, `:rejected` or `:unknown`.
+No automatic retries. Each filter has a separate five-minute guard.
+After a confirmed bag, wait 15 seconds before logging a second bag.
+
+The existing result topic also carries a non-retained service snapshot every
+15 seconds and after a confirmed write. Example:
+
+~~~text
+WM1:1111:1R202612241230:S+202612221405
+~~~
+
+Four capability bits represent the three filter slots and salt in order.
+Up to six newest rows follow. Each uses the HA local timestamp YYYYMMDDHHMM.
+The codes are 1I to 3I for installation, 1R to 3R for replacement and S+
+for the most recent Bosch bag. Only the latest refill time is available.
+No private notes or entity identifiers cross this interface. A disconnect
+or 45 seconds without a snapshot invalidates the log and inhibits recording.
+Both the action and current Water telemetry are checked again at dispatch.
+The valve and Cabinet bindings are independent.

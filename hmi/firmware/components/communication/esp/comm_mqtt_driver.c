@@ -403,7 +403,10 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 #ifdef CONFIG_HMI_GATEWAY_VALVE
     case MQTT_USER_EVENT:
 #ifdef CONFIG_HMI_HA_REGENERATION
-        if(ev->msg_id==HA_ACTION_EVENT){ha_dispatch(ev->client);break;}
+        if(ev->msg_id>=HA_ACTION_EVENT && ev->msg_id<=HA_ACTION_EVENT+4){
+            ha_dispatch(ev->client,(unsigned)(ev->msg_id-HA_ACTION_EVENT));
+            break;
+        }
 #endif
 #ifdef HMI_CABINET_CONTROL
         if(ev->msg_id==CAB_EVENT){cab_dispatch(ev->client);break;}
@@ -533,6 +536,7 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
         if(ha_sub>0 && ev->msg_id==ha_sub){
             ha_sub=-1;
             ha.subscribed=ev->data_len==1 && ev->data && ev->data[0]==0;
+            for(unsigned i=0;i<4;i++)service_actions[i].subscribed=ha.subscribed;
             comm_service_unlock();
             break;
         }
@@ -595,7 +599,7 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 #endif
 #ifdef CONFIG_HMI_HA_REGENERATION
             if(!strcmp(msg.topic,ha.result_topic)){
-                ha_action_result(&ha,(const char *)msg.payload,msg.length,msg.retained,comm_service_now_ms());
+                ha_receive((const char *)msg.payload,msg.length,msg.retained,comm_service_now_ms());
                 comm_service_unlock();
                 break;
             }

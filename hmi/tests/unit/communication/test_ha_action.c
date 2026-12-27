@@ -15,6 +15,38 @@ int main(int argc,char **argv)
     char frame[160];
     assert(!ha_action_topics(&a,"other/#"));
     assert(ha_action_topics(&a,argv[1]));
+    ha_log_t log={0};
+    const char snapshot[]="WM1:1111:1R202612241230:S+202612221405";
+    assert(!ha_log_read(&log,snapshot,strlen(snapshot),true,100));
+    assert(!ha_log_read(&log,snapshot,strlen(snapshot)-1,false,100));
+    assert(!ha_log_read(&log,"WM1:1102",8,false,100));
+    assert(!ha_log_read(&log,"WM1:1111:1R202613011230",23,false,100));
+    assert(ha_log_read(&log,snapshot,strlen(snapshot),false,100));
+    assert(log.count==2 && log.mask==15 && !strcmp(log.rows[1],"S+202612221405"));
+    assert(ha_log_fresh(&log,100) && !ha_log_fresh(&log,45100));
+    assert(!ha_log_read(&log,"WM1:1111:9R202612241230",23,false,200));
+    assert(log.received==100 && log.count==2);
+    for(unsigned slot=1;slot<=4;slot++){
+        ha_action_t m={.slot=slot,.subscribed=true};
+        w.valid=GMR_WATER_TOTAL;
+        assert(ha_action_queue(&m,&w,20,utc,id));
+        assert(ha_action_take(&m,&w,21,frame,sizeof frame));
+        puts(frame);
+        assert(!ha_action_take(&m,&w,22,frame,sizeof frame));
+        ha_action_result(&m,argv[2],strlen(argv[2]),false,23);
+        assert(m.state==COMM_ACTION_SENT);
+        ha_action_result(&m,"0123456789abcdef0123456789abcdef:recorded",41,false,23);
+        assert(m.state==COMM_ACTION_ACCEPTED);
+        assert(!ha_action_ready(&m,&w,24));
+    }
+    ha_action_t f={.slot=2,.subscribed=true};
+    w.valid=0;
+    assert(!ha_action_queue(&f,&w,20,utc,id));
+    w.valid=GMR_WATER_TOTAL;
+    assert(ha_action_queue(&f,&w,20,utc,id));
+    w.valid=0;
+    assert(!ha_action_take(&f,&w,21,frame,sizeof frame));
+    assert(!ha_action_ready(&(ha_action_t){.slot=5,.subscribed=true},&w,20));
     puts(a.request_topic);
     puts(a.result_topic);
     assert(!ha_action_queue(&a,&w,10,utc,id));

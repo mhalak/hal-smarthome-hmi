@@ -28,7 +28,30 @@ class SoftenerAction(unittest.IsolatedAsyncioTestCase):
                 str(Path(__file__).with_name("communication") / "test_ha_action.c"),
                 "-o", str(exe)], check=True)
             lines = subprocess.check_output([exe, FIX["panel"], FIX["result"]], text=True).splitlines()
-            self.assertEqual(lines, [FIX["request_topic"], FIX["result_topic"], REQUEST])
+            actions = ["filter1.replace", "filter2.replace", "filter3.replace", "softener.salt20"]
+        self.assertEqual(lines[:4], [REQUEST.replace("softener.start_regeneration", a) for a in actions])
+        self.assertEqual(lines[4:], [FIX["request_topic"], FIX["result_topic"], REQUEST])
+
+    async def test_service_records(self):
+        path = ROOT / "ha/custom_components/hmi_actions/protocol.py"
+        spec = importlib.util.spec_from_file_location("receiver", path)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        start = AsyncMock()
+        record = AsyncMock(return_value="recorded")
+        rx = mod.Receiver("panel", start, record)
+        for i, action in enumerate(("filter1.replace", "filter2.replace", "filter3.replace", "softener.salt20")):
+            msg = REQUEST.replace("softener.start_regeneration", action).replace("0123", f"abc{i}")
+            self.assertIsNone(await rx.receive(msg, True, NOW))
+            self.assertIsNone(await rx.receive(msg, False, NOW + 5000))
+            self.assertTrue((await rx.receive(msg, False, NOW)).endswith(":recorded"))
+            record.assert_awaited_with(action)
+            self.assertIsNone(await rx.receive(msg, False, NOW))
+            self.assertTrue((await rx.receive(msg.replace("4567","baba"), False, NOW)).endswith(":rejected"))
+        self.assertIsNone(await rx.receive(msg.replace("salt20","salt50"), False, NOW))
+        self.assertIsNone(await mod.Receiver("panel", start).receive(msg, False, NOW))
+        self.assertEqual(record.await_count, 4)
+        start.assert_not_awaited()
 
     async def test_receiver(self):
         path = ROOT / "ha/custom_components/hmi_actions/protocol.py"

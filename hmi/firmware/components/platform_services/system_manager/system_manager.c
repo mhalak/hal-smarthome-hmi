@@ -535,11 +535,27 @@ static bool submit_regeneration(void)
     return trusted_utc_ms(NULL,&utc) && utc>0 && comm_service_regeneration_submit((uint64_t)utc);
 }
 
-static product_regen_state_t poll_regeneration(void)
+static bool submit_service(unsigned slot)
+{
+    int64_t utc;
+    return trusted_utc_ms(NULL,&utc) && utc>0 && comm_service_maintenance_submit(slot,(uint64_t)utc);
+}
+
+static product_regen_state_t poll_action(unsigned slot,product_service_log_t *history)
 {
     comm_action_result_t result;
     int64_t utc;
-    if(!comm_service_regeneration_status(&result))return PRODUCT_REGEN_BLOCKED;
+    if(slot){
+        ha_log_t log;
+        if(!comm_service_maintenance_status(slot,&result,history?&log:NULL))return PRODUCT_REGEN_BLOCKED;
+        if(history){
+            _Static_assert(sizeof history->rows==sizeof log.rows,"Maintenance history size mismatch");
+            history->valid=log.valid;
+            history->mask=log.mask;
+            history->count=log.count;
+            memcpy(history->rows,log.rows,sizeof log.rows);
+        }
+    }else if(!comm_service_regeneration_status(&result))return PRODUCT_REGEN_BLOCKED;
     switch(result.state){
     case COMM_ACTION_QUEUED:case COMM_ACTION_SENT:return PRODUCT_REGEN_PENDING;
     case COMM_ACTION_ACCEPTED:return PRODUCT_REGEN_REQUESTED;
@@ -550,6 +566,12 @@ static product_regen_state_t poll_regeneration(void)
     return result.state==COMM_ACTION_REJECTED?PRODUCT_REGEN_REJECTED:PRODUCT_REGEN_READY;
 }
 
+static product_regen_state_t poll_regeneration(void)
+{
+    return poll_action(0,NULL);
+}
+
+static const product_service_port_t service_port={.submit=submit_service,.poll=poll_action};
 static const product_regen_port_t regen_port={.submit=submit_regeneration,.poll=poll_regeneration};
 #endif
 
@@ -793,6 +815,7 @@ void system_manager_start(void)
     product_ui_bind_main_valve(&valve_port);
 #ifdef CONFIG_HMI_HA_REGENERATION
     product_ui_bind_regeneration(&regen_port);
+    product_ui_bind_maintenance(&service_port);
 #endif
 #ifdef HMI_CABINET_CONTROL
     cabinet_bind_relays(&cabinet_port);

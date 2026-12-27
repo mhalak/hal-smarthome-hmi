@@ -25,7 +25,16 @@ typedef struct {
  * Unavailable in all standard firmware profiles. */
 bool comm_service_action_submit(comm_action_t action, unsigned slot, comm_action_result_t *out);
 bool comm_service_action_status(comm_action_result_t *out);
+typedef struct {
+    uint64_t received;
+    unsigned mask,count;
+    char rows[6][15];
+    bool valid;
+} ha_log_t;
+
 #ifdef CONFIG_HMI_HA_REGENERATION
+bool comm_service_maintenance_status(unsigned slot,comm_action_result_t *out,ha_log_t *history);
+bool comm_service_maintenance_submit(unsigned slot,uint64_t utc_ms);
 /* Separate HA request channel. The composition root supplies trusted UTC. */
 bool comm_service_regeneration_submit(uint64_t utc_ms);
 bool comm_service_regeneration_status(comm_action_result_t *out);
