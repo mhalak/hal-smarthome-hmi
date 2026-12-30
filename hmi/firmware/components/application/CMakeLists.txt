@@ -45,6 +45,21 @@ if(DEFINED HMI_WATER_SETPOINT_BAR AND NOT HMI_WATER_SETPOINT_BAR STREQUAL "")
         "HMI_WATER_SETPOINT_BAR=${HMI_WATER_SETPOINT_BAR}")
 endif()
 
+# Optional first trusted cumulative reading, local YYYYMMDDHHMM:litres.
+if(HMI_WATER_FIRST_READING)
+    if(NOT HMI_WATER_FIRST_READING MATCHES "^([1-9][0-9]+):(0|[1-9][0-9]*)([.][0-9]+)?$")
+        message(FATAL_ERROR "Expected HMI_WATER_FIRST_READING=YYYYMMDDHHMM:litres")
+    endif()
+    set(first_stamp "${CMAKE_MATCH_1}")
+    set(first_litres "${CMAKE_MATCH_2}${CMAKE_MATCH_3}")
+    string(LENGTH "${first_stamp}" stamp_length)
+    if(NOT stamp_length EQUAL 12 OR NOT first_stamp MATCHES "^[0-9]+(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])([01][0-9]|2[0-3])[0-5][0-9]$")
+        message(FATAL_ERROR "Invalid first water meter timestamp")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE
+        "HMI_WATER_FIRST_STAMP=\"${first_stamp}\"" "HMI_WATER_FIRST_LITRES=${first_litres}")
+endif()
+
 # Optional short cartridge labels in physical pipe order.
 foreach(position RANGE 1 3)
     set(key HMI_WATER_FILTER_${position})

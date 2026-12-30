@@ -135,8 +135,10 @@ static void navigation_tick(lv_timer_t *timer)
         hmi_diag_connectivity_t link = {0};
         (void)diagnostics_connectivity(diagnostics_global(), &link);
         level = hmi_wifi_level(level, link.enabled, link.wifi, link.rssi);
-        for (unsigned i = 0; i < VIEW_COUNT; ++i)
+        for (unsigned i = 0; i < VIEW_COUNT; ++i) {
             hmi_view_header_set_connectivity(&connectivity[i], level, link.mqtt);
+            hmi_view_header_set_clock(&connectivity[i], link.utc_ms);
+        }
     }
 }
 

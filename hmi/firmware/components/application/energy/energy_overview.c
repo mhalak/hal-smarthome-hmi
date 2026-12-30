@@ -8,7 +8,7 @@
 #include "energy_icons.inc"
 #include "hmi_view_header.h"
 #include "hmi_panel_geometry.h"
-#include "energy_events.h"
+#include "energy_chart_motion.h"
 #include <stdlib.h>
 #include "energy_overview_model.h"
 #include "energy_phase.h"
@@ -35,10 +35,10 @@ enum {
     C_BAR=0x354150, C_JUNCTION=0xD1DCE6, C_TEXT=0xEEEEEE, C_WHITE=0xFFFFFF,
     C_CAPTION=0xDDDDDD, C_MUTED=0xA9BCCB, C_AXIS=0xB6C1CB, C_UNIT=0x9EAFBD,
     C_ZERO=0x536779, C_FOOTER=0xC2CCD5, C_WARN=0xEDAA53,
-    C_PV=0xEDC35B, C_HOUSE=0x49BDE9, C_GRID=0x65D2A7, C_BATTERY=0xA6A0FA,
+    C_PV=0xFF993E, C_HOUSE=0x65D2A7, C_GRID=0x49BDE9, C_BATTERY=0xA6A0FA,
     /* Source status: offline is red, invalid red, no data a dashed rim. */
     C_OFFLINE=0xFF5858, C_INVALID=0xE5534B, C_DASH=0x6B7C8D,
-    C_INTERRUPTION=0x7E2937, C_AVERAGE=0xA6BFD1,
+    C_INTERRUPTION=0x7E2937, C_AVERAGE=0xFFAB45, C_AVERAGE_BG=0x713105,
     /* Phases L1..L3; the fuse line is red like an exceeded limit. */
     C_L1=0xF08A5D, C_L2=0xE77FB3, C_L3=0xB8D86B, C_FUSE=0xE5534B
 };
@@ -51,8 +51,8 @@ enum {
     FOOT_TOP=CHART_TOP+CHART_H+6, FOOT_H=480-FOOT_TOP, FOOT_TEXT=FOOT_TOP+21
 };
 /* Plot area for all time bases. */
-enum { PLOT_L=52, PLOT_R=772, PLOT_T=CHART_TOP+48, PLOT_B=FOOT_TOP-20 };
-enum { AVG_KEY_X=171, AVG_KEY_W=27 };
+enum { PLOT_L=60, PLOT_R=PLOT_L+EVENT_WIDTH, PLOT_T=CHART_TOP+48, PLOT_B=FOOT_TOP-20 };
+enum { AVG_KEY_X=171, AVG_KEY_W=27, AVG_X=12, AVG_W=PLOT_L-AVG_X-1, AVG_HALF=8 };
 enum { HISTORY_DOT_R=3 };
 /* Top-right card: CONSUMERS in kW, PHASES in A. Phase rows: first row
  * top, row pitch and bar width. */
@@ -84,6 +84,7 @@ static lv_obj_t *legend_pv,*legend_grid,*legend_house;
 static lv_obj_t *bat_value,*bat_caption,*bat_soc;
 static lv_obj_t *house_value,*house_state,*scale[4];
 static lv_obj_t *chart_title,*axis[5],*chart_unit,*fuse_tag,*average_tag;
+static lv_obj_t *average_flag,*average_value;
 static lv_obj_t *foot_pv,*foot_house,*foot_high,*foot_low;
 
 /* ---- drawing primitives (design coordinates) ---------------------------- */
@@ -290,6 +291,9 @@ static energy_flow_phase_t flow_phase;
 static uint32_t painted_phase;
 static bool pulse_pending,tracks_pending,flow_drawn;
 static lv_timer_t *animation_timer;
+static energy_frame_budget_t budget;
+static void chart_tick(uint32_t now);
+static void digit_tick(uint32_t now);
 
 void energy_overview_animate(bool enable)
 {
@@ -298,6 +302,7 @@ void energy_overview_animate(bool enable)
         lv_timer_resume(animation_timer);
     }else{
         lv_timer_pause(animation_timer);
+        budget=(energy_frame_budget_t){0};
         pulse_pending=tracks_pending=flow_drawn=false;
         flow_phase.started=false;
     }
@@ -338,9 +343,14 @@ static void animate_flow(lv_timer_t *timer)
 {
     (void)timer;
     GUI_PERF_COUNT(GUI_PERF_ANIM_CALLBACKS);
-    if(!energy_overview_on_screen()||!flow_active(state.flows))return;
+    if(!energy_overview_on_screen())return;
+    const uint32_t now=lv_tick_get();
+    energy_frame_tick(&budget,now,CONFIG_HMI_ENERGY_ANIMATION_PERIOD_MS);
+    chart_tick(now);
+    digit_tick(now);
+    if(!flow_active(state.flows))return;
     const uint32_t before=flow_phase.phase;
-    const uint32_t next=energy_flow_phase_advance(&flow_phase,lv_tick_get());
+    const uint32_t next=energy_flow_phase_advance(&flow_phase,now);
     if(next==before||tracks_pending)return;
     if(!invalidate_dots(next)){
         invalidate_pulses(&state);
@@ -460,10 +470,10 @@ static void draw_flow(lv_layer_t *l)
     const uint32_t phase=flow_phase.phase;
     flow_drawn=true;
     GUI_PERF_PHASE(phase);
-    cable(l,PV_PATH[0],f.pv,C_PV,0xFFF0AB,0x694621);
-    cable(l,GRID_PATH[0],f.grid,C_GRID,0xB6F9DC,0x1B5148);
+    cable(l,PV_PATH[0],f.pv,C_PV,0xFFD19D,0x694621);
+    cable(l,GRID_PATH[0],f.grid,C_GRID,0xB7EDFF,0x24506C);
     cable(l,BAT_PATH[0],f.battery,C_BATTERY,0xE3DBFF,0x443B70);
-    cable(l,LOAD_PATH[0],f.house,C_HOUSE,0xB7EDFF,0x24506C);
+    cable(l,LOAD_PATH[0],f.house,C_HOUSE,0xB6F9DC,0x1B5148);
     circle(l,JUNCTION,9,C_NODE,flow_active(f)?C_JUNCTION:C_GREY,3);
     circle(l,JUNCTION,3,flow_active(f)?C_HOUSE:C_GREY,0,0);
     path_t paths[4];
@@ -495,12 +505,7 @@ static energy_display_reading_t series_value(const energy_display_hour_t *h,size
     }
 }
 
-static int32_t series_y(size_t which,double value)
-{
-    return which<3?energy_chart_y(value,state.step,PLOT_T,PLOT_B-PLOT_T):
-                   energy_current_y(value,state.amp_step,PLOT_T,PLOT_B-PLOT_T);
-}
-
+static int average_row;
 static EXT_RAM_BSS_ATTR energy_overlay_t overlay;
 static EXT_RAM_BSS_ATTR energy_events_t displayed,details;
 static uint32_t chart_now,chart_span;
@@ -523,88 +528,164 @@ static void draw_interruptions(lv_layer_t *l)
     }
 }
 
+/* A single opaque foreground object covers only the pixels inside its outline.
+ * The ticks below it remain visible and are restored by LVGL when it moves. */
+static void draw_average_flag(lv_event_t *e)
+{
+    lv_area_t box;
+    lv_obj_get_coords(average_flag,&box);
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.bg_color=lv_color_hex(C_AVERAGE_BG);
+    d.bg_opa=LV_OPA_COVER;
+    lv_layer_t *layer=lv_event_get_layer(e);
+    for(int k=-AVG_HALF;k<=AVG_HALF;k++){
+        const int y=box.y1+AVG_HALF+k;
+        const lv_area_t span={box.x1,y,box.x2-abs(k),y};
+        lv_draw_rect(layer,&d,&span);
+    }
+}
+
 /* Anchor the dash pattern to the plot, including on partial refreshes. */
 static void draw_average(lv_layer_t *l)
 {
-    if(!state.average_y)return;
+    if(!average_row)return;
     for(int x=AVG_KEY_X;x<AVG_KEY_X+AVG_KEY_W;x+=10)
-        rect(l,x,LEGEND_Y,6,1,0,C_AVERAGE,LV_OPA_COVER,0,0);
-    if(origin.y1+state.average_y<l->_clip_area.y1||origin.y1+state.average_y>l->_clip_area.y2)return;
-    for(int x=PLOT_L;x<PLOT_R;x+=10)
-        rect(l,x,state.average_y,6,1,0,C_AVERAGE,LV_OPA_COVER,0,0);
+        rect(l,x,LEGEND_Y,7,2,0,C_AVERAGE,LV_OPA_COVER,0,0);
+    if(origin.y1+average_row+1<l->_clip_area.y1||origin.y1+average_row>l->_clip_area.y2)return;
+    for(int x=PLOT_L;x<PLOT_R;x+=12)
+        rect(l,x,average_row,7,2,0,C_AVERAGE,LV_OPA_COVER,0,0);
 }
 
-/* Clip the affected series only. Keep the averages on both sides of the gap. */
-static void event_segment(lv_layer_t *l,pt_t a,pt_t b,unsigned source,uint32_t color)
+/* Cache only the transparent traces in external RAM. One LVGL image per
+ * clip instead of one draw task per pixel. Grid, outage bands, average and
+ * touch coordinates stay in the original coordinate system. */
+enum { PLOT_H=PLOT_B-PLOT_T, PLOT_PAD=2, TRACE_W=EVENT_WIDTH+1, TRACE_H=PLOT_H+1+2*PLOT_PAD };
+typedef struct {
+    float row[3][TRACE_W];
+    float step,average;
+} chart_frame_t;
+static EXT_RAM_BSS_ATTR chart_frame_t start_frame,end_frame,frame;
+static EXT_RAM_BSS_ATTR uint32_t pixels[TRACE_H][TRACE_W];
+static const lv_image_dsc_t traces={
+    .header={.magic=LV_IMAGE_HEADER_MAGIC,.cf=LV_COLOR_FORMAT_ARGB8888,
+             .w=TRACE_W,.h=TRACE_H,.stride=TRACE_W*4},
+    .data_size=sizeof pixels,.data=(const uint8_t *)pixels
+};
+static const uint32_t power_colors[]={C_PV,C_HOUSE,C_GRID};
+static const int legend_x[]={345,479,628};
+static int focus=-1;
+static bool chart_moving;
+static uint32_t chart_start;
+static int chart_first;
+static float scroll_px;
+
+static uint32_t trace_color(int k)
 {
-    for(int x=a.x;x<=b.x;){
-        if(overlay.mask[x-PLOT_L]&(1u<<source)){x++;continue;}
-        int last=x;
-        while(last<b.x&&!(overlay.mask[last+1-PLOT_L]&(1u<<source)))last++;
-        const int dx=b.x-a.x,dy=b.y-a.y;
-        if(last>x)line(l,(pt_t){x,a.y+(x-a.x)*dy/dx},(pt_t){last,a.y+(last-a.x)*dy/dx},color,2);
-        x=last+1;
-    }
+    const uint32_t rgb=unit_mode==ENERGY_UNIT_A?phase_colors[k]:power_colors[k];
+    if(focus<0 || k==focus)return rgb;
+    /* Muted traces remain identifiable even where they cross the gradient. */
+    return ((rgb&0xfcfcfc)>>2)+((C_CARD&0xfcfcfc)>>2)*3;
 }
 
-static void draw_series(lv_layer_t *l,size_t which,uint32_t color)
+static void paint_trace(int k,int first)
 {
-    size_t run=0;                       /* valid points in the current segment */
-    pt_t previous={0,0};
-    const size_t points=state.history_points;
-    for(size_t i=0;i<=points;i++){
-        const energy_display_reading_t r=series_value(i<points?&state.history[i]:NULL,which);
-        if(!energy_display_valid(r)){
-            /* A lone point (e.g. the first minutes after boot) is a dot, not nothing. */
-            if((run==1||(run&&i==points))&&!(overlay.mask[previous.x-PLOT_L]&(1u<<which)))
-                circle(l,previous,HISTORY_DOT_R,color,color,0);
-            run=0;
-            continue;
+    const float *row=frame.row[k];
+    const int source=unit_mode==ENERGY_UNIT_A?k+3:k;
+    const uint32_t color=trace_color(k);
+    const float radius=focus==k?1.45f:focus<0?1.05f:.85f;
+    const int zero=unit_mode==ENERGY_UNIT_A?PLOT_H:2*PLOT_H/3;
+    for(int x=first;x<TRACE_W;x++){
+        const float y=row[x];
+        if(y<0 || (overlay.mask[x]&(1u<<source)))continue;
+        const float a=x>0 && row[x-1]>=0?row[x-1]:y;
+        const float b=x<EVENT_WIDTH && row[x+1]>=0?row[x+1]:y;
+        /* Cover the stroke between adjacent columns even on a steep flank.
+         * Feather the two edge pixels using their fractional coverage. */
+        const float low=y-radius-.5f+.75f*(fminf(y,fminf(a,b))-y);
+        const float high=y+radius+.5f+.75f*(fmaxf(y,fmaxf(a,b))-y);
+        const int from=(int)ceilf(low),to=(int)high;
+        if(focus==k && !overlay.shade[x]){
+            /* Fade to the zero line. Export shades upwards, not to the
+             * bottom of the card. Do not cover the other two traces. */
+            const int sign=y<zero?1:-1;
+            const int edge=sign>0?to+1:from-1;
+            const int distance=(zero-edge)*sign;
+            if(distance>0){
+                const int strength=(72<<8)/(distance+8);
+                for(int j=0;j<distance;j++){
+                    uint32_t *p=&pixels[PLOT_PAD+edge+j*sign][x];
+                    if(!*p)*p=color|((uint32_t)((distance-j)*strength>>8)<<24);
+                }
+            }
         }
-        const pt_t p={energy_chart_x(i,points,PLOT_L,PLOT_R-PLOT_L),series_y(which,r.watts)};
-        if(run)event_segment(l,previous,p,which,color);
-        previous=p;
-        run++;
+        for(int j=from;j<=to;j++){
+            const float coverage=fminf(j-low,high-j);
+            const uint32_t opacity=coverage>=1?255:(uint32_t)(coverage*255);
+            if(opacity)pixels[PLOT_PAD+j][x]=color|(opacity<<24);
+        }
     }
 }
 
-/* Current chart: zero at the bottom, the fuse as a dashed red line. */
-static void draw_current_chart(lv_layer_t *l)
+static void paint_traces(int first)
 {
-    const int32_t legend[]={345,479,628};
-    for(size_t j=0;j<ENERGY_PHASES;j++)
-        line(l,(pt_t){legend[j],LEGEND_Y},(pt_t){legend[j]+24,LEGEND_Y},phase_colors[j],3);
-    for(int32_t k=0;k<4;k++){
-        const int32_t y=PLOT_T+k*(PLOT_B-PLOT_T)/3;
-        line(l,(pt_t){PLOT_L,y},(pt_t){PLOT_R,y},k==3?C_ZERO:C_RIM,1);
+    for(int y=0;y<TRACE_H;y++)memset(&pixels[y][first],0,(TRACE_W-first)*sizeof(uint32_t));
+    for(int k=0;k<3;k++)if(k!=focus)paint_trace(k,first);
+    if(focus>=0)paint_trace(focus,first);
+}
+
+static void draw_traces(lv_layer_t *l)
+{
+    const int left=l->_clip_area.x1-origin.x1-PLOT_L-HISTORY_DOT_R;
+    const int right=l->_clip_area.x2-origin.x1-PLOT_L+HISTORY_DOT_R;
+    if(right<0 || left>EVENT_WIDTH || l->_clip_area.y2<origin.y1+PLOT_T-HISTORY_DOT_R)return;
+    const lv_area_t box={origin.x1+PLOT_L,origin.y1+PLOT_T-PLOT_PAD,
+                         origin.x1+PLOT_R,origin.y1+PLOT_B+PLOT_PAD};
+    lv_draw_image_dsc_t d;
+    lv_draw_image_dsc_init(&d);
+    d.src=&traces;
+    lv_draw_image(l,&d,&box);
+    /* Preserve the original live and single-sample markers. */
+    for(int pass=0;pass<4;pass++){
+        const int k=pass==3?focus:pass;
+        if(k<0 || (pass<3 && k==focus))continue;
+        const float *row=frame.row[k];
+        const unsigned bit=1u<<(unit_mode==ENERGY_UNIT_A?k+3:k);
+        for(int x=left>0?left:0;x<=right && x<TRACE_W;x++){
+            if(row[x]<0 || (overlay.mask[x]&bit))continue;
+            if(x==EVENT_WIDTH || ((x==0 || row[x-1]<0) && row[x+1]<0)){
+                const pt_t p={PLOT_L+x,PLOT_T+(int)(row[x]+.5f)};
+                circle(l,p,HISTORY_DOT_R,trace_color(k),0,0);
+            }
+        }
     }
-    draw_average(l);
-    const int32_t fuse_y=energy_current_y((double)state.fuse_a,state.amp_step,PLOT_T,PLOT_B-PLOT_T);
-    for(int32_t x=PLOT_L;x<PLOT_R;x+=10){
-        const int32_t end=x+6<PLOT_R?x+6:PLOT_R;
-        rect(l,x,fuse_y,end-x,1,0,C_FUSE,LV_OPA_COVER,C_FUSE,0);
-    }
-    for(size_t j=0;j<ENERGY_PHASES;j++)draw_series(l,3+j,phase_colors[j]);
+}
+
+static int fuse_row(unsigned fuse,float step)
+{
+    return PLOT_T+(int)(.5f+PLOT_H*(1-fuse/(3*step)));
 }
 
 static void draw_chart(lv_layer_t *l)
 {
     GUI_PERF_COUNT(GUI_PERF_CHART_BUILDS);
-    if(state.unit==ENERGY_UNIT_A){
-        draw_current_chart(l);
-        return;
+    const bool amps=unit_mode==ENERGY_UNIT_A;
+    const bool valid[]={state.valid_pv,state.valid_house,state.valid_grid};
+    for(int j=0;j<3;j++){
+        const int x=legend_x[j];
+        const uint32_t color=amps || valid[j] || focus==j?trace_color(j):C_MUTED;
+        line(l,(pt_t){x,LEGEND_Y},(pt_t){x+24,LEGEND_Y},color,focus==j?5:3);
     }
-    line(l,(pt_t){345,LEGEND_Y},(pt_t){369,LEGEND_Y},state.valid_pv?C_PV:C_MUTED,3);
-    line(l,(pt_t){479,LEGEND_Y},(pt_t){503,LEGEND_Y},state.valid_house?C_HOUSE:C_MUTED,3);
-    line(l,(pt_t){628,LEGEND_Y},(pt_t){652,LEGEND_Y},state.valid_grid?C_GRID:C_MUTED,3);
     for(int32_t k=0;k<4;k++){
-        const int32_t y=PLOT_T+k*(PLOT_B-PLOT_T)/3;
-        line(l,(pt_t){PLOT_L,y},(pt_t){PLOT_R,y},k==2?C_ZERO:C_RIM,1);
+        const int32_t y=PLOT_T+k*PLOT_H/3;
+        line(l,(pt_t){PLOT_L,y},(pt_t){PLOT_R,y},k==(amps?3:2)?C_ZERO:C_RIM,1);
     }
     draw_average(l);
-    if(bound_pv&&state.solar)draw_series(l,0,C_PV);
-    if(bound_grid)draw_series(l,2,C_GRID);
-    if(bound_house)draw_series(l,1,C_HOUSE);
+    if(amps){
+        const int y=fuse_row(state.fuse_a,frame.step);
+        for(int x=PLOT_L;x<PLOT_R;x+=10)rect(l,x,y,6,1,0,C_FUSE,LV_OPA_COVER,C_FUSE,0);
+    }
+    draw_traces(l);
 }
 
 /* True when a design rectangle meets the area being drawn: the body is drawn
@@ -766,6 +847,55 @@ static void render_branch(lv_obj_t *caption,lv_obj_t *value,lv_obj_t *unit,const
     }
 }
 
+/* Rates and quality are authoritative. Only the text between two valid
+ * readings can move. Never show an import value with an export caption. */
+typedef struct {
+    double shown,from,to;
+    uint32_t start;
+    bool valid,moving;
+} digit_t;
+static digit_t digits[3];
+
+static energy_display_reading_t digit_target(int k,energy_display_reading_t r,bool allow)
+{
+    digit_t *v=&digits[k];
+    const bool live=energy_display_valid(r);
+    const bool move=allow && live && v->valid && v->shown*r.watts>0 &&
+                    fabs(v->shown-r.watts)>=10;
+    if(!move)*v=(digit_t){.shown=r.watts,.to=r.watts,.valid=live};
+    else if(r.watts!=v->to){
+        v->from=v->shown;
+        v->to=r.watts;
+        v->start=budget.last;
+        v->moving=true;
+    }
+    r.watts=v->shown;
+    return r;
+}
+
+static void digit_tick(uint32_t now)
+{
+    for(int k=0;k<3;k++){
+        digit_t *v=&digits[k];
+        if(!v->moving)continue;
+        const float t=energy_frame_ready(&budget) && lv_timer_get_idle()>=20?
+                      energy_curve_ease(now-v->start):1;
+        v->moving=t<1;
+        v->shown=v->moving?v->from+(v->to-v->from)*t:v->to;
+        const energy_display_reading_t r={ENERGY_DISPLAY_VALID,v->shown};
+        if(k==0)render_branch(pv_caption,pv_value,pv_unit,"Solar",r,state.status_pv,true,C_PV,ENERGY_FLOW_IDLE);
+        else if(k==1){
+            char s[32];
+            energy_format_power(s,sizeof s,r);
+            fit_node_power(house_value,s,&lv_font_montserrat_24);
+            set_text(house_value,s,C_WHITE);
+        }else{
+            render_branch(grid_caption,grid_value,grid_unit,lv_label_get_text(grid_caption),
+                          r,state.status_grid,true,C_GRID,state.flows.grid);
+        }
+    }
+}
+
 /* House ring: verified consumers as segments of the measured total. */
 static void render_ring(const energy_display_data_t *d,draw_state_t *n)
 {
@@ -843,7 +973,7 @@ static void render_phases(const energy_display_data_t *d)
     set_text(unit_a,"A",amps?C_WHITE:C_UNIT);
 }
 
-static void render_events(const energy_display_data_t *d)
+static bool render_events(const energy_display_data_t *d)
 {
     static EXT_RAM_BSS_ATTR energy_overlay_t next;
     chart_sources=unit_mode==ENERGY_UNIT_A?56u:
@@ -854,13 +984,14 @@ static void render_events(const energy_display_data_t *d)
     if(d->events)displayed=*d->events;
     else displayed.count=0;
     energy_overlay_build(&next,&displayed,chart_now,chart_span,chart_sources);
-    if(!memcmp(&next,&overlay,sizeof next))return;
+    if(!memcmp(&next,&overlay,sizeof next))return false;
     overlay=next;
     /* A quality mask can hide or reveal an isolated dot at any plot edge.
      * Include the whole footprint drawn by circle(), including aspect correction. */
     const int32_t dot_height=hmi_panel_height(2*HISTORY_DOT_R+1);
     invalidate_design(PLOT_L-HISTORY_DOT_R,PLOT_T-HISTORY_DOT_R,
                       PLOT_R+HISTORY_DOT_R,PLOT_B-HISTORY_DOT_R+dot_height-1);
+    return true;
 }
 
 static void event_time(char *s,uint32_t t)
@@ -922,6 +1053,134 @@ static void chart_click(lv_event_t *event)
     show_detail();
 }
 
+/* Moving labels, the average and the traces all use one clock snapshot. */
+static void show_scale(unsigned fuse)
+{
+    const bool amps=unit_mode==ENERGY_UNIT_A;
+    const float step=amps?frame.step:frame.step/1000;
+    char s[20];
+    for(int i=0;i<4;i++){
+        const float v=((amps?3:2)-i)*step;
+        (void)snprintf(s,sizeof s,v==roundf(v) || fabsf(v)>=100?"%.0f":"%.1f",(double)v);
+        set_text(scale[i],s,C_AXIS);
+    }
+    if(amps){
+        const int y=fuse_row(fuse,frame.step);
+        place_text(fuse_tag,PLOT_R-2,y-3<PLOT_T+10?y+11:y-3,120);
+    }
+}
+
+static void show_average(void)
+{
+    average_row=(int)(frame.average+.5f);
+    if(average_row)set_pos(average_flag,AVG_X,average_row-AVG_HALF-HEADER_H);
+}
+
+static void project_history(const draw_state_t *n)
+{
+    const bool amps=n->unit==ENERGY_UNIT_A;
+    end_frame.step=amps?n->amp_step:n->step;
+    end_frame.average=n->average_y;
+    for(int k=0;k<3;k++){
+        float y[ENERGY_CHART_POINTS];
+        const unsigned source=amps?k+3:k;
+        for(size_t i=0;i<n->history_points;i++){
+            const energy_display_reading_t r=series_value(&n->history[i],source);
+            if(!(chart_sources&(1u<<source)) || !energy_display_valid(r))y[i]=-1;
+            else y[i]=(amps?energy_current_y(r.watts,n->amp_step,0,PLOT_H*256):
+                           energy_chart_y(r.watts,n->step,0,PLOT_H*256))/256.f;
+        }
+        energy_curve_project(end_frame.row[k],y,n->history_points);
+    }
+}
+
+static void chart_tick(uint32_t now)
+{
+    if(!chart_moving)return;
+    const float t=energy_curve_ease(now-chart_start);
+    if(t==1){
+        frame=end_frame;
+        chart_moving=false;
+    }else{
+        /* The projected heights are proportional to 1/step. */
+        frame.step=start_frame.step==end_frame.step?end_frame.step:
+                   1/((1-t)/start_frame.step+t/end_frame.step);
+        frame.average=start_frame.average+(end_frame.average-start_frame.average)*t;
+        for(int k=0;k<3;k++)
+            for(int x=chart_first;x<TRACE_W;x++)
+                frame.row[k][x]=energy_curve_mix(start_frame.row[k],end_frame.row[k],x,scroll_px,t);
+    }
+    if(start_frame.step!=end_frame.step)show_scale(state.fuse_a);
+    const int old=average_row;
+    show_average();
+    if(old!=average_row){
+        invalidate_design(PLOT_L,old,PLOT_R,old+1);
+        invalidate_design(PLOT_L,average_row,PLOT_R,average_row+1);
+    }
+    paint_traces(chart_first);
+    invalidate_design(PLOT_L+chart_first-5,PLOT_T-5,PLOT_R+5,PLOT_B+5);
+}
+
+static void update_chart(const draw_state_t *n,energy_state_diff_t diff,bool continuous,
+                         float dx,bool mask_changed)
+{
+    const bool all=diff.mask&(ENERGY_DIFF_FULL|ENERGY_DIFF_CHART_ALL);
+    if(!all && !(diff.mask&ENERGY_DIFF_CHART_TAIL) && state.average_y==n->average_y &&
+       !(chart_moving && !continuous)){
+        if(mask_changed)paint_traces(0);
+        return;
+    }
+    project_history(n);
+    /* A tangent depends on the next neighbour. Include two segments and
+     * the adjacent antialias column in a last-bucket update. */
+    chart_first=all || chart_moving || dx || diff.first_point<=2?0:
+        energy_chart_x(diff.first_point-2,n->history_points,0,EVENT_WIDTH)-1;
+    const bool animate=continuous && !(diff.mask&ENERGY_DIFF_FULL) &&
+        state.history_points==ENERGY_CHART_POINTS && n->history_points==ENERGY_CHART_POINTS &&
+        state.fuse_a==n->fuse_a && (!!state.average_y==!!n->average_y) &&
+        (frame.step!=end_frame.step || frame.average!=end_frame.average ||
+         memcmp(frame.row,end_frame.row,sizeof frame.row)!=0);
+    if(animate){
+        start_frame=frame;
+        chart_start=budget.last;
+        scroll_px=dx;
+        chart_moving=true;
+        if(mask_changed)paint_traces(0);
+    }else{
+        if(chart_moving)invalidate_design(PLOT_L-5,PLOT_T-5,PLOT_R+5,PLOT_B+5);
+        chart_moving=false;
+        frame=end_frame;
+        show_scale(n->fuse_a);
+        show_average();
+        paint_traces(mask_changed?0:chart_first);
+    }
+}
+
+static void update_legend(const draw_state_t *n)
+{
+    const bool amps=n->unit==ENERGY_UNIT_A;
+    lv_obj_t *labels[]={legend_pv,legend_house,legend_grid};
+    const bool valid[]={n->valid_pv,n->valid_house,n->valid_grid};
+    const char *names[]={"Solar","House","Grid","L1","L2","L3"};
+    for(int k=0;k<3;k++){
+        const uint32_t color=focus==k?trace_color(k):
+            focus<0 && (amps || valid[k])?C_CAPTION:C_MUTED;
+        set_text(labels[k],names[amps?k+3:k],color);
+    }
+}
+
+static void legend_click(lv_event_t *event)
+{
+    product_ui_note_input();
+    const int k=(int)(uintptr_t)lv_event_get_user_data(event);
+    if(!(chart_sources&(1u<<(unit_mode==ENERGY_UNIT_A?k+3:k))))return;
+    focus=focus==k?-1:k;
+    update_legend(&state);
+    paint_traces(0);
+    invalidate_design(340,LEGEND_Y-6,658,LEGEND_Y+6);
+    invalidate_design(PLOT_L-5,PLOT_T-5,PLOT_R+5,PLOT_B+5);
+}
+
 static void render_history(const energy_display_data_t *d,draw_state_t *n)
 {
     n->step=energy_chart_step(d);
@@ -939,34 +1198,22 @@ static void render_history(const energy_display_data_t *d,draw_state_t *n)
     const energy_display_reading_t mean=energy_chart_average(d,amps);
     const bool reference=(amps||bound_house)&&energy_display_valid(mean);
     show(average_tag,reference);
+    show(average_flag,reference);
     if(reference){
         char caption[32];
         n->average_y=amps?energy_current_y(mean.watts,n->amp_step,PLOT_T,PLOT_B-PLOT_T):
                           energy_chart_y(mean.watts,n->step,PLOT_T,PLOT_B-PLOT_T);
-        if(amps)(void)snprintf(caption,sizeof caption,"Phase AVG %.1f A",mean.watts);
-        else (void)snprintf(caption,sizeof caption,"House AVG %.2f kW",mean.watts/1000.0);
-        set_text(average_tag,caption,C_AVERAGE);
-    }
-    const int32_t kw=n->step/1000,a=n->amp_step;
-    char s[16];
-    const int32_t values[]={2*kw,kw,0,-kw},currents[]={3*a,2*a,a,0};
-    for(size_t i=0;i<4;i++){
-        (void)snprintf(s,sizeof s,"%ld",(long)(amps?currents[i]:values[i]));
-        set_text(scale[i],s,C_AXIS);
+        set_text(average_tag,amps?"Phase AVG":"House AVG",C_AVERAGE);
+        (void)snprintf(caption,sizeof caption,"%.2f",amps?mean.watts:mean.watts/1000.0);
+        set_text(average_value,caption,C_AVERAGE);
     }
     set_text(chart_unit,amps?"A":"kW",C_UNIT);
-    /* In A the legend names the phases; Solar's slot is L1 even without PV. */
-    set_text(legend_pv,amps?"L1":"Solar",amps||n->valid_pv?C_CAPTION:C_MUTED);
-    set_text(legend_house,amps?"L2":"House",amps||n->valid_house?C_CAPTION:C_MUTED);
-    set_text(legend_grid,amps?"L3":"Grid",amps||n->valid_grid?C_CAPTION:C_MUTED);
-
+    update_legend(n);
     show(fuse_tag,amps);
     if(amps){
+        char s[16];
         (void)snprintf(s,sizeof s,"FUSE %u A",(unsigned)n->fuse_a);
         set_text(fuse_tag,s,C_FUSE);
-        const int32_t y=energy_current_y((double)n->fuse_a,a,PLOT_T,PLOT_B-PLOT_T);
-        /* Above the line, or below it when the fuse is at the top of the chart. */
-        place_text(fuse_tag,PLOT_R-2,y-3<PLOT_T+10?y+11:y-3,120);
     }
 }
 
@@ -1008,18 +1255,22 @@ static int32_t average_band(int32_t y)
     return y?y-(y-1)%AVERAGE_BAND_HEIGHT:0;
 }
 
-static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
+static void invalidate_changes(const draw_state_t *old,const draw_state_t *now,
+                               bool continuous,float dx,bool mask_changed,bool sources_changed)
 {
-    const energy_state_diff_t diff=state_valid?energy_draw_state_diff(old,now):
+    energy_state_diff_t diff=state_valid?energy_draw_state_diff(old,now):
         (energy_state_diff_t){.mask=ENERGY_DIFF_FULL};
+    if(sources_changed)diff.mask|=ENERGY_DIFF_CHART_ALL;
+    update_chart(now,diff,continuous,dx,mask_changed);
     /* Refresh the bands around the old and new mean.
      * If both rows fall in one band, request it just once. */
     if(!(diff.mask&(ENERGY_DIFF_FULL|ENERGY_DIFF_CHART_ALL))&&old->average_y!=now->average_y){
         const int32_t a=average_band(old->average_y),b=average_band(now->average_y);
-        if(a)invalidate_design(PLOT_L,a,PLOT_R,a+AVERAGE_BAND_HEIGHT-1);
-        if(b&&b!=a)invalidate_design(PLOT_L,b,PLOT_R,b+AVERAGE_BAND_HEIGHT-1);
+        /* Include the second row of a dash starting on the band boundary. */
+        if(a)invalidate_design(PLOT_L,a,PLOT_R,a+AVERAGE_BAND_HEIGHT);
+        if(b&&b!=a)invalidate_design(PLOT_L,b,PLOT_R,b+AVERAGE_BAND_HEIGHT);
         if(!old->average_y||!now->average_y)
-            invalidate_design(AVG_KEY_X,LEGEND_Y,AVG_KEY_X+AVG_KEY_W,LEGEND_Y);
+            invalidate_design(AVG_KEY_X,LEGEND_Y,AVG_KEY_X+AVG_KEY_W,LEGEND_Y+1);
     }
     if(!diff.mask)return;
     if(diff.mask&ENERGY_DIFF_FULL){
@@ -1072,7 +1323,7 @@ static void invalidate_changes(const draw_state_t *old,const draw_state_t *now)
     }else if(diff.mask&ENERGY_DIFF_CHART_TAIL){
         /* Only the data area moves. The title, legend and average label
          * invalidate separately. Include the incoming segment and its edges. */
-        const size_t from=diff.first_point?diff.first_point-1:0;
+        const size_t from=diff.first_point>2?diff.first_point-2:0;
         invalidate_design(energy_chart_x(from,now->history_points,PLOT_L,PLOT_R-PLOT_L)-6,
                           PLOT_T-6,CHART_X2,PLOT_B+6);
     }
@@ -1133,15 +1384,29 @@ void energy_overview_render(const energy_display_data_t *d)
                      n.flows.grid==ENERGY_FLOW_TO_BUS?"Grid import":"Grid";
     const char *battery=n.flows.battery==ENERGY_FLOW_FROM_BUS?"Charging":
                         n.flows.battery==ENERGY_FLOW_TO_BUS?"Discharging":n.valid_battery?"Battery idle":"Battery";
-    render_branch(pv_caption,pv_value,pv_unit,"Solar",d->pv,n.status_pv,n.solar,d->delayed?C_WARN:C_PV,ENERGY_FLOW_IDLE);
-    render_branch(grid_caption,grid_value,grid_unit,grid,d->grid,n.status_grid,true,d->delayed?C_WARN:C_GRID,n.flows.grid);
+    const uint32_t before=chart_now;
+    const unsigned sources=chart_sources;
+    const uint32_t span=chart_span;
+    const bool utc=chart_utc;
+    const bool mask_changed=render_events(d);
+    const bool same_view=chart_sources==sources && span==chart_span && utc==chart_utc;
+    if(sources!=chart_sources)focus=-1;
+    const bool continuous=same_view && budget.sampled && before && chart_now>=before &&
+                          chart_now-before<=2 && energy_overview_on_screen() && !d->delayed;
+    const float dx=continuous?energy_curve_scroll(before,chart_now,chart_span):0;
+    const bool numbers=continuous && !dx && energy_frame_ready(&budget) && lv_timer_get_idle()>=20;
+    const energy_display_reading_t pv=digit_target(0,d->pv,numbers);
+    const energy_display_reading_t house=digit_target(1,d->house,numbers);
+    const energy_display_reading_t exchange=digit_target(2,d->grid,numbers && n.flows.grid==state.flows.grid);
+    render_branch(pv_caption,pv_value,pv_unit,"Solar",pv,n.status_pv,n.solar,d->delayed?C_WARN:C_PV,ENERGY_FLOW_IDLE);
+    render_branch(grid_caption,grid_value,grid_unit,grid,exchange,n.status_grid,true,d->delayed?C_WARN:C_GRID,n.flows.grid);
     render_branch(bat_caption,bat_value,bat_unit,battery,d->battery,n.status_battery,n.battery,d->delayed?C_WARN:C_BATTERY,n.flows.battery);
 
     char s[48];
     if(n.soc>=0)(void)snprintf(s,sizeof s,"%d%%",n.soc);
     else (void)snprintf(s,sizeof s,"--");
     set_text(bat_soc,s,n.soc>=0?C_WHITE:C_MUTED);
-    energy_format_power(s,sizeof s,d->house);
+    energy_format_power(s,sizeof s,house);
     fit_node_power(house_value,s,&lv_font_montserrat_24);
     set_text(house_value,s,n.valid_house?(d->delayed?C_WARN:C_WHITE):C_MUTED);
     set_text(house_state,energy_source_word((energy_source_status_t)n.status_house),
@@ -1160,10 +1425,9 @@ void energy_overview_render(const energy_display_data_t *d)
     render_counter(foot_high,"VT",d->tariff_high,C_FOOTER);
     render_counter(foot_low,"NT",d->tariff_low,C_FOOTER);
     render_history(d,&n);
-    render_events(d);
     show(sim_label,d->simulated);
 
-    invalidate_changes(&state,&n);
+    invalidate_changes(&state,&n,continuous,dx,mask_changed,sources!=chart_sources);
     state=n;
     state_valid=true;
 }
@@ -1312,18 +1576,24 @@ void energy_overview_create(lv_obj_t *parent)
 
     /* Chart labels follow the time base; lines and grid are drawn in draw_chart(). */
     chart_title=text(body,energy_span_title(ENERGY_SPAN_24H),C_TEXT,f18,23,CHART_TOP+24,left,145);
-    average_tag=text(body,"",C_AVERAGE,f12,AVG_KEY_X+AVG_KEY_W+7,LEGEND_Y+4,left,137);
+    average_tag=text(body,"",C_AVERAGE,f14,AVG_KEY_X+AVG_KEY_W+7,LEGEND_Y+4,left,137);
     show(average_tag,false);
     legend_pv=text(body,"Solar",C_CAPTION,f14,376,LEGEND_Y+4,left,70);
     legend_house=text(body,"House",C_CAPTION,f14,510,LEGEND_Y+4,left,70);
     legend_grid=text(body,"Grid",C_CAPTION,f14,659,LEGEND_Y+4,left,70);
-    chart_unit=text(body,"kW",C_UNIT,f10,23,PLOT_T-7,left,30);
+    chart_unit=text(body,"kW",C_UNIT,f10,PLOT_L-23,PLOT_T-10,left,30);
     fuse_tag=text(body,"",C_FUSE,f8,PLOT_R-2,PLOT_T,right,120);
     show(fuse_tag,false);
-    for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f10,43,PLOT_T+4+(PLOT_B-PLOT_T)*(int32_t)i/3,right,40);
+    for(size_t i=0;i<4;i++)scale[i]=text(body,"",C_AXIS,f14,PLOT_L-7,PLOT_T+5+(PLOT_B-PLOT_T)*(int32_t)i/3,right,40);
     for(size_t i=0;i<5;i++)
-        axis[i]=text(body,energy_span_label(ENERGY_SPAN_24H,i),C_AXIS,f10,PLOT_L+180*(int32_t)i,PLOT_B+10,
+        axis[i]=text(body,energy_span_label(ENERGY_SPAN_24H,i),C_AXIS,f10,PLOT_L+EVENT_WIDTH*(int32_t)i/4,PLOT_B+10,
                      i==0?left:i==4?right:mid,44);
+
+    /* Created after both axes so the entire flag, including the tip, is on top. */
+    average_flag=plain(body,AVG_X,PLOT_T-AVG_HALF-HEADER_H,AVG_W,2*AVG_HALF+1);
+    lv_obj_add_event_cb(average_flag,draw_average_flag,LV_EVENT_DRAW_MAIN,NULL);
+    average_value=text(average_flag,"",C_AVERAGE,f12,19,AVG_HALF+5,mid,38);
+    show(average_flag,false);
 
     /* Footer day counters. */
     foot_pv=text(body,"",C_PV,f14,14,FOOT_TEXT,left,190);
@@ -1344,6 +1614,12 @@ void energy_overview_create(lv_obj_t *parent)
     lv_obj_add_event_cb(base,cycle_span,LV_EVENT_CLICKED,NULL);
 #endif
 
+    for(int k=0;k<3;k++){
+        lv_obj_t *key=plain(body,legend_x[k]-12,CHART_TOP-HEADER_H,118,43);
+        lv_obj_add_flag(key,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(key,legend_click,LV_EVENT_CLICKED,(void *)(uintptr_t)k);
+    }
+    focus=-1;
     memset(&overlay,0,sizeof overlay);
     lv_obj_t *hit=plain(body,PLOT_L,PLOT_T-HEADER_H,EVENT_WIDTH+1,PLOT_B-PLOT_T+1);
     lv_obj_add_flag(hit,LV_OBJ_FLAG_CLICKABLE);

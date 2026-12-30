@@ -1,9 +1,14 @@
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "hmi_view_header.h"
 #include "hmi_panel_geometry.h"
 #include <stdbool.h>
+#include <time.h>
 
 /* Use the existing dashboard face for mode and connection status. */
 LV_FONT_DECLARE(hmi_roboto_12)
+LV_FONT_DECLARE(hmi_roboto_18)
 
 /* Geometry from the 800 x 480 reference artwork. Touch targets stay at
  * least 36 x 43 px although the glyphs are small. */
@@ -116,14 +121,45 @@ static void draw_wifi(lv_event_t *event)
     }
 }
 
+/* Europe/Zagreb uses CET and CEST. The EU transitions are at 01:00 UTC
+ * on the last Sundays of March and October. Keep history and logs in UTC. */
+static bool zagreb_summer_time(const struct tm *utc)
+{
+    if (utc->tm_mon != 2 && utc->tm_mon != 9)
+        return utc->tm_mon > 2 && utc->tm_mon < 9;
+    const int sunday = utc->tm_mday - utc->tm_wday;
+    const bool switched = sunday >= 25 && (utc->tm_wday != 0 || utc->tm_hour >= 1);
+    return utc->tm_mon == 2 ? switched : !switched;
+}
+
+void hmi_view_header_set_clock(hmi_view_header_connectivity_t *s, int64_t utc_ms)
+{
+    const int64_t minute = utc_ms > 0 ? utc_ms / 60000 : -1;
+    if (!s || !s->clock || s->utc_minute == minute) return;
+    s->utc_minute = minute;
+    const time_t stamp = (time_t)(utc_ms / 1000);
+    struct tm utc;
+#ifdef _WIN32
+    const bool valid = minute >= 0 && gmtime_s(&utc, &stamp) == 0;
+#else
+    const bool valid = minute >= 0 && gmtime_r(&stamp, &utc) != NULL;
+#endif
+    if (!valid) {
+        lv_label_set_text(s->clock, "--:--");
+        return;
+    }
+    const int hour = (utc.tm_hour + (zagreb_summer_time(&utc) ? 2 : 1)) % 24;
+    lv_label_set_text_fmt(s->clock, "%02d:%02d", hour, utc.tm_min);
+}
+
 void hmi_view_header_set_age(hmi_view_header_connectivity_t *s,unsigned seconds)
 {
     if(!s || !s->age || seconds==s->age_seconds)return;
     s->age_seconds=seconds;
     const bool warning=seconds>=15;
     const bool offline=seconds>60;
-    const int32_t line=lv_font_get_line_height(&lv_font_montserrat_12);
-    lv_obj_set_y(s->mqtt,warning?4:(HMI_VIEW_HEADER_HEIGHT-line)/2);
+    lv_obj_set_y(s->wifi,warning?2:(HMI_VIEW_HEADER_HEIGHT-22)/2);
+    lv_obj_set_y(s->mqtt,warning?-1:(HMI_VIEW_HEADER_HEIGHT-28)/2);
     show_when(s->age,warning);
     if(!warning)return;
     lv_obj_set_style_text_color(s->age,lv_color_hex(offline?0xFF5858:0xFFB547),0);
@@ -161,17 +197,25 @@ lv_obj_t *hmi_view_header_create(lv_obj_t *view, const char *title, unsigned pag
             lv_obj_remove_style_all(wifi);
             lv_obj_remove_flag(wifi, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
             lv_obj_set_size(wifi, 26, 22);
-            lv_obj_set_pos(wifi, 50, (HMI_VIEW_HEADER_HEIGHT - 22) / 2);
+            lv_obj_set_pos(wifi, 46, (HMI_VIEW_HEADER_HEIGHT - 22) / 2);
             lv_obj_add_flag(wifi, LV_OBJ_FLAG_HIDDEN);
             actions->connectivity->wifi = wifi;
             actions->connectivity->level = HMI_WIFI_HIDDEN;
             lv_obj_add_event_cb(wifi, draw_wifi, LV_EVENT_DRAW_MAIN, actions->connectivity);
-            actions->connectivity->mqtt = header_label(header, LV_SYMBOL_REFRESH " MQTT", ONLINE, &hmi_roboto_12, 80);
-            actions->connectivity->age=header_label(header,"",DIM,&lv_font_montserrat_12,80);
-            actions->connectivity->age_seconds=0;
-            lv_obj_set_y(actions->connectivity->age,23);
-            show_when(actions->connectivity->age,false);
-            hmi_view_header_set_connectivity(actions->connectivity, HMI_WIFI_HIDDEN, false);
+            hmi_view_header_connectivity_t *s = actions->connectivity;
+            s->mqtt = illustration(header, &mqttBadge);
+            lv_obj_set_pos(s->mqtt, 75, (HMI_VIEW_HEADER_HEIGHT - 28) / 2);
+            s->age = header_label(header, "", DIM, &hmi_roboto_12, TOUCH);
+            s->age_seconds = 0;
+            lv_obj_set_width(s->age, 58);
+            lv_obj_set_y(s->age, 27);
+            lv_obj_set_style_text_align(s->age, LV_TEXT_ALIGN_CENTER, 0);
+            show_when(s->age, false);
+            s->clock = header_label(header, "--:--", TEXT, &hmi_roboto_18, 102);
+            s->utc_minute = -1;
+            lv_obj_set_width(s->clock, 56);
+            lv_obj_set_style_text_align(s->clock, LV_TEXT_ALIGN_CENTER, 0);
+            hmi_view_header_set_connectivity(s, HMI_WIFI_HIDDEN, false);
         }
         const int32_t slot = 80;
         const int32_t start = (800 - slot * (int32_t)page_count) / 2;

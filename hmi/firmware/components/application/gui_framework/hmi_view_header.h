@@ -13,7 +13,8 @@ extern "C" {
 enum { HMI_VIEW_HEADER_HEIGHT = 43 };
 
 typedef struct {
-    lv_obj_t *wifi, *mqtt, *age;
+    lv_obj_t *wifi, *mqtt, *age, *clock;
+    int64_t utc_minute;
     unsigned age_seconds;
     hmi_wifi_level_t level;
 } hmi_view_header_connectivity_t;
@@ -36,6 +37,7 @@ typedef struct {
 
 /* Age is separate from network connectivity. Zero is normal, >60 is offline. */
 void hmi_view_header_set_age(hmi_view_header_connectivity_t *status,unsigned seconds);
+void hmi_view_header_set_clock(hmi_view_header_connectivity_t *status,int64_t utc_ms);
 void hmi_view_header_set_connectivity(hmi_view_header_connectivity_t *status, hmi_wifi_level_t level, bool mqtt);
 
 /* Returns the mode label so the caller can show AUTO or MANUAL. */

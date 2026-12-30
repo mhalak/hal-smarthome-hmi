@@ -127,6 +127,10 @@
           "state": "IMPLEMENTED"
         },
         {
+          "name": "hmi_view_header_set_clock",
+          "state": "IMPLEMENTED"
+        },
+        {
           "name": "hmi_popup_create",
           "state": "IMPLEMENTED"
         },

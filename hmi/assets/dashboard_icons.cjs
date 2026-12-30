@@ -132,6 +132,14 @@ for(const [name,draw] of Object.entries({energyBadge,waterBadge,heatingBadge,vrf
  const heightScale = name === 'settingsBadge' ? 0.9 : 0.84
  nav+=image(name,draw(),24,24,`${heightScale*448/480} ${heightScale}`)
 }
+// MQTT mark from the supplied reference. Render the negative space in white
+// for contrast on the dark header. The mint dot retains the connected colour.
+const mqttMark='<clipPath id="tile">'+box(-11,-11,22,22,white,2)+'</clipPath>'
+ +'<g clip-path="url(#tile)">'+box(-11,-11,22,22,'#fff',2)
+ +dot(-11,11,9.7,'#660066')
+ +[14.9,21.8,28.7].map(r=>dot(-11,11,r,'none','#660066',3.6)).join('')+'</g>'
+ +dot(9,9,3.8,mint,strip,1.5)
+nav+=image('mqttBadge',mqttMark,26,28,'0.933333 1')
 save('gui_framework/dashboard_icons.inc',nav)
 let flow=''
 for(const [name,draw,c,w,h,k] of [['panel',pv,gold,58,68,.76],['pylon',grid,mint,56,66,.82],
