@@ -3,6 +3,11 @@
 #include "energy_presenter.h"
 #include <stdio.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "esp_attr.h"
+#else
+#define EXT_RAM_BSS_ATTR
+#endif
 
 /* Production mapping order; currents are in A, powers in W, day counters and tariff
  * registers in kWh, state of charge in %. */
@@ -41,16 +46,15 @@ static energy_display_reading_t reading(const gmr_sample_t *s,uint64_t now,bool 
 /* The consumer list of the energy update message (#104): slot k holds
  * "energy.consumer_<k>_name" (TEXT) and "energy.consumer_<k>_power" (W), in list order.
  * The returned list borrows this storage until the next read (one reader: the GUI). */
-enum { CONSUMER_SLOTS=8 };
+enum { CONSUMER_SLOTS=8, CONSUMER_FIELDS=2*CONSUMER_SLOTS };
 static char consumer_names[CONSUMER_SLOTS][GMR_TEXT_CAP];
 static energy_display_consumer_t consumer_list[CONSUMER_SLOTS];
 
-static void read_consumers(gmr_t *r,uint64_t now,uint64_t revision,energy_display_data_t *out)
+static bool resolve_consumers(gmr_t *r,gmr_handle_t *handles,energy_display_data_t *out)
 {
-    gmr_handle_t handles[2*CONSUMER_SLOTS];
     size_t present=0;
-    bool invalid=false,stale=false;
-    for(size_t i=0;i<2*CONSUMER_SLOTS;i++){
+    bool invalid=false;
+    for(size_t i=0;i<CONSUMER_FIELDS;i++){
         char name[GMR_NAME_CAP];
         const bool power=i%2!=0;
         snprintf(name,sizeof name,"energy.consumer_%u_%s",(unsigned)(i/2+1),power?"power":"name");
@@ -61,10 +65,14 @@ static void read_consumers(gmr_t *r,uint64_t now,uint64_t revision,energy_displa
         if(found!=GMR_OK||gmr_describe(r,GMR_LOCAL,handles[i],&d)!=GMR_OK||strcmp(d.name,name)||
            (power?(d.type!=GMR_F64||strcmp(d.unit,"W")):d.type!=GMR_TEXT))invalid=true;
     }
-    if(!present)return;                                     /* no consumer source: nothing to explain */
-    if(invalid||present!=2*CONSUMER_SLOTS){out->consumers_state=ENERGY_DISPLAY_INVALID;return;}
-    static gmr_sample_t s[2*CONSUMER_SLOTS];                /* one reader; off the GUI task stack */
-    if(gmr_read_batch_fenced(r,GMR_LOCAL,handles,2*CONSUMER_SLOTS,now,revision,s,NULL)!=GMR_OK)return;
+    if(!present)return false;                               /* no consumer source */
+    if(invalid||present!=CONSUMER_FIELDS){out->consumers_state=ENERGY_DISPLAY_INVALID;return false;}
+    return true;
+}
+
+static void present_consumers(const gmr_sample_t *s,uint64_t now,energy_display_data_t *out)
+{
+    bool invalid=false,stale=false;
     const double ceiling_ms=energy_presenter_config(0).stale_after_s*1000.0;
     size_t n=0;
     for(size_t k=0;k<CONSUMER_SLOTS;k++){
@@ -108,7 +116,7 @@ void energy_gmr_read(gmr_t *r,uint64_t now,energy_display_data_t *out)
         &result.phase_current[0],&result.phase_current[1],&result.phase_current[2],
         &result.phase_power[0],&result.phase_power[1],&result.phase_power[2],
         &quantities[0],&quantities[1],&quantities[2],&quantities[3],&result.battery,&quantities[5]};
-    gmr_handle_t handles[ENTITY_COUNT];
+    gmr_handle_t handles[ENTITY_COUNT+CONSUMER_FIELDS];
     size_t index[ENTITY_COUNT],count=0;
     for(size_t i=0;i<ENTITY_COUNT;i++){
         gmr_handle_t h=0;
@@ -124,9 +132,14 @@ void energy_gmr_read(gmr_t *r,uint64_t now,energy_display_data_t *out)
         }
         handles[count]=h;index[count++]=i;
     }
-    gmr_sample_t samples[ENTITY_COUNT];
+    /* A revision fence protects descriptors, not value generations. Copy all
+     * values under one registry lock, then present the private copy. Even an
+     * empty batch checks the revision. Keep scratch off the GUI stack. */
+    const bool consumers=resolve_consumers(r,handles+count,&result);
+    const size_t total=count+(consumers?CONSUMER_FIELDS:0);
+    static EXT_RAM_BSS_ATTR gmr_sample_t samples[ENTITY_COUNT+CONSUMER_FIELDS];
+    if(gmr_read_batch_fenced(r,GMR_LOCAL,handles,total,now,v.revision,samples,NULL)!=GMR_OK)return;
     if(count){
-        if(gmr_read_batch_fenced(r,GMR_LOCAL,handles,count,now,v.revision,samples,NULL)!=GMR_OK)return;
         bool invalid=false,stale=false;
         for(size_t i=0;i<count;i++){
             energy_display_reading_t *field=dest[index[i]];
@@ -139,11 +152,8 @@ void energy_gmr_read(gmr_t *r,uint64_t now,energy_display_data_t *out)
             if(field->state==ENERGY_DISPLAY_STALE)stale=true;
         }
         result.expired=stale && !invalid && !result.has_sample;
-    }else{
-        gmr_versions_t after;
-        if(gmr_versions(r,&after)!=GMR_OK||after.revision!=v.revision)return;
     }
-    read_consumers(r,now,v.revision,&result);
+    if(consumers)present_consumers(samples+count,now,&result);
     result.pv_today=quantity(quantities[0]);
     result.house_today=quantity(quantities[1]);
     result.tariff_high=quantity(quantities[2]);

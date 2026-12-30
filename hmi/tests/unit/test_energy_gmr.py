@@ -53,6 +53,67 @@ static gmr_t *consumer_registry(const char *power_unit)
     }
     return r;
 }
+/* Inject a producer commit at a deterministic point, after the registry
+ * releases the reader's lock. Only energy_gmr.c calls this test wrapper. */
+static bool publish_after_read,register_before_read;
+static unsigned batches;
+static void publish_pair(gmr_t *r,double watts,uint64_t t)
+{
+    gmr_update_t pair[2]={0};
+    pair[0].handle=3;  /* House */
+    pair[1].handle=17; /* Consumer 1 */
+    for(size_t i=0;i<2;i++){
+        pair[i].sample.quality=GMR_VALID;
+        pair[i].sample.type=GMR_F64;
+        pair[i].sample.received_ms=t;
+        pair[i].sample.value.f64=watts;
+    }
+    assert(gmr_write_batch(r,GMR_TRANSPORT,pair,2)==GMR_OK);
+}
+gmr_result_t test_read_batch(gmr_t *r,gmr_actor_t actor,const gmr_handle_t *handles,size_t count,
+                             uint64_t now,uint64_t revision,gmr_sample_t *out,gmr_versions_t *versions)
+{
+    if(register_before_read){
+        register_before_read=false;
+        reg(r,"energy.grid_power",2,"W");
+    }
+    batches++;
+    const gmr_result_t result=gmr_read_batch_fenced(r,actor,handles,count,now,revision,out,versions);
+    if(publish_after_read){
+        publish_after_read=false;
+        publish_pair(r,2000,now);
+    }
+    return result;
+}
+static void coherent_snapshot(void)
+{
+    gmr_t *r=consumer_registry("W");
+    write_text(r,16,GMR_VALID,"Pump",1000);
+    publish_pair(r,1000,1000);
+    energy_display_data_t d;
+    batches=0;
+    publish_after_read=true;
+    energy_gmr_read(r,1100,&d);
+    assert(d.consumer_count==1&&d.house.watts==1000&&d.consumers[0].power.watts==1000);
+    assert(!publish_after_read&&batches==1&&d.received_ms==1000);
+    energy_gmr_read(r,1100,&d);
+    assert(d.consumer_count==1&&d.house.watts==2000&&d.consumers[0].power.watts==2000);
+    assert(d.received_ms==1100);
+    /* A descriptor change before the copy must discard the entire view. */
+    register_before_read=true;
+    energy_gmr_read(r,1200,&d);
+    assert(!register_before_read&&!d.has_sample&&d.house.state==ENERGY_DISPLAY_MISSING);
+    assert(!d.consumers&&d.consumer_count==0&&d.consumers_state==ENERGY_DISPLAY_MISSING);
+    write(r,2,GMR_VALID,-100,1200);
+    energy_gmr_read(r,1200,&d);
+    assert(d.grid.watts==-100&&d.house.watts==2000&&d.consumer_count==1);
+    /* A shorter list must not expose consumers from the previous copy. */
+    write_text(r,16,GMR_MISSING,NULL,1300);
+    energy_gmr_read(r,1300,&d);
+    assert(!d.consumers&&!d.consumer_count&&d.consumers_state==ENERGY_DISPLAY_MISSING);
+    assert(d.house.watts==2000&&d.received_ms==1200);
+    gmr_destroy(r);
+}
 static void consumers(void)
 {
     const uint64_t t=1000;
@@ -88,9 +149,17 @@ static void consumers(void)
     gmr_destroy(r);
     /* A slot with the wrong descriptor makes the list invalid. */
     r=consumer_registry("kW");
+    write(r,3,GMR_VALID,1200,t);
     write_text(r,16,GMR_VALID,"Heat pump",t);write(r,17,GMR_VALID,1200,t);
     energy_gmr_read(r,t,&d);
-    assert(d.consumer_count==0&&d.consumers_state==ENERGY_DISPLAY_INVALID);
+    assert(d.house.watts==1200&&d.consumer_count==0&&d.consumers_state==ENERGY_DISPLAY_INVALID);
+    gmr_destroy(r);
+    /* An incomplete descriptor set must not hide valid scalar data. */
+    r=gmr_create(16);assert(r);
+    reg(r,"energy.house_power",3,"W");reg_text(r,"energy.consumer_1_name",16);
+    write(r,3,GMR_VALID,0,t);
+    energy_gmr_read(r,t,&d);
+    assert(d.has_sample&&d.house.watts==0&&!d.consumers&&d.consumers_state==ENERGY_DISPLAY_INVALID);
     gmr_destroy(r);
 }
 int main(void)
@@ -187,6 +256,7 @@ int main(void)
     assert(gmr_write(r,GMR_TRANSPORT,1,&s)==GMR_DENIED);
     gmr_destroy(r);
     consumers();
+    coherent_snapshot();
 }
 """
         with tempfile.TemporaryDirectory() as tmp:
@@ -197,7 +267,8 @@ int main(void)
             objs=[]
             for f in [src,ENERGY/"energy_gmr.c",ENERGY/"energy_gmr_bench.c",ENERGY/"energy_bench_scenarios.c"]:
                 obj=p/(f.stem+".o");objs.append(str(obj))
-                subprocess.run(cc+["-std=c99","-Wall","-Wextra","-Werror","-pedantic"]+inc+["-c",str(f),"-o",str(obj)],check=True)
+                hook=["-Dgmr_read_batch_fenced=test_read_batch"] if f.name=="energy_gmr.c" else []
+                subprocess.run(cc+["-std=c99","-Wall","-Wextra","-Werror","-pedantic"]+hook+inc+["-c",str(f),"-o",str(obj)],check=True)
             exe=p/("test.exe" if os.name=="nt" else "test")
             subprocess.run(cxx+["-std=c++17","-Wall","-Wextra","-Werror","-pedantic","-pthread","-fno-exceptions","-fno-rtti"]+inc+
                 [str(GMR/"src/gmr.cpp")]+objs+["-lm","-o",str(exe)],check=True)
