@@ -1,6 +1,12 @@
 #include "hmi_settings_store.h"
 #include "nvs.h"
 #include "nvs_flash.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+#include "hmi_timeline.h"
+#endif
 
 static bool initialized;
 static const char *const ns="hmi_ui";
@@ -30,8 +36,14 @@ bool hmi_settings_save(void *context,hmi_settings_t value)
     if(!initialized || !hmi_settings_valid(value))return false;
     nvs_handle_t handle;
     if(nvs_open(ns,NVS_READWRITE,&handle)!=ESP_OK)return false;
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    const uint64_t start=hmi_timeline_begin();
+#endif
     esp_err_t err=nvs_set_u64(handle,key,hmi_settings_pack(value));
     if(err==ESP_OK)err=nvs_commit(handle);
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    hmi_timeline_span(HMI_EVT_UI,start,sizeof(uint64_t),err==ESP_OK);
+#endif
     nvs_close(handle);
     return err==ESP_OK;
 }

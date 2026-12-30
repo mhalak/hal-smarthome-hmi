@@ -2,6 +2,12 @@
 #include "nvs.h"
 #include "nvs_flash.h"
 #include <stdbool.h>
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+#include "hmi_timeline.h"
+#endif
 
 static hmi_storage_result_t map_read_error(esp_err_t err)
 {
@@ -54,8 +60,16 @@ static hmi_storage_result_t commit_record(void *context,const char *ns,const cha
 {
     nvs_handle_t handle;
     if(open_record(context,ns,NVS_READWRITE,&handle)!=ESP_OK)return HMI_STORAGE_UNAVAILABLE;
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    const uint64_t start=hmi_timeline_begin();
+#endif
     esp_err_t err=nvs_set_blob(handle,key,data,size);
     if(err==ESP_OK)err=nvs_commit(handle);
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    const dedicated_partition_t *part=context;
+    const hmi_event_kind_t kind=!part?HMI_EVT_RECORD:part->erasable?HMI_EVT_HISTORY:HMI_EVT_CONFIG;
+    hmi_timeline_span(kind,start,size,err==ESP_OK);
+#endif
     nvs_close(handle);
     /* Once a write was attempted, do not claim rollback on an error. */
     return err==ESP_OK?HMI_STORAGE_OK:HMI_STORAGE_COMMIT_UNKNOWN;

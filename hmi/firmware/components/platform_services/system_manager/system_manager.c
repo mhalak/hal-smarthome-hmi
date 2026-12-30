@@ -73,6 +73,7 @@ static int apply_manifest(void *ctx,uint64_t revision,const uint8_t *data,size_t
 #include "hmi_startup_trace.h"
 #include "hmi_board_pins.h"
 #include "hmi_rgb_scan.h"
+#include "hmi_timeline.h"
 #include "diagnostics_manager.h"
 #include "diagnostic_core_esp.h"
 #include "diagnostic_ids.h"
@@ -387,6 +388,39 @@ static void publish_status(bool periodic)
 #ifndef CONFIG_HMI_DIAG_LOG_INTERVAL_S
 #define CONFIG_HMI_DIAG_LOG_INTERVAL_S 0
 #endif
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+/* Keep UART formatting out of the scan interrupt, GUI and flash writers.
+ * Drain a bounded number even when rendering is persistently slow. */
+static void log_timeline(void)
+{
+    static const struct {const char *name,*a,*b;} labels[]={
+        [HMI_EVT_PAGE]={"page","a","b"},
+        [HMI_EVT_SLOT]={"slot","steps","utc"},
+        [HMI_EVT_REBASE]={"rebase","a","b"},
+        [HMI_EVT_CHART]={"chart","scroll","animate"},
+        [HMI_EVT_PAINT]={"paint","first","width"},
+        [HMI_EVT_REFRESH]={"refresh","slow","render_us"},
+        [HMI_EVT_HISTORY]={"nvs_history","bytes","ok"},
+        [HMI_EVT_CONFIG]={"nvs_config","bytes","ok"},
+        [HMI_EVT_RECORD]={"nvs_record","bytes","ok"},
+        [HMI_EVT_UI]={"nvs_ui","bytes","ok"},
+        [HMI_EVT_RGB]={"rgb","eof","expected"},
+    };
+    hmi_event_t e;
+    for(unsigned i=0;i<8 && hmi_timeline_pop(&e);i++){
+        ESP_LOGI("hmi_perf","HMI_EVT id=%" PRIu32 " us=%" PRIu64 " page=%s kind=%s"
+                 " seq=%" PRIu32 " dur_us=%" PRIu32 " %s=%" PRIu32 " %s=%" PRIu32,
+                 e.id,e.us,e.page?e.page:"Boot",labels[e.kind].name,e.seq,e.dur_us,
+                 labels[e.kind].a,e.a,labels[e.kind].b,e.b);
+    }
+    static uint32_t previous;
+    const uint32_t dropped=hmi_timeline_dropped();
+    if(dropped!=previous){
+        ESP_LOGW("hmi_perf","HMI_EVT_LOSS dropped=%" PRIu32,dropped);
+        previous=dropped;
+    }
+}
+#endif
 /* Serial console line with every metric, for debugging without the display. */
 static void log_performance(void)
 {
@@ -504,6 +538,9 @@ static void diagnostics_task(void *context)
     uint32_t history_seconds=0;
     for(;;){
         vTaskDelay(pdMS_TO_TICKS(1000));
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+        log_timeline();
+#endif
         publish_status(true);
         hmi_dtc_history_tick(core,++history_seconds,save_dtc_history);
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
@@ -820,6 +857,9 @@ void system_manager_start(void)
 #ifdef HMI_CABINET_CONTROL
     cabinet_bind_relays(&cabinet_port);
 #endif
+#endif
+#if CONFIG_IDF_TARGET_ESP32S3 && CONFIG_LCD_RGB_RESTART_IN_VSYNC && CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    hmi_rgb_scan.anomaly=hmi_timeline_rgb;
 #endif
     const graphics_status_t graphics=graphics_start(create_ui,NULL);
     status.graphics=graphics==GRAPHICS_READY?HMI_COMPONENT_READY:HMI_COMPONENT_FAILED;

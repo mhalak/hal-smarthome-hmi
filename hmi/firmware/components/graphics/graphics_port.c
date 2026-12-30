@@ -10,6 +10,9 @@
 #include "freertos/FreeRTOS.h"
 #include "graphics_perf.h"
 #include "sdkconfig.h"
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+#include "hmi_timeline.h"
+#endif
 
 static const char *TAG="graphics";
 /* Display buffering (#96). Triple partial copies almost the whole frame between
@@ -79,6 +82,9 @@ static uint64_t refresh_start_us;
 static bool refresh_rendered;
 static void refresh_event(lv_event_t *e)
 {
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    static uint32_t previous_render_sum;
+#endif
     const uint64_t now=(uint64_t)esp_timer_get_time();
     switch(lv_event_get_code(e)){
     /* Public LVGL display events only; the adapter's driver callbacks are not replaced. The
@@ -124,7 +130,15 @@ static void refresh_event(lv_event_t *e)
         const uint32_t render_us=span>UINT32_MAX?UINT32_MAX:(uint32_t)span;
         portENTER_CRITICAL(&perf_lock);
         graphics_perf_frame(&perf,now,render_us);
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+        const uint32_t frame=(uint32_t)perf.frames_total;
+        const uint32_t sum=perf.span[GRAPHICS_SPAN_RENDER].sum_us;
+#endif
         portEXIT_CRITICAL(&perf_lock);
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+        hmi_timeline_refresh(now,render_us,frame,render_us>GRAPHICS_PERF_SLOW_US,sum-previous_render_sum);
+        previous_render_sum=sum;
+#endif
         break;
     }
     default:break;

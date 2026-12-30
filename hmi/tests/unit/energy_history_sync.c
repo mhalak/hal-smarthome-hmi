@@ -6,11 +6,25 @@
 #include "energy_overview.h"
 #include "energy_events.h"
 #include "energy_gmr.h"
+#include "hmi_timeline.h"
 
 #define BOOT_UTC_MS UINT64_C(1800000000000)
 #define SLOT ENERGY_HISTORY_SLOT_MS
 static uint64_t now;
 static unsigned loads,saves;
+static unsigned advances,rebases;
+uint64_t hmi_timeline_begin(void){return now*1000;}
+void hmi_timeline_span(hmi_event_kind_t kind,uint64_t start,uint32_t a,uint32_t b)
+{
+    assert(start==now*1000);
+    if(kind==HMI_EVT_REBASE){
+        assert(!rebases && advances==now/SLOT);
+        rebases++;
+    }else{
+        assert(kind==HMI_EVT_SLOT && a>0 && b==rebases);
+        advances+=a;
+    }
+}
 static uint8_t record[ENERGY_HISTORY_RECORD_BYTES+EVENT_BYTES];
 static energy_display_data_t input,display;
 static void (*sample)(lv_timer_t *);
@@ -93,6 +107,7 @@ int main(int argc,char **argv)
     energy_live_next_span();
     energy_live_select(true);
     assert(loads==2 && !saves && display.event_utc && display.history_span==ENERGY_SPAN_1H);
+    assert(rebases==1 && advances==elapsed);
     assert(display.history_count==ENERGY_CHART_POINTS);
     const energy_display_hour_t *last=&display.history[ENERGY_CHART_POINTS-1];
     /* Before a rollover the two boot samples still contribute to the mean.
@@ -135,5 +150,6 @@ int main(int argc,char **argv)
     now++;
     sample(&timer);
     assert(saves==1 && loads==2);
+    assert(rebases==1 && advances==now/SLOT);
     return 0;
 }

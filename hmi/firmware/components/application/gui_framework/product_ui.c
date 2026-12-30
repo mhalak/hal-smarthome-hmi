@@ -13,6 +13,9 @@
 #include "hmi_navigation.h"
 #include "sdkconfig.h"
 #include "hmi_page_scope.h"
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+#include "hmi_timeline.h"
+#endif
 #if CONFIG_HMI_ENABLE_WATER && (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_MAIN_VALVE_CONTROL) && !CONFIG_HMI_DEVELOPMENT_SIMULATOR
 #include "gmr_water.h"
 static void refresh_water(bool force);
@@ -99,6 +102,9 @@ static const int previous_direction=-1,next_direction=1;
 
 static void apply_navigation(void)
 {
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    hmi_timeline_page(settings_view_is_open()?"Settings":zones_open?"Zones":view_names[nav.page]);
+#endif
     for(unsigned i=0;i<VIEW_COUNT;i++){
         lv_label_set_text(mode_labels[i],nav.mode==HMI_NAV_MANUAL?"MANUAL":"AUTO");
     }

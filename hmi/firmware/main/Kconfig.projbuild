@@ -40,6 +40,8 @@ config HMI_DIAG_LOG_INTERVAL_S
         Every interval the System Manager prints one HMI_PERF line on the
         serial console (fps, refresh time, CPU, heap, stack, reset reason,
         communication counters) for debugging without the display.
+        A nonzero interval also enables the display event timeline. The
+        diagnostics task drains up to eight queued events per second.
 
 config HMI_ENERGY_ANIMATION_PERIOD_MS
     int "Energy flow animation period (ms)"

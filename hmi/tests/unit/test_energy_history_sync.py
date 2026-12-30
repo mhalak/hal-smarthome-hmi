@@ -11,7 +11,7 @@ COMP = UNIT.parents[1] / "firmware/components"
 ENERGY = COMP / "application/energy"
 
 STUBS = {
-    "sdkconfig.h": "#define CONFIG_HMI_DEVELOPMENT_SIMULATOR 0\n",
+    "sdkconfig.h": "#define CONFIG_HMI_DEVELOPMENT_SIMULATOR 0\n#define CONFIG_HMI_DIAG_LOG_INTERVAL_S 10\n",
     "esp_log.h": "#define ESP_LOGI(...) ((void)0)\n#define ESP_LOGW(...) ((void)0)\n",
     "esp_heap_caps.h": "#include <stdlib.h>\n#define heap_caps_calloc(n,s,flags) calloc(n,s)\n",
     "lvgl.h": """#pragma once
@@ -35,6 +35,7 @@ class HistorySyncTest(unittest.TestCase):
                 "-Wall", "-Wextra", "-Werror", "-UNDEBUG",
                 "-I", tmp, "-I", str(ENERGY), "-I", str(COMP / "gmr/include"),
                 "-I", str(COMP / "application/gui_framework"),
+                "-I", str(COMP / "platform_services/logger/include"),
                 str(UNIT / "energy_history_sync.c"), str(ENERGY / "energy_live.c"),
                 "-lm", "-o", str(exe),
             ], check=True)

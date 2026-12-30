@@ -65,6 +65,18 @@ the forced restart branch and buffer selection in the EOF handler.
 (`longest`). These are driver observations. Verify flicker and displacement
 separately on the physical panel.
 
+The volatile timeline in I-LOGGER uses a 32-entry internal RAM queue.
+Eight places are reserved for RGB mismatches. The composition root binds
+the single-panel observer before the display starts. The ISR only attempts
+one lock acquisition on a mismatch. A busy or full queue increments the loss
+count. It never waits for the consumer, allocates memory or prints. The
+System Manager copies and releases one record at a time before formatting
+it, up to eight records per diagnostics iteration. A zero serial interval
+disables the producers and drain. No event records are persisted.
+
+See the [capture procedure](../runbooks/performance_capture.md#rgb-event-timeline)
+for event fields and offline correlation.
+
 ### Serial console
 
 `CONFIG_HMI_DIAG_LOG_INTERVAL_S` (default 10 s, 5 s on the bench build, 0

@@ -4,6 +4,14 @@ import unittest
 FW=Path(__file__).resolve().parents[2]/"firmware"
 
 class RGBRestart(unittest.TestCase):
+    def test_driver_geometry_preserves_real_pixel_count(self):
+        display = FW / "components/bsp/display_touch"
+        header = (display / "waveshare_rgb_lcd_port.h").read_text()
+        self.assertIn("EXAMPLE_RGB_BOUNCE_PIXELS", header)
+        self.assertIn(".bounce_buffer_size_px = EXAMPLE_RGB_BOUNCE_PIXELS,",
+                      (display / "waveshare_rgb_lcd_port.c").read_text())
+        self.assertNotIn("EXAMPLE_RGB_BOUNCE_BUFFER_SIZE", header)
+
     def test_forced_restart_resets_selector_under_driver_lock(self):
         self.assertIn("rgb_restart.cmake",(FW/"CMakeLists.txt").read_text())
         patch=(FW/"rgb_restart.cmake").read_text()
@@ -27,7 +35,13 @@ class RGBRestart(unittest.TestCase):
 #include <assert.h>
 #include "hmi_rgb_scan.h"
 hmi_rgb_scan_t hmi_rgb_scan;
+static unsigned faults;
+static void fault(uint32_t seq,unsigned count,unsigned expected){
+    assert(seq==3+faults && count==23+2*faults && expected==24);
+    faults++;
+}
 int main(void){
+    hmi_rgb_scan.anomaly=fault;
     hmi_rgb_scan_note(0,24);
     hmi_rgb_scan_note(23,24);
     assert(hmi_rgb_scan.bad==0);
@@ -36,6 +50,7 @@ int main(void){
     hmi_rgb_scan_note(24,24);
     assert(hmi_rgb_scan.seq==5 && hmi_rgb_scan.bad==2);
     assert(hmi_rgb_scan.run==0 && hmi_rgb_scan.longest==2);
+    assert(faults==2);
     return 0;
 }
 """
