@@ -1,6 +1,6 @@
 #ifndef HISTORY_WRITER_H
 #define HISTORY_WRITER_H
-/* Saved energy chart history (#100): one record on the dedicated history
+/* Saved energy chart history (#100): one paged snapshot on the dedicated history
  * partition, loaded and saved by a low-priority task, so the LVGL thread
  * never waits for flash. Private to the composition root. */
 #include "product_ui.h"

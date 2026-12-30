@@ -1,15 +1,11 @@
 #include "history_writer.h"
-#include "hmi_storage_port.h"
+#include "history_pages.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include <string.h>
-
-/* One saved record; its size is fixed by the energy application (about 21 KB). */
-enum { HISTORY_RECORD_CAP=24*1024 };
-static const char *const NS="energy",*const KEY="chart";
 
 static SemaphoreHandle_t lock;
 static TaskHandle_t task;
@@ -18,17 +14,25 @@ static size_t staged_size;
 static bool staged_dirty;
 static product_history_load_t loaded=PRODUCT_HISTORY_PENDING;
 
+static void yield_page(void)
+{
+    /* Leave at least one 16 MHz scan between flash writes. This worker
+     * holds neither the staging mutex nor an NVS handle while asleep. */
+    vTaskDelay(pdMS_TO_TICKS(30)+1);
+}
+
 static void writer(void *arg)
 {
     (void)arg;
     size_t n=0;
-    hmi_storage_result_t r=hmi_storage_read(hmi_storage_history_nvs(),NS,KEY,writing,HISTORY_RECORD_CAP,&n);
+    uint32_t legacy=0;
+    hmi_storage_result_t r=history_pages_load(hmi_storage_history_nvs(),writing,HISTORY_RECORD_CAP,&n,&legacy);
     /* A transient boot failure must not look like an empty chart. Keep
      * sampling in RAM with load pending. Only this worker waits, with no
      * mutex or NVS handle held. Never repeat a partition erase on retry. */
     for(unsigned retry=0;r==HMI_STORAGE_UNAVAILABLE && retry<2;retry++){
         vTaskDelay(pdMS_TO_TICKS(retry?4000:1000));
-        r=hmi_storage_read(hmi_storage_history_probe_nvs(),NS,KEY,writing,HISTORY_RECORD_CAP,&n);
+        r=history_pages_load(hmi_storage_history_probe_nvs(),writing,HISTORY_RECORD_CAP,&n,&legacy);
     }
     xSemaphoreTake(lock,portMAX_DELAY);
     if(r==HMI_STORAGE_OK&&!staged_dirty){
@@ -40,6 +44,15 @@ static void writer(void *arg)
     if(r!=HMI_STORAGE_OK&&r!=HMI_STORAGE_NOT_FOUND)ESP_LOGW("history","Saved chart unreadable: %d",(int)r);
     for(;;){
         ulTaskNotifyTake(pdTRUE,portMAX_DELAY);
+        /* When all boot attempts failed, identify the legacy snapshot before
+         * publishing a new index. Never wait for storage with the lock held. */
+        if(r==HMI_STORAGE_UNAVAILABLE){
+            r=history_pages_load(hmi_storage_history_probe_nvs(),writing,HISTORY_RECORD_CAP,&n,&legacy);
+            if(r==HMI_STORAGE_UNAVAILABLE){
+                ESP_LOGW("history","Chart save skipped: storage unavailable");
+                continue;
+            }
+        }
         xSemaphoreTake(lock,portMAX_DELAY);
         const bool dirty=staged_dirty;
         const size_t size=staged_size;
@@ -47,7 +60,7 @@ static void writer(void *arg)
         staged_dirty=false;
         xSemaphoreGive(lock);
         if(!dirty)continue;
-        const hmi_storage_result_t w=hmi_storage_commit(hmi_storage_history_nvs(),NS,KEY,writing,size);
+        const hmi_storage_result_t w=history_pages_save(hmi_storage_history_nvs(),writing,size,legacy,yield_page);
         if(w==HMI_STORAGE_COMMIT_UNKNOWN)ESP_LOGW("history","Chart save unconfirmed");
         else if(w!=HMI_STORAGE_OK)ESP_LOGW("history","Chart save failed: %d",(int)w);
         else ESP_LOGI("history","Chart history committed (%u bytes)",(unsigned)size);
