@@ -1082,7 +1082,7 @@ static void project_history(const draw_state_t *n)
     end_frame.step=amps?n->amp_step:n->step;
     end_frame.average=n->average_y;
     for(int k=0;k<3;k++){
-        float y[ENERGY_CHART_POINTS];
+        float y[ENERGY_CHART_POINTS]={0};
         const unsigned source=amps?k+3:k;
         for(size_t i=0;i<n->history_points;i++){
             const energy_display_reading_t r=series_value(&n->history[i],source);
