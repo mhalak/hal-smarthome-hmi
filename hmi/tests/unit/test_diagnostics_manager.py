@@ -37,7 +37,9 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("hmi_wifi_level(level, link.enabled, link.wifi, link.rssi)",gui)
         self.assertIn("draw_wifi",header)
         self.assertNotIn("LV_SYMBOL_WIFI",header)
-        self.assertIn('" MQTT"',header)
+        self.assertNotIn("LV_SYMBOL_REFRESH",header)
+        self.assertIn("&mqttBadge",header)
+        self.assertIn("hmi_view_header_set_clock(&connectivity[i], link.utc_ms)",gui)
         self.assertIn("show_when(status->mqtt, mqtt)",header)
 
     def test_errors_and_status(self):
@@ -89,6 +91,10 @@ int main()
     hmi_diag_connectivity_t link{};
     auto read_link=[&](){assert(diagnostics_connectivity(d,&link)==HMI_DIAG_OK);};
     read_link();assert(!link.enabled&&!link.wifi&&!link.mqtt&&!link.rssi);
+    assert(link.utc_ms==0);
+    status.utc_ms=1798585200000LL;
+    assert(diagnostics_publish_status(d,&status)==HMI_DIAG_OK);
+    read_link();assert(!link.mqtt && link.utc_ms==status.utc_ms);
     assert(diagnostics_connectivity(nullptr,&link)==HMI_DIAG_BAD_ARGUMENT);
     assert(diagnostics_connectivity(d,nullptr)==HMI_DIAG_BAD_ARGUMENT);
     // RTU and unknown status must not show network icons even with stray flags.

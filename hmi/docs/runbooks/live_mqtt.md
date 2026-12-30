@@ -69,7 +69,7 @@ panel read access to both topics when commissioning both dashboards. The
 Water publisher sends a complete, non-retained [Water v1 snapshot](../architecture/water-update-contract.md)
 every five seconds.
 
-A green MQTT badge can coexist with stale Water readings. Water subscription
+The MQTT icon can coexist with stale Water readings. Water subscription
 failure does not block Energy, and Water messages cannot refresh Energy.
 
 | Observation | What to check |
@@ -228,11 +228,15 @@ seconds. The first reading lights a coral dot below −80 dBm, one amber arc
 from −80 dBm, two green arcs from −70 dBm or three from −60 dBm. Within
 1 dB of a boundary the indicator holds its previous level to avoid flicker.
 
-The separate green MQTT badge requires a ready subscription session and a
-fresh source. Broker disconnect or source timeout hides only that badge.
-Loss of Wi-Fi or IP clears the signal reading and hides MQTT. Offline bench
-simulation and RTU do not enable these indicators. Verify signal transitions,
-reconnection and source expiry on the panel.
+The purple and white MQTT icon with a mint dot indicates a connected broker
+session over Wi-Fi. Loss of Wi-Fi or IP clears the signal reading and hides
+MQTT. A broker disconnect hides MQTT. Energy and Water report data age
+separately below the icons. Verify signal transitions, reconnection and
+source expiry on the panel.
+
+The header clock shows Zagreb time (HH:MM) after the first trusted SNTP
+sample and `--:--` before it. It keeps running during a link outage.
+The clock uses CET/CEST for display only. Diagnostics and history keep UTC.
 
 On the live firmware only, open the gear menu and choose Communication.
 Enter the Wi-Fi SSID and password, then configure the broker in the MQTT tab. Scroll the

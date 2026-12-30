@@ -12,6 +12,7 @@ class LvglAllocatorConfigTests(unittest.TestCase):
             "CONFIG_LV_USE_CLIB_MALLOC": "y",
             "CONFIG_SPIRAM": "y",
             "CONFIG_SPIRAM_USE_MALLOC": "y",
+            "CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY": "y",
             "CONFIG_LV_USE_ASSERT_MALLOC": "y",
         }
         common = {}

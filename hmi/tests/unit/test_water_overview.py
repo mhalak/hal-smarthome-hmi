@@ -38,8 +38,31 @@ static void check_volume_before_age(void){
     assert(water_filter_state(&f)==WATER_FILTER_WARNING);
     assert(water_remaining(f.volume_l,f.volume_limit_l).value==2900);
 }
+static void check_meter_window(void){
+    water_filter_t f={.volume_enabled=true,.time_enabled=true,.volume_limit_l=V(2000),
+                      .time_percent=V(54.72)};
+    assert(water_filter_state(&f)==WATER_FILTER_NORMAL && water_filter_incomplete(&f));
+    water_filter_apply_meter(&f,(water_reading_t){WATER_STALE,10},500);
+    water_filter_apply_meter(&f,(water_reading_t)V(NAN),500);
+    water_filter_apply_meter(&f,(water_reading_t)V(.4),500);
+    assert(!water_reading_valid(f.volume_l));
+    water_filter_apply_meter(&f,(water_reading_t)V(.5),500);
+    assert(water_reading_valid(f.volume_l) && f.volume_l.value==0 && f.partial_volume);
+    assert(water_filter_incomplete(&f) && water_filter_percent(&f)==54.72);
+    f.volume_l.state=f.volume_percent.state=WATER_MISSING;
+    water_filter_apply_meter(&f,(water_reading_t)V(2.6),500);
+    assert(f.volume_l.value==2100 && water_filter_percent(&f)==105);
+    assert(water_filter_state(&f)==WATER_FILTER_OVERDUE && water_filter_incomplete(&f));
+    f=(water_filter_t){.volume_enabled=true,.volume_l=V(0),.volume_percent=V(0)};
+    water_filter_apply_meter(&f,(water_reading_t)V(2.6),500);
+    assert(!f.partial_volume && f.volume_l.value==0 && !water_filter_incomplete(&f));
+    f=(water_filter_t){.volume_enabled=true};
+    water_filter_apply_meter(&f,(water_reading_t)V(2.6),0);
+    assert(f.volume_l.value==2600 && water_filter_state(&f)==WATER_FILTER_UNKNOWN);
+}
 int main(void){
     check_volume_before_age();
+    check_meter_window();
     water_reading_t r=V(0);
     assert(water_reading_valid(r));
     r.value=-1;assert(!water_reading_valid(r));
@@ -75,7 +98,7 @@ int main(void){
     f.volume_percent.value=100;assert(water_filter_state(&f)==WATER_FILTER_OVERDUE);
     f.volume_percent.value=120;assert(water_filter_state(&f)==WATER_FILTER_OVERDUE);
     f.volume_percent.value=30;f.time_enabled=true;
-    assert(water_filter_state(&f)==WATER_FILTER_UNKNOWN);
+    assert(water_filter_state(&f)==WATER_FILTER_NORMAL && water_filter_incomplete(&f));
     f.time_percent=(water_reading_t)V(96);
     assert(water_filter_state(&f)==WATER_FILTER_CRITICAL);
     f.volume_percent.state=WATER_STALE;

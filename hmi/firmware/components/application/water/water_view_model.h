@@ -14,7 +14,7 @@ typedef enum { WATER_FILTER_UNKNOWN=0,WATER_FILTER_NORMAL,WATER_FILTER_WARNING,
 typedef struct {
     const char *cartridge,*last_service,*due_date;
     water_reading_t price_cents;
-    bool volume_enabled,time_enabled;
+    bool volume_enabled,time_enabled,partial_volume;
     water_reading_t volume_percent,time_percent;
     water_reading_t volume_l,volume_limit_l,age_days,age_limit_days;
 } water_filter_t;
@@ -65,14 +65,27 @@ static inline bool water_valve_feedback(water_valve_t v)
 {
     return v==WATER_VALVE_OPEN||v==WATER_VALVE_CLOSED;
 }
+/* A later meter sample is only a lower bound. Never replace a supplied
+ * cartridge reading (including zero), or turn a meter reset into usage. */
+static inline void water_filter_apply_meter(water_filter_t *f,water_reading_t total_m3,double first_l)
+{
+    if(!f->volume_enabled || water_reading_valid(f->volume_l) ||
+       !water_reading_valid(total_m3) || !isfinite(first_l) || first_l<0)return;
+    const double measured=total_m3.value*1000.0-first_l;
+    if(!isfinite(measured) || measured<0)return;
+    f->volume_l=(water_reading_t){WATER_VALID,measured};
+    f->partial_volume=true;
+    if(!water_reading_valid(f->volume_percent) && water_reading_valid(f->volume_limit_l) &&
+       f->volume_limit_l.value>0)
+        f->volume_percent=(water_reading_t){WATER_VALID,measured/f->volume_limit_l.value*100.0};
+}
 static inline bool water_filter_incomplete(const water_filter_t *f)
 {
-    return !f || (!f->volume_enabled&&!f->time_enabled) ||
+    return !f || f->partial_volume || (!f->volume_enabled&&!f->time_enabled) ||
         (f->volume_enabled&&!water_reading_valid(f->volume_percent)) ||
         (f->time_enabled&&!water_reading_valid(f->time_percent));
 }
-/* Proposed max rule, applied only to upstream-supplied life ratios.
- * An observed warning is a lower bound when another criterion is unknown. */
+/* Use the worst known criterion. Completeness is displayed independently. */
 static inline double water_filter_percent(const water_filter_t *f)
 {
     if(!f)return -1;
@@ -93,6 +106,5 @@ static inline water_filter_state_t water_filter_criterion(bool enabled,water_rea
 static inline water_filter_state_t water_filter_state(const water_filter_t *f)
 {
     const water_reading_t worst={WATER_VALID,water_filter_percent(f)};
-    const water_filter_state_t state=water_filter_criterion(true,worst);
-    return state==WATER_FILTER_NORMAL && water_filter_incomplete(f)?WATER_FILTER_UNKNOWN:state;
+    return water_filter_criterion(true,worst);
 }

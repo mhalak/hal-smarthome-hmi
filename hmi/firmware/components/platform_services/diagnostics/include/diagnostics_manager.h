@@ -117,11 +117,11 @@ hmi_diag_result_t diagnostics_query_active(hmi_diagnostics_t *d,hmi_diag_error_t
 /* Single status producer (System Manager); atomic replacement. */
 hmi_diag_result_t diagnostics_publish_status(hmi_diagnostics_t *d,const hmi_diag_status_t *status);
 hmi_diag_result_t diagnostics_snapshot(hmi_diagnostics_t *d,hmi_diag_snapshot_t *out);
-/* Status-bar visibility: MQTT requires a ready Wi-Fi link, subscribed broker
- * session, and a fresh source heartbeat. No icons for unknown or RTU status. */
+/* MQTT indicates the transport session. Data age and UTC are independent. */
 typedef struct {
     bool enabled, wifi, mqtt;
     int32_t rssi; /* dBm, zero until a current reading is available */
+    int64_t utc_ms; /* Zero until synchronized, independent of transport. */
 } hmi_diag_connectivity_t;
 hmi_diag_result_t diagnostics_connectivity(hmi_diagnostics_t *d,hmi_diag_connectivity_t *out);
 #ifdef __cplusplus

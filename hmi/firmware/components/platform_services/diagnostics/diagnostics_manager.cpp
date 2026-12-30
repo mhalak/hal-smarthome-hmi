@@ -213,6 +213,7 @@ hmi_diag_result_t diagnostics_connectivity(hmi_diagnostics_t *d,hmi_diag_connect
     out->wifi=out->enabled&&status.wifi_ready;
     out->mqtt=out->wifi&&status.mqtt_connected;
     out->rssi=status.wifi_rssi;
+    out->utc_ms=status.utc_ms;
     return HMI_DIAG_OK;
 }
 }

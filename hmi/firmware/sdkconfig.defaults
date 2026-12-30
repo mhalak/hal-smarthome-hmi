@@ -11,6 +11,8 @@ CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
 CONFIG_SPIRAM_USE_MALLOC=y
+# Energy trace pixels and other EXT_RAM_BSS_ATTR buffers must fit in every profile.
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 # PSRAM framebuffers need the data cache even when ISR code is in IRAM.
 # Defer both VSYNC and GDMA refill interrupts in cache-off flash operations.
 # Keep XIP and restart at vertical blank to recover the scan after a missed EOF.

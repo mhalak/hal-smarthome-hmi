@@ -18,7 +18,7 @@ The shared header shows labelled illustrations in 80 px slots. The selected fram
 
 Dark high-contrast industrial dashboard inspired by the previously discussed [EnerLens energy flow](https://community.home-assistant.io/t/custom-card-enerlens-energy-flow-card-that-breaks-down-what-your-house-is-using/1027233). Original recreated SVG snapshots of the accepted chat prototype, not copied EnerLens assets. Reuse the design language for other screens.
 
-- Shared header: previous/next arrows, screen title, AUTO/MANUAL indicator, page count, settings gear.
+- Shared header: previous/next arrows, Wi-Fi signal, MQTT icon, Zagreb clock, page tabs, AUTO/MANUAL indicator and settings gear.
 - Top left: energy flow, all nodes circular; solar, grid, house and optional stationary battery; directional connections via a shared bus junction, no arrow when idle. Battery disabled by default until installed. Reclaim space when disabled.
 - House node: segmented consumer ring linked by color to dynamic consumer list on the right. Use a residual Other category only if the measurement boundaries are valid and monitored loads do not overlap. If totals disagree or are unknown, do not invent residuals or normalize erroneous readings into a plausible chart.
 - No live power telemetry: keep Solar, Grid and House visible in muted colors with `-- kW` and per-node quality captions (`NOT SET` when a binding is absent); show `NO LIVE DATA` above the flow. The optional battery remains hidden unless installed. Missing values must never be represented as zero, and no directional arrows or colored consumer segments are shown without valid data. For valid nonzero power, a moving marker follows each active connection in the measured direction. Constant motion speed is informational, not a power scale; unavailable/zero links stay still. The shared junction connection remains present when PV is unbound.
@@ -33,6 +33,27 @@ Dark high-contrast industrial dashboard inspired by the previously discussed [En
 ## Requirements and open points
 
 See [Energy Overview requirements](../requirements/energy_overview_requirements.md) (including HMI-ENG-010, 013–017) and [shared GUI requirements](../requirements/gui_requirements.md). The accepted visual direction does not resolve telemetry availability, final color/typography tokens, exact settings layout, transport or tariff-counter semantics. Reference artwork is a static reconstruction of the prior interactive concept; it does not execute the simulation.
+
+### Live chart interaction
+
+The firmware uses orange for Solar (#FF993E), blue for Grid (#49BDE9) and
+green for House (#65D2A7) in the legend, curves and power paths. The original
+SVGs show the earlier palette. Tap a legend item to emphasize that trace.
+Its fill fades toward zero, including negative Grid export. Tap again to
+restore all three lines. Phase mode offers the same interaction for L1–L3.
+
+The curve passes through every valid bucket without overshooting its
+neighbours. Display transitions take 400 ms. A 75-second slot moves the
+hourly window by one point, the six-hour window by 1/6 of a point and the
+daily window by 1/24. The scale adjusts to the new range during the same
+transition. A view change or clock discontinuity selects the new data
+immediately. History, sample weights and outage intervals stay unchanged.
+
+Live power digits can animate after one second of regular animation ticks
+with at least 20% idle time in the LVGL timer handler. A late tick, low idle
+time, missing or delayed readings, zero or a direction change shows the
+target immediately. These checks measure GUI headroom. Verify frame pacing
+and touch response on the panel with all three traces before deployment.
 
 ### Signal quality on the live chart
 
@@ -51,13 +72,15 @@ Times use UTC when synchronized and uptime otherwise. Stale quality alone
 cannot distinguish transport loss from a timeout. Events between samples can
 be missed.
 
-The subtle dashed reference follows the selected hour, six hours or 24 hours.
+The orange dashed reference follows the selected hour, six hours or 24 hours.
+A two-decimal tag points at the line from the Y axis. It draws over the
+tick labels without removing them, including the zero tick.
 In kW, House AVG uses house consumption alone. In A, Phase AVG is the mean
 current per measured phase. The red fuse limit remains a separate reference.
 Each valid 75-second slot contributes once per measured series, including
 the current slot's running mean. Buckets retain their valid slot counts so
 sparse intervals receive less weight than full intervals. A measured zero
-counts. Without measurements the reference and its legend entry disappear.
+counts. Without measurements the line, tag and legend entry disappear.
 
 The existing 15-minute UTC checkpoint includes a separate checksummed trailer.
 Older charts load without events. Open intervals are capped at checkpoint time

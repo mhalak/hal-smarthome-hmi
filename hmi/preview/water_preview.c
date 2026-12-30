@@ -1,6 +1,7 @@
 /* Exercise the real Water page and LVGL hit testing with synthetic data. */
 #include "water_overview.h"
 #include "hmi_popup.h"
+#include "hmi_view_header.h"
 #include "product_ui.h"
 #include <assert.h>
 #include <stdio.h>
@@ -109,6 +110,9 @@ static bool submit_regen(void)
 
 static unsigned recorded_slot,service_calls;
 static product_regen_state_t service_state=PRODUCT_REGEN_READY;
+static product_service_log_t sample_log={
+    .valid=true,.count=3,.mask=15,
+    .rows={"1I202610121200","2I202610121200","3I202610121200"}};
 static bool record_service(unsigned slot)
 {
     service_calls++;
@@ -119,9 +123,34 @@ static bool record_service(unsigned slot)
 static product_regen_state_t poll_service(unsigned slot,product_service_log_t *history)
 {
     assert(slot>=1 && slot<=4);
-    if(history)*history=(product_service_log_t){
-        .valid=true,.count=2,.mask=15,.rows={"2R202612241230","S+202612221530"}};
+    if(history)*history=sample_log;
     return service_state;
+}
+
+static int check_sensor(const char *name,const char *state)
+{
+    lv_obj_t *sensor=find_text(page,name);
+    assert(sensor && !strcmp(lv_label_get_text(sensor),name));
+    lv_obj_t *row=lv_obj_get_parent(sensor);
+    lv_obj_t *badge=find_text(row,state);
+    assert(badge && lv_obj_get_x2(sensor)<lv_obj_get_x(badge));
+    assert(lv_obj_get_x2(badge)>=lv_obj_get_content_width(row)-2);
+    assert(lv_obj_get_y2(sensor)<=lv_obj_get_content_height(row));
+    if(strcmp(state,"UNKNOWN"))assert(lv_obj_get_height(row)<=34);
+    return lv_obj_get_x2(badge);
+}
+
+static void check_record(lv_obj_t *list,int i,const char *item,const char *action,
+                         const char *date,const char *time)
+{
+    lv_obj_t *row=lv_obj_get_child(list,i);
+    assert(row && lv_obj_get_y2(row)<lv_obj_get_content_height(list));
+    lv_obj_t *subject=find_text(row,item),*event=find_text(row,action);
+    lv_obj_t *day=find_text(row,date),*clock=find_text(row,time);
+    assert(subject && event && day && clock);
+    assert(lv_obj_get_x2(subject)<lv_obj_get_x(event) && lv_obj_get_x2(day)<lv_obj_get_x(clock));
+    assert(lv_obj_get_y2(subject)<lv_obj_get_y(day) && lv_obj_get_y2(event)<lv_obj_get_y(clock));
+    assert(lv_obj_get_x2(event)==lv_obj_get_x2(clock));
 }
 
 static int on_count,off_count,disarm_count,press_count,hold_count,release_count;
@@ -135,6 +164,62 @@ static bool submit_test(product_valve_command_t cmd){
     else if(cmd==PRODUCT_VALVE_ON)on_count++;else off_count++;
     result=PRODUCT_VALVE_PENDING;
     return true;
+}
+
+static product_service_log_t window_log={
+    .valid=true,.count=3,.mask=7,
+    .rows={"1I202610121200","2I202610121200","3R202610121200"}};
+static product_regen_state_t poll_window(unsigned slot,product_service_log_t *history)
+{
+    (void)slot;
+    if(history)*history=window_log;
+    return PRODUCT_REGEN_BLOCKED;
+}
+
+static void check_filter_window(lv_display_t *display,gmr_water_t w,bool save)
+{
+    static const product_service_port_t port={.poll=poll_window,.submit=record_service};
+    product_ui_bind_maintenance(&port);
+    w.total_m3=1.675;
+    w.position=GMR_VALVE_OPEN;
+    w.relay=GMR_RELAY_ON;
+    for(unsigned i=0;i<3;i++){
+        w.filters[i].valid&=~(GMR_FILTER_VOLUME|GMR_FILTER_LITRES);
+        w.filters[i].age_pct=i==2?109.44:54.72;
+        w.filters[i].age_days=197;
+        w.filters[i].lifetime_days=i==2?180:360;
+        w.filters[i].capacity_l=i==2?12000:24000;
+    }
+    water_overview_snapshot(&w);
+    lv_obj_update_layout(page);
+    lv_obj_t *model=find_text(page,"PP50M20BB");
+    assert(model && !strcmp(lv_label_get_text(model),"PP50M20BB"));
+    lv_obj_t *row=lv_obj_get_parent(model);
+    lv_obj_t *card=lv_obj_get_parent(lv_obj_get_parent(row));
+    assert(find_text(row,"675/24000 L") && find_text(row,"197/360 d") && find_text(row,"55%*"));
+    assert(find_text(page,"109%*") && find_text(page,"OVERDUE") && find_text(page,"OK"));
+    assert(!find_text(page,"--/24000 L"));
+    for(unsigned i=0;i<4;i++){
+        lv_obj_t *cell=lv_obj_get_child(row,i);
+        const char *s=lv_label_get_text(cell);
+        assert(lv_text_get_width(s,strlen(s),lv_obj_get_style_text_font(cell,0),0)<=lv_obj_get_width(cell));
+    }
+    if(save)capture(display,"water-partial.bgrx");
+    lv_obj_t *badge=lv_obj_get_child(card,0);
+    assert(find_text(badge,"1"));
+    lv_area_t a;
+    lv_obj_get_coords(badge,&a);
+    tap((a.x1+a.x2)/2,(a.y1+a.y2)/2);
+    assert(find_text(page,"675.0 / 24000 L") && find_text(page,"Measured since first meter reading."));
+    tap_label(LV_SYMBOL_CLOSE);
+    strcpy(window_log.rows[window_log.count++],"1I202610121200");
+    strcpy(window_log.rows[0],"1R202610151201");
+    water_overview_snapshot(&w);
+    assert(find_text(row,"--/24000 L") && find_text(page,"675/24000 L"));
+    window_log.valid=false;
+    water_overview_snapshot(&w);
+    assert(!find_text(page,"675/24000 L"));
+    product_ui_bind_maintenance(NULL);
 }
 
 static lv_obj_t *exact_label(lv_obj_t *o,const char *name)
@@ -204,6 +289,19 @@ int main(int argc,char **argv)
     water_overview_snapshot(&w);
     lv_obj_update_layout(page);
     if(argc>=4)capture(display,argv[2]);
+    assert(find_text(page,"5250/5000 L") && find_text(page,"72/180 d"));
+    assert(find_text(page,"105%") && find_text(page,"OVERDUE"));
+    gmr_water_t missing=w;
+    missing.filters[0].valid&=~(GMR_FILTER_VOLUME|GMR_FILTER_LITRES);
+    missing.filters[0].age_pct=54.72;
+    missing.filters[0].age_days=197;
+    missing.filters[0].lifetime_days=360;
+    water_overview_snapshot(&missing);
+    assert(find_text(page,"--/5000 L") && find_text(page,"197/360 d"));
+    assert(find_text(page,"55%*") && find_text(page,"OK") && find_text(page,"* Incomplete data"));
+    water_overview_snapshot(&w);
+    assert(!find_text(page,"* Incomplete data"));
+    lv_obj_update_layout(page);
     assert(find_text(page,"50 \xc2\xb5m") && find_text(page,"Carbon"));
     tap_label("PP50M20BB");
     assert(find_text(page,"5250.0 / 5000 L") && find_text(page,"72 / 180 days"));
@@ -644,17 +742,65 @@ int main(int argc,char **argv)
     assert(!find_text(page,LV_SYMBOL_CLOSE));
 
     static const product_service_port_t services={.submit=record_service,.poll=poll_service};
-    product_ui_bind_maintenance(&services);
     w.state=GMR_WATER_LIVE;
     w.softener.status=GMR_SOFT_ONLINE;
     w.softener.enabled=GMR_SOFT_OFF;
     w.softener.regen_pct=0;
     w.valid|=GMR_WATER_TOTAL;
     regen_state=PRODUCT_REGEN_READY;
+    /* Match the live content inset and header height, allowing for the
+     * preview's own 28 px simulation bar and 4 px gap. */
+    lv_obj_set_style_pad_all(page,12,0);
+    lv_obj_set_style_pad_top(page,12+HMI_VIEW_HEADER_HEIGHT-32,0);
+    lv_obj_set_style_bg_color(page,lv_color_hex(0x10171F),0);
+    lv_obj_set_style_bg_opa(page,LV_OPA_COVER,0);
+    check_filter_window(display,w,argc==5);
+    product_ui_bind_maintenance(&services);
     water_overview_snapshot(&w);
     lv_obj_update_layout(page);
+    assert(check_sensor("Mechanical room","DRY")==check_sensor("Leak group","DRY"));
+    lv_obj_t *installed=find_text(page,"Installed");
+    assert(installed);
+    lv_obj_t *list=lv_obj_get_parent(lv_obj_get_parent(installed));
+    check_record(list,0,"Filter 1","Installed","12.10.2026","12:00");
+    check_record(list,1,"Filter 2","Installed","12.10.2026","12:00");
+    check_record(list,2,"Filter 3","Installed","12.10.2026","12:00");
+    if(argc==5)capture(display,"water-logs.bgrx");
+    w.group_leak=GMR_WATER_WET;
+    sample_log.count=6;
+    strcpy(sample_log.rows[0],"2R202612241230");
+    strcpy(sample_log.rows[1],"S+202612221530");
+    for(unsigned i=3;i<6;i++)strcpy(sample_log.rows[i],"1R202610101010");
+    water_overview_snapshot(&w);
+    lv_obj_update_layout(page);
+    assert(check_sensor("Mechanical room","DRY")==check_sensor("Leak group","WET"));
+    check_record(list,0,"Filter 2","Replaced","24.12.2026","12:30");
+    check_record(list,1,"Salt","+20 kg","22.12.2026","15:30");
+    check_record(list,3,"Filter 1","Replaced","10.10.2026","10:10");
+    assert(lv_obj_get_scroll_bottom(list)>0);
     if(argc==5)capture(display,"service-history.bgrx");
-    assert(find_text(page,"Filter 2 replaced") && find_text(page,"Salt +20 kg"));
+    lv_obj_scroll_to_y(list,80,LV_ANIM_OFF);
+    w.group_leak=GMR_WATER_DRY;
+    water_overview_snapshot(&w);
+    lv_obj_update_layout(page);
+    assert(lv_obj_get_scroll_y(list)==80);
+    strcpy(sample_log.rows[0],"1R202612241240");
+    water_overview_snapshot(&w);
+    lv_obj_update_layout(page);
+    assert(lv_obj_get_scroll_y(list)==0);
+    assert(lv_obj_get_y(lv_obj_get_child(list,4))>=lv_obj_get_content_height(list));
+    check_record(list,0,"Filter 1","Replaced","24.12.2026","12:40");
+    sample_log.count=0;
+    water_overview_snapshot(&w);
+    lv_obj_update_layout(page);
+    assert(find_text(list,"No service records") && !find_text(list,"Replaced"));
+    sample_log.mask=0;
+    water_overview_snapshot(&w);
+    lv_obj_update_layout(page);
+    assert(find_text(list,"Log unavailable") && !find_text(list,"No service records"));
+    sample_log.mask=15;
+    sample_log.count=3;
+    water_overview_snapshot(&w);
     for(unsigned slot=1;slot<=4;slot++){
         const char *titles[]={"Filter 1","Filter 2","Filter 3","Softener"};
         service_state=PRODUCT_REGEN_READY;
@@ -679,11 +825,21 @@ int main(int argc,char **argv)
     }
     w.state=GMR_WATER_STALE;
     water_overview_snapshot(&w);
-    assert(!find_text(page,"Filter 2 replaced"));
+    lv_obj_update_layout(page);
+    check_sensor("Mechanical room","UNKNOWN");
+    assert(!find_text(page,"Replaced") && find_text(list,"Log unavailable"));
+    if(argc==5)capture(display,"water-unknown.bgrx");
+    lv_obj_set_style_pad_all(page,0,0);
     tap_label("Softener");
     check_action("Log 20 kg");
     water_overview_close_details();
     product_ui_bind_maintenance(NULL);
+    const water_service_t visit={"2026-10-12","Sample maintenance visit"};
+    water_overview_render(&(water_display_data_t){.services=&visit,.service_count=1});
+    lv_obj_update_layout(page);
+    assert(find_text(page,"No sensor data"));
+    lv_obj_t *entry=find_text(list,visit.description);
+    assert(entry && find_text(lv_obj_get_parent(entry),visit.date));
 
     hmi_popup_t sheet;
     hmi_popup_create(&sheet,page,NULL,NULL);

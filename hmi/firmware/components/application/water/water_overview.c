@@ -107,12 +107,14 @@ static gmr_relay_t relay_state;
 static water_leak_state_t leak_state;
 static lv_obj_t *metric[5],*leak_title,*leak_list,*filter_state[3],*filter_bar[3],*log_list;
 static lv_obj_t *filter_id[3],*filter_volume[3],*filter_age[3],*filter_legend;
+static lv_obj_t *filter_card[3],*filter_number[3];
+static const int filter_widths[]={92,74,52};
 /* One sheet shared by all three filters. The source snapshot expires after render. */
 typedef struct {
     char model[24],price[20],date[16];
     char usage[2][56],remaining[2][24];
     water_reading_t ratio[2];
-    bool estimate,missing_volume,simulated;
+    bool estimate,missing_volume,partial_volume,simulated;
 } filter_info_t;
 static filter_info_t filter_info[3];
 static void update_details(void);
@@ -410,7 +412,7 @@ static uint32_t life_color(water_filter_state_t s)
     case WATER_FILTER_NORMAL:return GREEN;
     case WATER_FILTER_WARNING:return YELLOW;
     case WATER_FILTER_CRITICAL:return ORANGE;
-    case WATER_FILTER_OVERDUE:return RED;
+    case WATER_FILTER_OVERDUE:return 0xFFA0A5;
     default:return MUTED;
     }
 }
@@ -450,6 +452,64 @@ static lv_obj_t *scroll_list(lv_obj_t *parent)
     lv_obj_set_scroll_dir(o,LV_DIR_VER);
     return o;
 }
+
+static void leak_row(const water_leak_t *sensor)
+{
+    const water_leak_state_t state=sensor->state;
+    lv_obj_t *row=box(leak_list,state==WATER_WET?0x40252E:HEADER,LV_FLEX_FLOW_ROW,6,4);
+    lv_obj_set_size(row,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(row,5,0);
+    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *name=label(row,sensor->name?sensor->name:"Unnamed",TEXT);
+    lv_obj_set_style_text_font(name,&lv_font_montserrat_14,0);
+    lv_obj_set_width(name,0);
+    lv_obj_set_flex_grow(name,1);
+    lv_label_set_long_mode(name,LV_LABEL_LONG_WRAP);
+
+    lv_obj_t *badge=label(row,leak_text(state),leak_color(state));
+    lv_obj_set_style_text_font(badge,&lv_font_montserrat_14,0);
+    lv_obj_set_style_pad_hor(badge,7,0);
+    lv_obj_set_style_pad_ver(badge,3,0);
+    lv_obj_set_style_radius(badge,6,0);
+    lv_obj_set_style_bg_color(badge,lv_color_hex(leak_color(state)),0);
+    lv_obj_set_style_bg_opa(badge,LV_OPA_20,0);
+}
+
+static lv_obj_t *service_row(uint32_t accent)
+{
+    lv_obj_t *row=box(log_list,0x203446,LV_FLEX_FLOW_COLUMN,7,1);
+    lv_obj_set_size(row,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(row,2,0);
+    lv_obj_set_style_border_side(row,LV_BORDER_SIDE_LEFT,0);
+    lv_obj_set_style_border_color(row,lv_color_hex(accent),0);
+    lv_obj_set_style_border_width(row,3,0);
+    return row;
+}
+
+static void history_row(const char *record)
+{
+    const bool salt=record[0]=='S',replaced=record[1]=='R';
+    const uint32_t accent=salt?0xCFACFF:replaced?GREEN:BLUE;
+    lv_obj_t *row=service_row(accent);
+    lv_obj_set_layout(row,LV_LAYOUT_NONE);
+    /* Four full entries and three gaps fit the live 175 px viewport. */
+    lv_obj_set_height(row,41);
+    lv_obj_t *item=label(row,"Salt",TEXT);
+    if(!salt)lv_label_set_text_fmt(item,"Filter %c",record[0]);
+    lv_obj_t *action=label(row,salt?"+20 kg":replaced?"Replaced":"Installed",accent);
+    lv_obj_set_style_text_font(action,&lv_font_montserrat_14,0);
+    lv_obj_align(action,LV_ALIGN_TOP_RIGHT,0,1);
+
+    lv_obj_t *date=label(row,"",MUTED);
+    lv_label_set_text_fmt(date,"%.2s.%.2s.%.4s",record+8,record+6,record+2);
+    lv_obj_set_style_text_font(date,&lv_font_montserrat_14,0);
+    lv_obj_align(date,LV_ALIGN_BOTTOM_LEFT,0,0);
+    lv_obj_t *time=label(row,"",MUTED);
+    lv_label_set_text_fmt(time,"%.2s:%.2s",record+10,record+12);
+    lv_obj_set_style_text_font(time,&lv_font_montserrat_14,0);
+    lv_obj_align(time,LV_ALIGN_BOTTOM_RIGHT,0,0);
+}
+
 static water_reading_t reading(const gmr_water_t *w,unsigned bit,double value)
 {
     return (water_reading_t){(w->state==GMR_WATER_LIVE || w->state==GMR_WATER_HELD) && (w->valid&bit)?WATER_VALID:WATER_MISSING,value};
@@ -489,7 +549,26 @@ static void show_softener(const gmr_water_t *w)
     color(node,alarm?RED:softener.status || (softener.valid&GMR_SOFT_SALT)?BLUE:YELLOW);
 }
 
-static void render_overview(const water_display_data_t *d);
+static void render_overview(const water_display_data_t *d,const product_service_log_t *history);
+
+#ifdef HMI_WATER_FIRST_STAMP
+static void apply_first_reading(water_display_data_t *data,const product_service_log_t *history)
+{
+    if(!history->valid)return;
+    /* WM1 records are newest first. Only the current cartridge in each
+     * position can use the meter window, even if an older row also fits. */
+    for(unsigned i=0;i<3;i++){
+        for(unsigned j=0;j<history->count && j<6;j++){
+            const char *row=history->rows[j];
+            if(row[0]!=(char)('1'+i))continue;
+            if((row[1]=='I'||row[1]=='R') && strlen(row)==14 &&
+               strcmp(row+2,HMI_WATER_FIRST_STAMP)<=0)
+                water_filter_apply_meter(&data->filters[i],data->total_m3,HMI_WATER_FIRST_LITRES);
+            break;
+        }
+    }
+}
+#endif
 
 void water_overview_snapshot(const gmr_water_t *w)
 {
@@ -551,9 +630,12 @@ void water_overview_snapshot(const gmr_water_t *w)
         if(src->valid&GMR_FILTER_DAYS)
             dst->age_days=(water_reading_t){WATER_VALID,src->age_days};
     }
-    history_snapshot=(product_service_log_t){0};
-    if(live && service_port)service_port->poll(1,&history_snapshot);
-    render_overview(&data);
+    product_service_log_t history={0};
+    if(live && service_port)service_port->poll(1,&history);
+#ifdef HMI_WATER_FIRST_STAMP
+    if(live)apply_first_reading(&data,&history);
+#endif
+    render_overview(&data,&history);
     show_softener(w);
     const char *relay=!live?"UNKNOWN":w->relay==GMR_RELAY_ON?"RELAY ON":
         w->relay==GMR_RELAY_OFF?"RELAY OFF":"UNKNOWN";
@@ -580,11 +662,11 @@ static int bar_percent(double used)
     return used<0?0:used>=100?100:(int)used;
 }
 
-/* Keep the visible percentage on the same side of each threshold as the colour. */
+/* Round only the label. Alerts and the bar use the unrounded criteria. */
 static void used_text(char *out,size_t size,double p,bool partial)
 {
     if(p<0)snprintf(out,size,"--");
-    else snprintf(out,size,"%.1f%%%s",floor(p*10.0)/10.0,partial?"*":"");
+    else snprintf(out,size,"%.0f%%%s",round(p),partial?"*":"");
 }
 
 static unsigned service_slot(void)
@@ -649,7 +731,9 @@ static void filter_rows(hmi_popup_config_t *cfg,const filter_info_t *info)
     }
     r[6]=(hmi_popup_row_t){.kind=HMI_POPUP_FIELD,
         .name=info->simulated?"Last service":info->estimate?"Est. change":"Time limit",.value=info->date};
-    if(info->missing_volume)
+    if(info->partial_volume)
+        r[7]=(hmi_popup_row_t){.kind=HMI_POPUP_NOTE,.value="Measured since first meter reading."};
+    else if(info->missing_volume)
         r[7]=(hmi_popup_row_t){.kind=HMI_POPUP_NOTE,.value="Filtered volume unavailable."};
 }
 
@@ -1152,8 +1236,9 @@ static void filter_details(unsigned index,const water_filter_t *f,const char *li
     info->ratio[0]=f->volume_enabled?f->volume_percent:(water_reading_t){0};
     info->ratio[1]=f->time_enabled?f->time_percent:(water_reading_t){0};
     info->missing_volume=f->volume_enabled&&!water_reading_valid(f->volume_l);
+    info->partial_volume=f->partial_volume;
     info->simulated=simulated;
-    info->estimate=water_reading_valid(water_remaining(f->volume_l,f->volume_limit_l)) &&
+    info->estimate=!f->partial_volume && water_reading_valid(water_remaining(f->volume_l,f->volume_limit_l)) &&
         f->volume_l.value>0 && water_reading_valid(f->age_days) && f->age_days.value>0;
     const char *date=simulated?f->last_service:f->due_date;
     snprintf(info->date,sizeof info->date,"%s",date?date:"--");
@@ -1166,17 +1251,30 @@ static void filter_details(unsigned index,const water_filter_t *f,const char *li
         if(water_reading_valid(limits[i]))snprintf(limit,sizeof limit,"%.0f",limits[i].value);
         snprintf(info->usage[i],sizeof info->usage[i],"%s / %s %s",i?days:litres,limit,units[i]);
         const water_reading_t left=water_remaining(used[i],limits[i]);
-        if(water_reading_valid(left))
+        if(!i && f->partial_volume)strcpy(info->remaining[i],"--");
+        else if(water_reading_valid(left))
             snprintf(info->remaining[i],sizeof info->remaining[i],i?"%.0f days":"%.1f L",left.value);
         else strcpy(info->remaining[i],"--");
     }
+}
+
+static void filter_value(lv_obj_t *cell,water_reading_t used,water_reading_t limit,unsigned column)
+{
+    char amount[32]="--",maximum[16]="--",text[56];
+    if(water_reading_valid(used))snprintf(amount,sizeof amount,"%.0f",used.value);
+    if(water_reading_valid(limit) && limit.value>0)snprintf(maximum,sizeof maximum,"%.0f",limit.value);
+    snprintf(text,sizeof text,"%s/%s %s",amount,maximum,column?"d":"L");
+    const lv_font_t *font=&lv_font_montserrat_14;
+    if(lv_text_get_width(text,strlen(text),font,0)>filter_widths[column]-3)
+        font=&lv_font_montserrat_12;
+    lv_obj_set_style_text_font(cell,font,0);
+    lv_label_set_text(cell,text);
 }
 
 void water_overview_render(const water_display_data_t *d)
 {
     if(!overview)return;
     water_live=water_held=false;
-    history_snapshot=(product_service_log_t){0};
     relay_state=GMR_RELAY_UNKNOWN;
     if(protection!=GMR_PROTECTION_UNKNOWN)lv_obj_invalidate(pipeline);
     protection=GMR_PROTECTION_UNKNOWN;
@@ -1184,11 +1282,11 @@ void water_overview_render(const water_display_data_t *d)
     gateway=(gmr_valve_gateway_t){0};
     sensors_dry=can_stop=can_disarm=false;
     softener=(gmr_softener_t){0};
-    render_overview(d);
+    render_overview(d,NULL);
     if(hmi_popup_visible(&popup))update_details();
 }
 
-static void render_overview(const water_display_data_t *d)
+static void render_overview(const water_display_data_t *d,const product_service_log_t *history)
 {
     if(!overview)return;
     const water_display_data_t empty={0};
@@ -1240,16 +1338,18 @@ static void render_overview(const water_display_data_t *d)
     color(leak_title,ls==WATER_DRY?TEXT:leak_color(ls));
     lv_obj_clean(leak_list);
     if(!d->leaks||!d->leak_count)line(leak_list,"No sensor data",MUTED);
-    else for(size_t i=0;i<d->leak_count;i++){
-        lv_obj_t *l=line(leak_list,"",leak_color(d->leaks[i].state));
-        lv_label_set_text_fmt(l,"%s: %s",d->leaks[i].name?d->leaks[i].name:"Unnamed",leak_text(d->leaks[i].state));
-    }
+    else for(size_t i=0;i<d->leak_count;i++)leak_row(&d->leaks[i]);
 
     bool partial=false;
     for(unsigned i=0;i<3;i++){
         const water_filter_t *f=&d->filters[i];
         set_filter_type(i,f->cartridge);
-        const water_filter_state_t s=water_filter_state(f);
+        water_filter_state_t s=water_filter_state(f);
+        if(water_held && s==WATER_FILTER_NORMAL)s=WATER_FILTER_UNKNOWN;
+        const bool overdue=s==WATER_FILTER_OVERDUE;
+        lv_obj_set_style_bg_color(filter_card[i],lv_color_hex(overdue?0x502A36:0x1C394F),0);
+        lv_obj_set_style_border_color(filter_card[i],lv_color_hex(overdue?0xAB5965:0x305773),0);
+        lv_obj_set_style_bg_color(filter_number[i],lv_color_hex(overdue?0x793746:0x154C65),0);
         const double percent=water_filter_percent(f);
         lv_label_set_text(node_states[FILTER_1+i],life_text(s));
         color(node_states[FILTER_1+i],life_color(s));
@@ -1263,8 +1363,8 @@ static void render_overview(const water_display_data_t *d)
         used_text(used,sizeof used,percent,incomplete);
         if(!d->simulated && f->cartridge)lv_label_set_text(filter_id[i],f->cartridge);
         else lv_label_set_text_fmt(filter_id[i],"F%u",i+1);
-        lv_label_set_text_fmt(filter_volume[i],"%s L",litres);
-        lv_label_set_text_fmt(filter_age[i],"%s d",days);
+        filter_value(filter_volume[i],f->volume_l,f->volume_limit_l,0);
+        filter_value(filter_age[i],f->age_days,f->age_limit_days,1);
         color(filter_volume[i],water_reading_valid(f->volume_l)?
             life_color(water_filter_criterion(f->volume_enabled,f->volume_percent)):MUTED);
         color(filter_age[i],water_reading_valid(f->age_days)?
@@ -1282,25 +1382,24 @@ static void render_overview(const water_display_data_t *d)
     }
     if(partial)lv_obj_remove_flag(filter_legend,LV_OBJ_FLAG_HIDDEN);
     else lv_obj_add_flag(filter_legend,LV_OBJ_FLAG_HIDDEN);
+    /* Keep the scroll position while unrelated meter and leak readings change. */
+    if(history && history->valid && history_snapshot.valid &&
+       history->count==history_snapshot.count && history->mask==history_snapshot.mask &&
+       !memcmp(history->rows,history_snapshot.rows,sizeof history->rows))return;
+    history_snapshot=history?*history:(product_service_log_t){0};
     lv_obj_clean(log_list);
     if(history_snapshot.valid){
-        for(unsigned i=0;i<history_snapshot.count && i<6;i++){
-            const char *r=history_snapshot.rows[i];
-            char date[24],description[32];
-            snprintf(date,sizeof date,"%.2s.%.2s.%.4s  %.2s:%.2s",r+8,r+6,r+2,r+10,r+12);
-            if(r[0]=='S')snprintf(description,sizeof description,"Salt +20 kg");
-            else snprintf(description,sizeof description,"Filter %c %s",r[0],r[1]=='R'?"replaced":"installed");
-            line(log_list,date,MUTED);
-            line(log_list,description,TEXT);
-        }
+        for(unsigned i=0;i<history_snapshot.count && i<6;i++)history_row(history_snapshot.rows[i]);
         if(!history_snapshot.count)
             line(log_list,history_snapshot.mask?"No service records":"Log unavailable",MUTED);
     }else if(!d->services||!d->service_count)
         line(log_list,service_port?"Log unavailable":"No service records",MUTED);
     else for(size_t i=0;i<d->service_count;i++){
-        lv_obj_t *l=line(log_list,"",TEXT);
-        lv_label_set_text_fmt(l,"%s\n%s",d->services[i].date?d->services[i].date:"Unknown date",
-            d->services[i].description?d->services[i].description:"Unknown service");
+        lv_obj_t *row=service_row(BLUE);
+        const water_service_t *s=&d->services[i];
+        lv_label_set_long_mode(line(row,s->description?s->description:"Unknown service",TEXT),LV_LABEL_LONG_WRAP);
+        lv_obj_t *date=line(row,s->date?s->date:"Unknown date",MUTED);
+        lv_obj_set_style_text_font(date,&lv_font_montserrat_14,0);
     }
 }
 
@@ -1418,33 +1517,52 @@ void water_overview_create(lv_obj_t *parent)
         lv_obj_set_width(panels[i],0);lv_obj_set_flex_grow(panels[i],i==1?5:3);
         lv_obj_set_height(panels[i],lv_pct(100));
     }
+    lv_obj_set_style_pad_hor(panels[1],3,0);
     leak_title=line(panels[0],"Leak sensors",TEXT);leak_list=scroll_list(panels[0]);
     lv_obj_t *titles=box(panels[1],CARD,LV_FLEX_FLOW_ROW,0,0);
     lv_obj_set_size(titles,lv_pct(100),20);
+    lv_obj_set_style_pad_right(titles,6,0);
     const char *const column_names[]={"Filter life","Volume","Age","Used"};
     for(unsigned j=0;j<4;j++){
         lv_obj_t *title=label(titles,column_names[j],j?MUTED:TEXT);
-        if(!j)lv_obj_set_width(title,lv_pct(31));
+        if(!j)lv_obj_set_flex_grow(title,1);
         else{
-            lv_obj_set_width(title,0);
-            lv_obj_set_flex_grow(title,j==1?4:3);
+            lv_obj_set_width(title,filter_widths[j-1]);
             lv_obj_set_style_text_font(title,&lv_font_montserrat_14,0);
             lv_obj_set_style_text_align(title,LV_TEXT_ALIGN_RIGHT,0);
         }
     }
     for(unsigned i=0;i<3;i++){
-        lv_obj_t *item=box(panels[1],CARD,LV_FLEX_FLOW_COLUMN,0,4);
+        lv_obj_t *item=filter_card[i]=box(panels[1],CARD,LV_FLEX_FLOW_ROW,0,5);
         lv_obj_set_width(item,lv_pct(100));
         lv_obj_set_height(item,0);
         lv_obj_set_flex_grow(item,1);
-        lv_obj_set_flex_align(item,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
+        lv_obj_set_style_pad_right(item,5,0);
+        lv_obj_set_style_border_width(item,1,0);
         lv_obj_add_flag(item,LV_OBJ_FLAG_CLICKABLE);
         lv_obj_add_event_cb(item,select_node,LV_EVENT_CLICKED,&node_ids[FILTER_1+i]);
-        lv_obj_t *row=box(item,CARD,LV_FLEX_FLOW_ROW,0,0);
+        lv_obj_t *badge=filter_number[i]=box(item,CARD,LV_FLEX_FLOW_COLUMN,0,0);
+        lv_obj_set_size(badge,23,lv_pct(100));
+        lv_obj_set_flex_align(badge,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+        lv_obj_remove_flag(badge,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *digit=label(badge,"",TEXT);
+        lv_label_set_text_fmt(digit,"%u",i+1);
+        lv_obj_set_style_text_font(digit,&lv_font_montserrat_18,0);
+        lv_obj_t *body=box(item,CARD,LV_FLEX_FLOW_COLUMN,0,5);
+        lv_obj_set_size(body,0,lv_pct(100));
+        lv_obj_set_flex_grow(body,1);
+        lv_obj_set_style_bg_opa(body,LV_OPA_TRANSP,0);
+        lv_obj_set_flex_align(body,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_START);
+        lv_obj_remove_flag(body,LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_t *row=box(body,CARD,LV_FLEX_FLOW_ROW,0,0);
+        lv_obj_set_style_bg_opa(row,LV_OPA_TRANSP,0);
+        lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
         lv_obj_set_size(row,lv_pct(100),20);
         lv_obj_remove_flag(row,LV_OBJ_FLAG_CLICKABLE);
         filter_id[i]=label(row,"",TEXT);
-        lv_obj_set_width(filter_id[i],lv_pct(31));
+        lv_obj_set_width(filter_id[i],0);
+        lv_obj_set_height(filter_id[i],18);
+        lv_obj_set_flex_grow(filter_id[i],1);
         lv_obj_set_style_text_font(filter_id[i],&lv_font_montserrat_14,0);
         lv_label_set_long_mode(filter_id[i],LV_LABEL_LONG_DOT);
         filter_volume[i]=label(row,"",TEXT);
@@ -1452,13 +1570,12 @@ void water_overview_create(lv_obj_t *parent)
         filter_state[i]=label(row,"",MUTED);
         lv_obj_t *cells[]={filter_volume[i],filter_age[i],filter_state[i]};
         for(unsigned j=0;j<3;j++){
-            lv_obj_set_width(cells[j],0);
+            lv_obj_set_width(cells[j],filter_widths[j]);
             lv_obj_set_style_text_font(cells[j],&lv_font_montserrat_14,0);
-            lv_obj_set_flex_grow(cells[j],j==0?4:3);
             lv_obj_set_style_text_align(cells[j],LV_TEXT_ALIGN_RIGHT,0);
-            lv_label_set_long_mode(cells[j],LV_LABEL_LONG_CLIP);
+            lv_label_set_long_mode(cells[j],LV_LABEL_LONG_SCROLL_CIRCULAR);
         }
-        filter_bar[i]=lv_bar_create(item);
+        filter_bar[i]=lv_bar_create(body);
         lv_obj_set_size(filter_bar[i],lv_pct(100),5);
         lv_obj_set_style_bg_color(filter_bar[i],lv_color_hex(BORDER),LV_PART_MAIN);
         lv_obj_set_style_bg_opa(filter_bar[i],LV_OPA_COVER,LV_PART_MAIN);
