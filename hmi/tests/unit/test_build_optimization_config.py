@@ -26,7 +26,7 @@ def resolved_defaults(variant):
 
 class BuildOptimizationConfigTests(unittest.TestCase):
     def test_all_variants_compile_for_speed(self):
-        for variant in ("production", "bench", "hwtest", "live"):
+        for variant in ("production", "bench", "hwtest", "live", "integration"):
             with self.subTest(variant=variant):
                 config = resolved_defaults(variant)
                 chosen = [level for level in LEVELS
@@ -34,7 +34,7 @@ class BuildOptimizationConfigTests(unittest.TestCase):
                 self.assertEqual(chosen, ["PERF"])
 
     def test_assertions_stay_enabled(self):
-        for variant in ("production", "bench", "hwtest", "live"):
+        for variant in ("production", "bench", "hwtest", "live", "integration"):
             with self.subTest(variant=variant):
                 config = resolved_defaults(variant)
                 self.assertNotIn("CONFIG_COMPILER_OPTIMIZATION_ASSERTIONS_DISABLE", config)

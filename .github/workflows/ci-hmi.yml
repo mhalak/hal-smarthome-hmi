@@ -2,10 +2,10 @@ name: HMI reference CI
 # Public repository CI bootstrap: preserve existing validation coverage.
 on:
   pull_request:
-    paths: ['hmi/**', 'ha/custom_components/hmi_actions/**', 'shared/**', 'tools/validate_hmi.py', 'tools/live_mqtt_provision.py', 'tools/live_device_backup.py', 'tools/live_device_import.py', 'requirements-hmi.txt', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
+    paths: ['hmi/**', 'ha/**', 'shared/**', 'tools/**', 'requirements-hmi.txt', '.github/workflows/ci-hmi.yml', '.github/workflows/ci-hmi-firmware.yml']
   push:
     branches: [main]
-    paths: ['hmi/**', 'ha/custom_components/hmi_actions/**', 'shared/**', 'tools/validate_hmi.py', 'tools/live_mqtt_provision.py', 'tools/live_device_backup.py', 'tools/live_device_import.py', 'requirements-hmi.txt', 'tools/energy_contract.py', 'tools/check_architecture.py', 'tools/check_interface_catalog.py', 'tools/check_diagnostic_ids.py', '.github/workflows/ci-hmi.yml']
+    paths: ['hmi/**', 'ha/**', 'shared/**', 'tools/**', 'requirements-hmi.txt', '.github/workflows/ci-hmi.yml', '.github/workflows/ci-hmi-firmware.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -32,6 +32,21 @@ jobs:
       - run: python -m unittest discover -s hmi/tests/unit -v
       - run: python tools/energy_contract.py
       - run: python tools/energy_update.py
+  ha-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: ha/requirements-test.txt
+      - run: python -m pip install -r ha/requirements-test.txt
+      - name: Exercise local HA services with mocked MQTT and device outputs
+        run: python -m pytest -q --disable-socket --allow-unix-socket ha/tests
   hmi-preview:
     # Visual aid for review: renders the real LVGL view code on the host.
     # It is not a firmware build and does not replace a check on the panel.

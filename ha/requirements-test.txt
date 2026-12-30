@@ -1,0 +1,6 @@
+# HA Core's MQTT integration dependencies are installed separately.
+homeassistant==2026.12.2
+paho-mqtt==2.1.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-socket==0.8.1

@@ -8,7 +8,7 @@ FW = ROOT / "hmi/firmware"
 
 class StartupStackConfigTests(unittest.TestCase):
     def test_all_variants_reserve_startup_stack_and_keep_canary(self):
-        for variant in ("production", "bench", "hwtest", "live"):
+        for variant in ("production", "bench", "hwtest", "live", "integration"):
             with self.subTest(variant=variant):
                 files = [FW / "sdkconfig.defaults"]
                 if variant != "production":

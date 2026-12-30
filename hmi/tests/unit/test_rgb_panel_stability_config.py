@@ -34,7 +34,7 @@ def resolved_defaults(variant):
 
 class RgbPanelStabilityConfigTests(unittest.TestCase):
     def test_all_variants_defer_psram_access_and_restart_on_vsync(self):
-        for variant in ("production", "bench", "hwtest", "live"):
+        for variant in ("production", "bench", "hwtest", "live", "integration"):
             config = resolved_defaults(variant)
             for key in REQUIRED:
                 with self.subTest(variant=variant, key=key):
