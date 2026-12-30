@@ -4,10 +4,12 @@ from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
-import voluptuous as vol
 from homeassistant.components import mqtt
 from homeassistant.core import HomeAssistant, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+# HA installs its schema compatibility module during import. Use that same
+# Invalid class for the component and the rejection assertions below.
+import voluptuous as vol
 
 from ha.custom_components import hmi_actions as component
 

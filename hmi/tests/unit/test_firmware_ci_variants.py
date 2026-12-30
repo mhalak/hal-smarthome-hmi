@@ -31,10 +31,13 @@ class FirmwareCiVariantTests(unittest.TestCase):
         for variant in ("live", "integration"):
             self.assertIn(f"matrix.variant == '{variant}'", memory["if"])
 
-    def test_ha_suite_has_no_network_and_triggers_on_ha_test_changes(self):
+    def test_reference_checks_cover_all_inputs_and_ha_has_no_network(self):
         workflow = yaml.load(WORKFLOW.with_name("ci-hmi.yml").read_text(), Loader=yaml.BaseLoader)
         for event in ("pull_request", "push"):
-            self.assertIn("ha/**", workflow["on"][event]["paths"])
+            paths = workflow["on"][event]["paths"]
+            for path in ("ha/**", "tools/**", "shared/**", "hmi/**", "requirements-hmi.txt",
+                         ".github/workflows/ci-hmi.yml", ".github/workflows/ci-hmi-firmware.yml"):
+                self.assertIn(path, paths)
         steps = workflow["jobs"]["ha-integration"]["steps"]
         test, = [s["run"] for s in steps if "pytest" in s.get("run", "")]
         self.assertIn("--disable-socket", test)
