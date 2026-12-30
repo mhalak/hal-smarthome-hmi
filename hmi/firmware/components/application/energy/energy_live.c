@@ -6,6 +6,9 @@
 #include "energy_overview.h"
 #include "energy_overview_model.h"
 #include "sdkconfig.h"
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+#include "hmi_timeline.h"
+#endif
 #include "gui_perf.h"   /* after sdkconfig.h: the macros depend on CONFIG_HMI_UI_PERF_COUNTERS */
 #include "lvgl.h"
 #if CONFIG_HMI_DEVELOPMENT_SIMULATOR
@@ -104,8 +107,20 @@ static void update(bool periodic)
     GUI_PERF_TIMED(GUI_PERF_SPAN_GMR_READ,energy_gmr_read(time_ok?registry:NULL,now,&d));
     if(chart && plan.sample && time_ok){
         /* Advance elapsed boot-clock slots before anchoring the current sample to UTC. */
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+        const uint64_t before=chart->samples.slot,start=hmi_timeline_begin();
+        const bool started=chart->samples.started,anchored=history_clock.utc;
+#endif
         GUI_PERF_TIMED(GUI_PERF_SPAN_HISTORY_ADD,energy_history_add(&chart->samples,energy_history_clock_now(&history_clock,now),&d));
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+        if(started && chart->samples.slot>before)
+            hmi_timeline_span(HMI_EVT_SLOT,start,(uint32_t)(chart->samples.slot-before),anchored);
+        const uint64_t sync_start=anchored?0:hmi_timeline_begin();
+#endif
         history_use_utc(now);
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+        if(!anchored && history_clock.utc)hmi_timeline_span(HMI_EVT_REBASE,sync_start,0,0);
+#endif
     }
     /* History above consumes only authoritative data. Apply the hold even
      * off screen so returning to Energy never restarts the age clock. */

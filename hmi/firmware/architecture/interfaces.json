@@ -1110,7 +1110,8 @@
       "owner": "Logger",
       "issue": "#56",
       "headers": [
-        "platform_services/logger/include/logger.h"
+        "platform_services/logger/include/logger.h",
+        "platform_services/logger/include/hmi_timeline.h"
       ],
       "operations": [
         {
@@ -1128,12 +1129,20 @@
         {
           "name": "logger_global",
           "state": "IMPLEMENTED"
-        }
+        },
+        {"name": "hmi_timeline_rgb", "state": "IMPLEMENTED"},
+        {"name": "hmi_timeline_page", "state": "IMPLEMENTED"},
+        {"name": "hmi_timeline_begin", "state": "IMPLEMENTED"},
+        {"name": "hmi_timeline_span", "state": "IMPLEMENTED"},
+        {"name": "hmi_timeline_refresh", "state": "IMPLEMENTED"},
+        {"name": "hmi_timeline_pop", "state": "IMPLEMENTED"},
+        {"name": "hmi_timeline_dropped", "state": "IMPLEMENTED"}
       ],
       "tests": [
-        "hmi/tests/unit/test_logger.py"
+        "hmi/tests/unit/test_logger.py",
+        "hmi/tests/unit/test_hmi_timeline.py"
       ],
-      "note": "Portable bounded synchronous records and firmware console adapter. Console delivery is not confirmed; target validation pending."
+      "note": "Bounded synchronous records and a separate volatile event FIFO. The RGB ISR only attempts a nonblocking enqueue. Console delivery and physical display behavior require target verification."
     },
     {
       "id": "I-DIAG",

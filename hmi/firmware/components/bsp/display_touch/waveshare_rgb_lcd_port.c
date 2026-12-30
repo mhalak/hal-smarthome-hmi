@@ -19,6 +19,7 @@
 #endif
 
 static const char *TAG = "lcd_port";
+_Static_assert(EXAMPLE_LCD_V_RES%EXAMPLE_RGB_BOUNCE_LINES==0,"Bounce buffers must tile the panel");
 static bool s_i2c_ready = false;
 
 #if CONFIG_EXAMPLE_LCD_TOUCH_CONTROLLER_GT911
@@ -128,6 +129,10 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
     *touch_handle = NULL;
 
     const uint8_t num_fbs = esp_lv_adapter_get_required_frame_buffer_count(tear_mode, rotation);
+    ESP_LOGI(TAG,"HMI_PANEL pclk_hz=%u bounce_px=%u bounce_bytes=%u lines=%u eof=%u",
+             (unsigned)EXAMPLE_LCD_PIXEL_CLOCK_HZ,(unsigned)EXAMPLE_RGB_BOUNCE_PIXELS,
+             (unsigned)(EXAMPLE_RGB_BOUNCE_PIXELS*EXAMPLE_RGB_BIT_PER_PIXEL/8),
+             (unsigned)EXAMPLE_RGB_BOUNCE_LINES,(unsigned)EXAMPLE_RGB_EOF_PER_FRAME);
 
     hmi_startup_trace(HMI_TRACE_BSP_PANEL_DRIVER_INSTALL);
     ESP_LOGI(TAG, "Install RGB LCD panel driver");
@@ -150,7 +155,7 @@ esp_err_t waveshare_esp32_s3_rgb_lcd_init(esp_lv_adapter_tear_avoid_mode_t tear_
         .data_width = EXAMPLE_RGB_DATA_WIDTH,
         .bits_per_pixel = EXAMPLE_RGB_BIT_PER_PIXEL,
         .num_fbs = num_fbs,
-        .bounce_buffer_size_px = EXAMPLE_RGB_BOUNCE_BUFFER_SIZE,
+        .bounce_buffer_size_px = EXAMPLE_RGB_BOUNCE_PIXELS,
         .sram_trans_align = 4,
         .psram_trans_align = 64,
         .hsync_gpio_num = EXAMPLE_LCD_IO_RGB_HSYNC,

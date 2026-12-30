@@ -20,7 +20,7 @@ idf_component_register(
     SRCS ${app_sources}
     INCLUDE_DIRS "gui_framework"
     PRIV_INCLUDE_DIRS "private" "settings" "diagnostics" "energy" "water" "heating" "vrf" "cabinet" "climate_shared" "navigation"
-    PRIV_REQUIRES lvgl__lvgl configuration gmr diagnostics heap
+    PRIV_REQUIRES logger lvgl__lvgl configuration gmr diagnostics heap
 )
 
 # Explicit local opt-in. The generated index and resulting image are private.

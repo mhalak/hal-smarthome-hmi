@@ -17,6 +17,9 @@
 #include "energy_cull.h"
 #include "energy_draw_state.h"
 #include "sdkconfig.h"
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+#include "hmi_timeline.h"
+#endif
 #include "gui_perf.h"   /* after sdkconfig.h: the macros depend on CONFIG_HMI_UI_PERF_COUNTERS */
 #include <string.h>
 
@@ -629,9 +632,15 @@ static void paint_trace(int k,int first)
 
 static void paint_traces(int first)
 {
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    const uint64_t start=hmi_timeline_begin();
+#endif
     for(int y=0;y<TRACE_H;y++)memset(&pixels[y][first],0,(TRACE_W-first)*sizeof(uint32_t));
     for(int k=0;k<3;k++)if(k!=focus)paint_trace(k,first);
     if(focus>=0)paint_trace(focus,first);
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    hmi_timeline_span(HMI_EVT_PAINT,start,first,TRACE_W-first);
+#endif
 }
 
 static void draw_traces(lv_layer_t *l)
@@ -1130,6 +1139,9 @@ static void update_chart(const draw_state_t *n,energy_state_diff_t diff,bool con
         if(mask_changed)paint_traces(0);
         return;
     }
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    const uint64_t start=hmi_timeline_begin();
+#endif
     project_history(n);
     /* A tangent depends on the next neighbour. Include two segments and
      * the adjacent antialias column in a last-bucket update. */
@@ -1154,6 +1166,9 @@ static void update_chart(const draw_state_t *n,energy_state_diff_t diff,bool con
         show_average();
         paint_traces(mask_changed?0:chart_first);
     }
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    if(dx || all)hmi_timeline_span(HMI_EVT_CHART,start,dx!=0,animate);
+#endif
 }
 
 static void update_legend(const draw_state_t *n)

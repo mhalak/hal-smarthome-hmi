@@ -11,7 +11,7 @@ BSP = Path(__file__).resolve().parents[2] / "firmware/components/bsp/storage"
 
 class LiveConfigNvsTests(unittest.TestCase):
     def test_partition_isolation(self):
-        build_and_run(NVS_HEADER, PARTITION_TEST)
+        build_and_run(NVS_HEADER, PARTITION_TEST, trace=True)
         build_and_run(NVS_HEADER, HISTORY_TEST)
 
     def test_history_boot_recovery(self):
@@ -36,11 +36,19 @@ esp_err_t nvs_commit(nvs_handle_t);
 void nvs_close(nvs_handle_t);
 """
 PARTITION_TEST = r"""
+#include "hmi_timeline.h"
 #include "nvs.h"
 #include "hmi_storage_port.h"
 #include <assert.h>
 #include <string.h>
 static unsigned defaults, dedicated, closes;
+static unsigned traces;
+uint64_t hmi_timeline_begin(void){return 1234;}
+void hmi_timeline_span(hmi_event_kind_t kind,uint64_t start,uint32_t bytes,uint32_t ok){
+    assert(kind==HMI_EVT_CONFIG && start==1234 && bytes==2);
+    assert(ok==(traces==0));
+    traces++;
+}
 static esp_err_t init_status, open_status, probe_status, read_status, write_status, commit_status;
 static int last;
 esp_err_t nvs_flash_init(void){defaults++;return init_status;}
@@ -94,6 +102,7 @@ int main(void){
     assert(!defaults);
     p=hmi_storage_nvs();
     assert(hmi_storage_read(p,"comm","live_config",buf,2,&n)==HMI_STORAGE_OK&&defaults==1&&last==1);
+    assert(traces==3); /* one success, one failed set, one failed commit */
 }
 """
 
@@ -252,7 +261,7 @@ def writer_inputs(root):
             str(manager / "history_writer.c")]
 
 
-def build_and_run(header, test, writer=False):
+def build_and_run(header, test, writer=False, trace=False):
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         (root / "nvs.h").write_text(header)
@@ -262,6 +271,8 @@ def build_and_run(header, test, writer=False):
         subprocess.run(shlex.split(os.environ.get("CC", "cc")) +
             ["-std=c99", "-Wall", "-Wextra", "-Werror", "-pedantic",
              "-I", str(root), "-I", str(BSP), str(src), str(BSP / "storage_port.c"),
+             *(["-DCONFIG_HMI_DIAG_LOG_INTERVAL_S=10", "-I",
+                str(BSP.parents[1] / "platform_services/logger/include")] if trace else []),
              str(BSP / "storage_nvs.c"), *(writer_inputs(root) if writer else []),
              "-o", str(exe)], check=True)
         for args in ([(str(mode),) for mode in range(6)] if writer else [()]):

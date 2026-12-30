@@ -19,6 +19,46 @@ seconds (10 s by default, 5 s on the bench build):
 - `cpu=core0/core1` is the load per core in percent.
 - `int_b` and `psram_b` are free/minimum-free/largest-block heap bytes.
 
+## RGB event timeline
+
+Capture a single boot with a nonzero `CONFIG_HMI_DIAG_LOG_INTERVAL_S`.
+The panel setup line `HMI_PANEL` reports the requested geometry. At 16 MHz,
+800 × 480 RGB565 uses 20 lines per bounce buffer, 16,000 pixels or 32,000
+bytes per buffer. The expected count is 24 DMA EOFs per scan. Keep the
+aggregate `HMI_RGB` and `HMI_PERF` lines for comparison.
+
+The additional `HMI_EVT` records carry an enqueue order (`id`), a monotonic
+end timestamp since boot (`us`), a duration (`dur_us`) and the selected
+page. Use device time for correlation. UART printing can lag by seconds.
+The page describes the selected view, including Settings and Zones, and
+does not guarantee a completed screen update. Boot precedes selection.
+
+| Kind | Meaning |
+| --- | --- |
+| page | Selected page changed. |
+| slot | Actual advance in 75-second history slots (`steps`), including off-screen sampling. `utc` identifies the clock in use before any rebase. |
+| rebase | First alignment of the in-memory chart to UTC, including restoration. |
+| chart | Full projection or scroll update, with scroll and animation flags. |
+| paint | First column and width in pixels of the trace raster update. Short paints are sampled once per second. Paints of at least 10 ms and those overlapping a captured RGB fault are retained subject to queue space. |
+| refresh | Rendered LVGL refresh over 33,333 µs or the first rendered completion after another event. `seq` is the frame counter, `dur_us` covers the refresh and `render_us` sums observed render spans. Zero render time can mean no matching span. |
+| nvs_history, nvs_config, nvs_record, nvs_ui | Time around the NVS set and commit attempt, requested byte count and success bit. No keys or values are recorded. Open, close, readback and independent flash activity are outside the span. |
+| rgb | Unexpected EOF count after the two startup scans. `seq` is the VSYNC counter, `eof` the observed count and `expected` the driver target. |
+
+Run the local analyzer on the private capture, for example
+
+```sh
+python hmi/scripts/rgb_timeline.py capture.log --window-ms 100
+```
+
+In the JSON context, `distance_us` is negative for work ending before the
+mismatch, zero for overlap and positive for work starting afterwards.
+Use `--window-ms 0` for overlap only. An event ID gap suggests missing
+UART records. `HMI_EVT_LOSS` reports cumulative device queue drops, including
+ISR contention. Check the change in `HMI_RGB bad` between matching scan
+sequences as well. A partial capture can miss losses and pending records.
+Record visible glitches independently. Time proximity cannot establish
+causation, and a clean count cannot certify the pixels on the panel.
+
 ## Interval detail (`HMI_PERF_DETAIL`)
 
 Each `HMI_PERF` line is followed by an `HMI_PERF_DETAIL` line (#114) for the same window:
