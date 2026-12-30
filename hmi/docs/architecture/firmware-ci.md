@@ -1,14 +1,28 @@
 ﻿# HMI firmware CI
 
-Workflow: `.github/workflows/ci-hmi-firmware.yml`. Build-only: no flash, merge or deploy automation. It is separate from `ci-hmi.yml`, which keeps validating the SVG/reference assets.
+The `.github/workflows/ci-hmi-firmware.yml` workflow builds firmware without flashing a device. The separate `ci-hmi.yml` workflow runs host checks, LVGL previews and [isolated HA service tests](ha-actions.md#offline-validation).
 
-- **Toolchain:** the `espressif/idf` image pinned by digest to ESP-IDF v5.5.6, run with `docker run` after freeing runner disk space (the first run with a job container failed with "No space left on device"). Bump the digest deliberately in a PR.
-- **Dependencies:** managed components resolve from the tracked `hmi/firmware/dependencies.lock` (LVGL 9.3.0). The job fails if the build changes the lock.
-- **Triggers:** changes under `hmi/firmware/**` or the workflow file, on pull requests and `main`, plus manual dispatch. HMI unit/integration test changes also build on push to `main` so a test-only milestone merge produces exact-SHA firmware artifacts.
-- **Builds:** pull requests and pushes build bench, `hwtest` and live. Production is built only on a manual workflow run, because live is the closest variant to production (owner decision 2026-12-08).
-- **Variants:** production, bench, `hwtest` and live share one flash layout, `hmi/firmware/partitions.csv`: NVS and PHY at the ESP-IDF default offsets and a single 4 MiB factory app, no OTA (owner decision 2026-12-07: USB flashing is accepted in exchange for room for the V3 graphics). The 8 MiB flash setting is unchanged. CI checks the selected partition policy and ESP-IDF rejects images that do not fit. Use the partition table and flash arguments from the matching artifact, not a mixed variant.
-- **Output:** step summary with commit, ESP-IDF version and SHA-256 and size of the app, bootloader and partition table; `.bin` files and `flash_args` are uploaded as a 14-day artifact for review.
-- **Matches the bench build:** a local reference build uses the same ESP-IDF version and lock. A CI digest is not expected to equal the bench digest, because ESP-IDF embeds build time and paths.
+The runner frees disk space before starting the ESP-IDF v5.5.6 Docker image pinned by digest. Record the new digest in the PR when upgrading the toolchain. A build fails if it changes `hmi/firmware/dependencies.lock`.
+
+Changes to the firmware, build checks, Cabinet inputs or workflow trigger builds on PRs and pushes to `main`. Unit test changes also trigger builds on push to `main` for exact-commit artifacts.
+
+| Profile | PR and main | Manual | Firmware and debug artifacts |
+| --- | --- | --- | --- |
+| bench | yes | yes | yes |
+| hwtest | yes | yes | yes |
+| live | yes | yes | yes |
+| integration | yes | yes | no |
+| production | no | yes | yes |
+
+All profiles use `hmi/firmware/partitions.csv` with 8 MiB flash, the default NVS and PHY offsets, a single 4 MiB factory app and no OTA. ESP-IDF checks that the image fits. Summaries include the commit, IDF version, digests and app size. Review artifacts expire after 14 days. Use matching partition tables and flash arguments. Build times and paths can change the image digest.
+
+## Synthetic panel build
+
+`integration` layers `sdkconfig.integration.defaults` over the common defaults. It compiles the valve and DISARM request path, Water service actions, softener regeneration, Cabinet v1 control and area-based backlight policy together. The `live` profile retains its telemetry-only policy.
+
+CI generates a Cabinet index from `shared/fixtures/cabinet/v1/example.json` and mounts it with the unit test routes outside the checkout, read-only. The broker uses the reserved `.invalid` domain. No site inputs or credentials are required. Never flash this profile.
+
+`hmi/scripts/check_integration_profile.py` checks the resolved Kconfig and per-source definitions in the compilation database. Both `live` and `integration` must leave at least 160 KiB of internal DRAM at link time. Runtime heap usage, the size of a particular installation's inventory and hardware behavior still need separate measurements.
 
 ## Baseline and fallback
 

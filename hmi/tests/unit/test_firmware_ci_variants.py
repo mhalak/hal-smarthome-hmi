@@ -4,6 +4,8 @@ import json
 import re
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[3]
 WORKFLOW = ROOT / ".github/workflows/ci-hmi-firmware.yml"
 
@@ -15,9 +17,28 @@ class FirmwareCiVariantTests(unittest.TestCase):
                           r"fromJSON\('(\[.*?\])'\) \|\| fromJSON\('(\[.*?\])'\) \}\}", text)
         self.assertIsNotNone(match)
         manual, automatic = (json.loads(group) for group in match.groups())
-        self.assertEqual(manual, ["production", "bench", "hwtest", "live"])
-        self.assertEqual(automatic, ["bench", "hwtest", "live"])
+        self.assertEqual(manual, ["production", "bench", "hwtest", "live", "integration"])
+        self.assertEqual(automatic, ["bench", "hwtest", "live", "integration"])
         self.assertIn("workflow_dispatch:", text)
+
+    def test_integration_checks_memory_but_never_uploads(self):
+        steps = yaml.safe_load(WORKFLOW.read_text())["jobs"]["firmware"]["steps"]
+        uploads = [s for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")]
+        self.assertEqual(len(uploads), 2)
+        for step in uploads:
+            self.assertIn("matrix.variant != 'integration'", step["if"])
+        memory, = [s for s in steps if "check_firmware_memory.py" in s.get("run", "")]
+        for variant in ("live", "integration"):
+            self.assertIn(f"matrix.variant == '{variant}'", memory["if"])
+
+    def test_ha_suite_has_no_network_and_triggers_on_ha_test_changes(self):
+        workflow = yaml.load(WORKFLOW.with_name("ci-hmi.yml").read_text(), Loader=yaml.BaseLoader)
+        for event in ("pull_request", "push"):
+            self.assertIn("ha/**", workflow["on"][event]["paths"])
+        steps = workflow["jobs"]["ha-integration"]["steps"]
+        test, = [s["run"] for s in steps if "pytest" in s.get("run", "")]
+        self.assertIn("--disable-socket", test)
+        self.assertIn("ha/tests", test)
 
 
 if __name__ == "__main__":

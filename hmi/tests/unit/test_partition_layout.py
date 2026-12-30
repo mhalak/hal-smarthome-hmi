@@ -60,7 +60,7 @@ class PartitionLayoutTests(unittest.TestCase):
         self.assertTrue(all(a[1] <= b[0] for a, b in zip(spans, spans[1:])))
 
     def test_every_variant_uses_the_table(self):
-        for variant in ("production", "bench", "hwtest", "live"):
+        for variant in ("production", "bench", "hwtest", "live", "integration"):
             with self.subTest(variant=variant):
                 c = config(variant)
                 self.assertEqual(c.get("CONFIG_PARTITION_TABLE_CUSTOM"), "y")

@@ -67,9 +67,16 @@ A broker subscription alone does not establish receiver availability.
 ## Offline validation
 
 Run `python -m unittest discover -s hmi/tests/unit -p test_softener_action.py`
-for both protocol endpoints. In an environment with Home Assistant,
-pytest and pytest-asyncio, run `python -m pytest ha/tests/test_hmi_actions.py`
-for the HA service boundary. These tests use no live broker or equipment.
+for both protocol endpoints. The `ha-integration` CI job uses Python 3.14
+on Linux. To reproduce it in a clean virtual environment, run
+
+```sh
+python -m pip install -r ha/requirements-test.txt
+python -m pytest -q --disable-socket --allow-unix-socket ha/tests
+```
+
+The tests use a local HA service registry with mocked MQTT and device outputs.
+The test process permits Unix sockets for asyncio and blocks network sockets.
 
 ## Water maintenance records
 

@@ -1,4 +1,4 @@
-"""Check the live ESP32-S3 build's link-time internal DRAM headroom."""
+"""Check ESP32-S3 link-time internal DRAM headroom for live and integration."""
 
 import argparse
 from pathlib import Path
@@ -33,7 +33,7 @@ def check_internal_dram(linker_map: str) -> int:
     if available < MIN_INTERNAL_DRAM_BYTES:
         raise ValueError(
             f"Internal DRAM headroom is {available} bytes; "
-            f"the live firmware requires at least {MIN_INTERNAL_DRAM_BYTES} bytes at link time"
+            f"the firmware requires at least {MIN_INTERNAL_DRAM_BYTES} bytes at link time"
         )
     return available
 
@@ -46,7 +46,7 @@ def main() -> None:
         available = check_internal_dram(args.linker_map.read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
-    print(f"Live internal DRAM headroom: {available} bytes (minimum {MIN_INTERNAL_DRAM_BYTES})")
+    print(f"Link-time internal DRAM headroom: {available} bytes (minimum {MIN_INTERNAL_DRAM_BYTES})")
 
 
 if __name__ == "__main__":

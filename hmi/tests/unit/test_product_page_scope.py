@@ -1,4 +1,4 @@
-"""Base builds have three pages. Live also enables Water."""
+"""Base builds have three pages. Live and integration also enable Water."""
 from pathlib import Path
 import itertools
 import os
@@ -20,7 +20,8 @@ class ProductPageScopeTests(unittest.TestCase):
             self.assertIsNotNone(match, flag)
             self.assertEqual(re.findall(r"^\s*default (.+)$", match[1], re.M), ["n"])
             for path in (ROOT / "hmi/firmware").glob("sdkconfig*.defaults"):
-                expected = flag == "WATER" and path.name == "sdkconfig.live.defaults"
+                expected = flag == "WATER" and path.name in (
+                    "sdkconfig.live.defaults", "sdkconfig.integration.defaults")
                 self.assertEqual(f"CONFIG_HMI_ENABLE_{flag}=y" in path.read_text().splitlines(),
                                  expected, (path.name, flag))
 
