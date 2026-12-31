@@ -5,9 +5,21 @@
 /* Stable wire indices, shared by boot and the source selector. */
 static const char *const link_baud[]={"1200","2400","4800","9600","19200","38400","57600","115200"};
 static const char *const link_parity[]={"none","even","odd"};
+/* Preserve the eight-byte selector. The tag selects the Energy bank layout.
+ * Earlier firmware rejects HTR2 to prevent decoding the wrong bank. */
+enum { LINK_BYTES=8 };
+static void encode_link(const hmi_live_link_t *link,uint8_t record[LINK_BYTES])
+{
+    memcpy(record,link->energy_version==2?"HTR2":"HTR1",4);
+    record[4]=link->rtu;
+    record[5]=link->slave;
+    record[6]=link->baud;
+    record[7]=link->parity;
+}
+
 static bool link_valid(const hmi_live_link_t *link)
 {
-    return link && !memcmp(link->tag,"HTR1",4) && link->rtu<=1 &&
+    return link && (link->energy_version==1 || link->energy_version==2) && link->rtu<=1 &&
         (!link->rtu || link->slave) && link->slave<=247 &&
         link->baud<sizeof link_baud/sizeof *link_baud &&
         link->parity<sizeof link_parity/sizeof *link_parity;
@@ -16,14 +28,17 @@ static bool link_valid(const hmi_live_link_t *link)
 hmi_live_config_status_t hmi_live_link_load(const hmi_storage_port_t *port,hmi_live_link_t *out)
 {
     if(!out)return HMI_LIVE_CONFIG_FAILED;
-    hmi_live_link_t link;
+    uint8_t record[LINK_BYTES];
     size_t n=0;
-    const hmi_storage_result_t status=hmi_storage_read(port,"comm","live_link",(uint8_t *)&link,sizeof link,&n);
+    const hmi_storage_result_t status=hmi_storage_read(port,"comm","live_link",record,sizeof record,&n);
     if(status==HMI_STORAGE_NOT_FOUND){
-        *out=(hmi_live_link_t){{'H','T','R','1'},0,0,4,1};
+        *out=(hmi_live_link_t){.baud=4,.parity=1,.energy_version=1};
         return HMI_LIVE_CONFIG_ABSENT;
     }
-    if(status!=HMI_STORAGE_OK || n!=sizeof link || !link_valid(&link))return HMI_LIVE_CONFIG_FAILED;
+    if(status!=HMI_STORAGE_OK || n!=LINK_BYTES || memcmp(record,"HTR",3))return HMI_LIVE_CONFIG_FAILED;
+    const hmi_live_link_t link={.rtu=record[4],.slave=record[5],.baud=record[6],.parity=record[7],
+                                .energy_version=(uint8_t)(record[3]-'0')};
+    if(!link_valid(&link))return HMI_LIVE_CONFIG_FAILED;
     *out=link;
     return HMI_LIVE_CONFIG_LOADED;
 }
@@ -32,11 +47,13 @@ hmi_record_outcome_t hmi_live_link_save(const hmi_storage_port_t *port,
     const hmi_live_link_t *expected,const hmi_live_link_t *candidate)
 {
     if(!link_valid(candidate) || (expected && !link_valid(expected)))return HMI_RECORD_BAD_ARGUMENT;
-    const hmi_record_store_t store={port,"comm","live_link",sizeof *candidate};
-    const hmi_record_view_t before={(const uint8_t *)expected,expected?sizeof *expected:0};
-    const hmi_record_view_t after={(const uint8_t *)candidate,sizeof *candidate};
+    const hmi_record_store_t store={port,"comm","live_link",LINK_BYTES};
+    uint8_t old[LINK_BYTES],next[LINK_BYTES],scratch[LINK_BYTES];
+    if(expected)encode_link(expected,old);
+    encode_link(candidate,next);
+    const hmi_record_view_t before={expected?old:NULL,expected?LINK_BYTES:0};
+    const hmi_record_view_t after={next,LINK_BYTES};
     hmi_record_store_report_t report;
-    uint8_t scratch[sizeof *candidate];
     return hmi_record_store_reconcile(&store,before,after,scratch,sizeof scratch,&report);
 }
 
@@ -49,6 +66,7 @@ hmi_live_value_status_t hmi_live_link_get(const hmi_live_link_t *link,
     if(!strcmp(key,"transport"))s=link->rtu?"modbus_rtu":"mqtt";
     else if(!link->rtu)return HMI_LIVE_VALUE_ABSENT;
     else if(!strcmp(key,"rtu_base"))s="1000";
+    else if(!strcmp(key,"rtu_energy_v"))s=link->energy_version==2?"2":"1";
     else if(!strcmp(key,"rtu_slave")){
         snprintf(slave,sizeof slave,"%u",(unsigned)link->slave);
         s=slave;

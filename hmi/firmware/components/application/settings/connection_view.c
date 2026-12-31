@@ -16,6 +16,7 @@ static lv_obj_t *communication_status,*communication_apply[3],*communication_tic
 static lv_obj_t *communication_fields[HMI_LIVE_FIELD_COUNT],*wifi_scan_button,*wifi_results;
 static lv_obj_t *mqtt_port,*mqtt_tls;
 static lv_obj_t *source_switch,*source_note,*source_apply,*rtu_slave,*rtu_baud,*rtu_parity;
+static lv_obj_t *rtu_energy;
 static hmi_live_link_t link_saved;
 static hmi_live_config_status_t link_state;
 static lv_timer_t *wifi_scan_timer;
@@ -351,6 +352,8 @@ static void source_changed(lv_event_t *event)
     if(event)product_ui_note_input();
     const bool rtu=lv_obj_has_state(source_switch,LV_STATE_CHECKED);
     const bool ready=hmi_live_editor_rtu_available();
+    if(rtu && link_state!=HMI_LIVE_CONFIG_FAILED)lv_obj_remove_state(rtu_energy,LV_STATE_DISABLED);
+    else lv_obj_add_state(rtu_energy,LV_STATE_DISABLED);
     lv_label_set_text(source_note,link_state==HMI_LIVE_CONFIG_FAILED?"Cannot read the saved source.":
         !rtu?"MQTT uses the saved Wi-Fi and broker settings.":
         !ready?"RS485 pins are unassigned or reserved in this build.":
@@ -379,6 +382,7 @@ static void apply_source(lv_event_t *event)
         next.slave=(uint8_t)id;
         next.baud=(uint8_t)lv_dropdown_get_selected(rtu_baud);
         next.parity=(uint8_t)lv_dropdown_get_selected(rtu_parity);
+        next.energy_version=(uint8_t)(1+lv_dropdown_get_selected(rtu_energy));
     }
     const hmi_record_outcome_t result=hmi_live_editor_apply_link(
         link_state==HMI_LIVE_CONFIG_LOADED?&link_saved:NULL,&next);
@@ -412,6 +416,10 @@ static void create_link_settings(lv_obj_t *section)
     lv_obj_set_size(source_switch,78,40);
     lv_obj_add_event_cb(source_switch,source_changed,LV_EVENT_VALUE_CHANGED,NULL);
     label(row,"Off = MQTT",MUTED,&lv_font_montserrat_16);
+    label(row,"Energy format",TEXT,&lv_font_montserrat_16);
+    rtu_energy=lv_dropdown_create(row);
+    lv_dropdown_set_options_static(rtu_energy,"v1 - 30 words\nv2 - 122 words");
+    lv_obj_set_width(rtu_energy,184);
     row=link_row(section);
     label(row,"Address",TEXT,&lv_font_montserrat_16);
     rtu_slave=lv_textarea_create(row);
@@ -552,6 +560,7 @@ static void open_communication(lv_event_t *event)
     lv_textarea_set_text(rtu_slave,address);
     lv_dropdown_set_selected(rtu_baud,link_saved.baud);
     lv_dropdown_set_selected(rtu_parity,link_saved.parity);
+    lv_dropdown_set_selected(rtu_energy,link_saved.energy_version==2?1:0);
     source_changed(NULL);
     lv_obj_remove_state(mqtt_port,LV_STATE_DISABLED);
     lv_obj_remove_state(mqtt_tls,LV_STATE_DISABLED);

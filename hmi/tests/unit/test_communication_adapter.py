@@ -275,6 +275,11 @@ class CommunicationAdapterTests(unittest.TestCase):
                                                                tmp / "manifest_data.cpp",
                                                                tmp / "fixture_data.cpp")]
             units.append((str(TESTS / "bridge_consumer.c"), cc + ["-std=c99"]))
+            config = COMPONENT.parent / "platform_services/configuration"
+            storage = COMPONENT.parent / "bsp/storage"
+            incs += ["-I", str(config), "-I", str(storage)]
+            for src in (config / "hmi_live_config.c", config / "hmi_record_store.c", storage / "storage_port.c"):
+                units.append((str(src), cc + ["-std=c11"]))
             energy = COMPONENT.parent / "application/energy"
             for src in (TESTS / "mqtt_recovery.c", energy / "energy_gmr.c"):
                 units.append((str(src), cc + ["-std=c11", "-UNDEBUG", "-I", str(tmp),
