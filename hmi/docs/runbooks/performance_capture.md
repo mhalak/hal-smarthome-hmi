@@ -40,8 +40,8 @@ does not guarantee a completed screen update. Boot precedes selection.
 | rebase | First alignment of the in-memory chart to UTC, including restoration. |
 | chart | Full projection or scroll update, with scroll and animation flags. |
 | paint | First column and width in pixels of the trace raster update. Short paints are sampled once per second. Paints of at least 10 ms and those overlapping a captured RGB fault are retained subject to queue space. |
-| refresh | Rendered LVGL refresh over 33,333 µs or the first rendered completion after another event. `seq` is the frame counter, `dur_us` covers the refresh and `render_us` sums observed render spans. Zero render time can mean no matching span. |
-| nvs_history, nvs_config, nvs_record, nvs_ui | Time around the NVS set and commit attempt, requested byte count and success bit. No keys or values are recorded. Open, close, readback and independent flash activity are outside the span. |
+| refresh | Rendered LVGL refresh over 33,333 µs or the first rendered completion after another event. `seq` is the frame counter, `dur_us` covers the refresh and `render_us` sums observed render spans. Zero render time can mean no matching span. During Energy saves the first six qualifying refreshes get individual records. |
+| nvs_history, nvs_config, nvs_record, nvs_ui | Time around the NVS set and commit attempt, requested byte count and success bit. No keys or values are recorded. Open, close, readback and independent flash activity are outside the span. For sampled `nvs_history` details, `seq` links to the checkpoint ID. |
 | rgb | Unexpected EOF count after the two startup scans. `seq` is the VSYNC counter, `eof` the observed count and `expected` the driver target. |
 
 Run the local analyzer on the private capture, for example
@@ -59,12 +59,37 @@ sequences as well. A partial capture can miss losses and pending records.
 Record visible glitches independently. Time proximity cannot establish
 causation, and a clean count cannot certify the pixels on the panel.
 
-For Energy checkpoints, compare the first full initialization separately from
-at least three later checkpoints. Group the `nvs_history` writes up to and
-including the final 32-byte index. Check the commit result and sum the
-requested bytes. This counts application payload. It excludes NVS metadata,
-erase operations and pauses between writes. Use the same panel settings and
-source cadence, and record visible artifacts independently of DMA mismatches.
+### Energy history checkpoints
+
+The diagnostics task prints one `HMI_HISTORY` summary per save attempt.
+In the analyzer, read `history_cycles` for totals. The summary has a separate
+slot and ID sequence. It may arrive before the last detailed events. A new
+summary replacing an unread one increments the loss counter. A boot-time
+read or a save skipped before reaching the page writer has no checkpoint.
+
+| Fields | Meaning |
+|---|---|
+| `id`, `us`, `dur_us` | Checkpoint number, monotonic end time and elapsed time including reads, comparisons and pauses between writes. |
+| `init`, `retry` | Rebuilding from a missing or damaged index, and the previous save returned an error. Both flags can be set. A retry can contain newer samples. |
+| `pages`, `bytes` | Data page attempts and requested payload bytes across timed writes, including the index bytes. Opening failures have no timed write. |
+| `write_us`, `max_us`, `slow` | Sum and maximum of set plus commit durations, and count of writes taking at least 10 ms. |
+| `index`, `result` | Index status (0 untouched, 1 committed, 2 attempted without confirmation) and the [storage result](../../firmware/components/bsp/storage/hmi_storage_port.h). Result 0 means success, 5 storage unavailable and 6 commit unknown. A successful unchanged record can have zero writes. |
+| `slow_refresh`, `max_refresh_us` | Number of slow refreshes and longest refresh completing during the entire save, including pauses. |
+| `omitted`, `refresh_omitted` | Intentionally summarized writes and qualifying refreshes. These are already included in the totals. |
+| `dropped` | Actual losses across the shared timeline during this save, including ISR contention. The cumulative `HMI_EVT_LOSS` already includes them. |
+
+Keep the first five data writes of an incremental save, up to four additional
+slow writes per save, all failed attempts, index writes and writes overlapping
+a captured RGB mismatch, subject to FIFO space. Full initialization skips
+the five routine details. Only individual `nvs_history` spans can establish
+overlap with a write. The wall time of a save includes pauses. The analyzer
+keeps that interval out of the RGB event context.
+
+Compare initialization separately from at least three later checkpoints.
+Match panel settings and source cadence. Check failures and loss before
+comparing byte counts or timings. For older firmware without summaries,
+group the detailed writes through the final 32-byte index only when the
+capture is complete. Record visible artifacts independently.
 
 ## Interval detail (`HMI_PERF_DETAIL`)
 

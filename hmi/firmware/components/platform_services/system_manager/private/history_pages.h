@@ -4,6 +4,12 @@
 #include "hmi_storage_port.h"
 #include <stdbool.h>
 #include <string.h>
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+#include "hmi_timeline.h"
+#endif
 
 enum {
     HISTORY_RECORD_CAP=24*1024,
@@ -93,7 +99,7 @@ static inline hmi_storage_result_t history_pages_load(const hmi_storage_port_t *
     return HMI_STORAGE_OK;
 }
 
-static inline hmi_storage_result_t history_pages_save(const hmi_storage_port_t *port,
+static inline hmi_storage_result_t history_pages_write(const hmi_storage_port_t *port,
         const uint8_t *data,size_t size,uint32_t legacy,void (*yield_page)(void))
 {
     if(!size||size>HISTORY_RECORD_CAP)return HMI_STORAGE_BAD_ARGUMENT;
@@ -103,8 +109,12 @@ static inline hmi_storage_result_t history_pages_save(const hmi_storage_port_t *
     hmi_storage_result_t r=history_index_read(port,&idx);
     /* A damaged index cannot identify any usable snapshot. Only in this case
      * or on first save, rebuild every page. Never do so on a transient error. */
-    if(r==HMI_STORAGE_NOT_FOUND||r==HMI_STORAGE_BAD_RECORD)memset(&idx,0,sizeof idx);
-    else if(r!=HMI_STORAGE_OK)return r;
+    if(r==HMI_STORAGE_NOT_FOUND||r==HMI_STORAGE_BAD_RECORD){
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+        hmi_timeline_history_rebuild();
+#endif
+        memset(&idx,0,sizeof idx);
+    }else if(r!=HMI_STORAGE_OK)return r;
     const size_t previous=history_u32(idx.bytes+4);
     bool dirty=previous!=size||history_u32(idx.bytes+8)!=legacy;
     for(size_t pos=0;pos<size;pos+=HISTORY_PAGE_BYTES){
@@ -133,5 +143,21 @@ static inline hmi_storage_result_t history_pages_save(const hmi_storage_port_t *
     history_set_u32(idx.bytes+8,legacy);
     history_set_u32(idx.bytes+12,tag);
     history_set_u32(idx.bytes+sizeof idx.bytes-4,history_tag(idx.bytes,sizeof idx.bytes-4));
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    hmi_timeline_history_index();
+#endif
     return hmi_storage_commit(port,"energy","chart_idx",idx.bytes,sizeof idx.bytes);
+}
+
+static inline hmi_storage_result_t history_pages_save(const hmi_storage_port_t *port,
+        const uint8_t *data,size_t size,uint32_t legacy,void (*yield_page)(void))
+{
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    hmi_timeline_history_begin();
+#endif
+    const hmi_storage_result_t result=history_pages_write(port,data,size,legacy,yield_page);
+#if CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
+    hmi_timeline_history_end(result);
+#endif
+    return result;
 }
