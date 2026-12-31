@@ -109,7 +109,7 @@ static bool monotonic_ms(uint64_t *out)
 }
 
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
-/* UTC for the energy chart history only after SNTP has set the clock. */
+/* Command paths continue to require the BSP's synchronized system clock. */
 static bool trusted_utc_ms(void *context,int64_t *out)
 {
     (void)context;
@@ -118,8 +118,23 @@ static bool trusted_utc_ms(void *context,int64_t *out)
     *out=sample.utc_ms;
     return true;
 }
-/* SNTP needs the network: start it once Wi-Fi is up. Builds without the
- * live Wi-Fi link never start it, and the chart history then stays in RAM only. */
+/* Diagnostics copies the RTU anchor once per status update. The chart can
+ * read it without taking the transport mutex on the GUI task. */
+static portMUX_TYPE panel_clock_lock=portMUX_INITIALIZER_UNLOCKED;
+static comm_panel_clock_t panel_clock;
+static bool display_utc_ms(void *context,int64_t *out)
+{
+    portENTER_CRITICAL(&panel_clock_lock);
+    const comm_panel_clock_t clock=panel_clock;
+    portEXIT_CRITICAL(&panel_clock_lock);
+    if(!clock.utc_ms)return trusted_utc_ms(context,out);
+    uint64_t now;
+    if(!out||!monotonic_ms(&now))return false;
+    *out=comm_panel_utc_ms(clock,now);
+    return *out>0;
+}
+
+/* Start SNTP once the Wi-Fi link is up. */
 static void start_time_sync(void)
 {
 #if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
@@ -336,9 +351,6 @@ static void publish_status(bool periodic)
     static bool lost,layout_fault;
     status.uptime_known=monotonic_ms(&status.uptime_ms);
     status.utc_ms=0;
-#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
-    if(status.uptime_known)(void)trusted_utc_ms(NULL,&status.utc_ms);
-#endif
     status.heap_known=true;
     status.heap_free_bytes=esp_get_free_heap_size();
     status.heap_min_bytes=esp_get_minimum_free_heap_size();
@@ -347,6 +359,11 @@ static void publish_status(bool periodic)
         comm_live_data_t live;
         comm_service_diagnostics(&counters);
         comm_service_snapshot(&live);
+#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+        portENTER_CRITICAL(&panel_clock_lock);
+        panel_clock=live.panel_clock;
+        portEXIT_CRITICAL(&panel_clock_lock);
+#endif
         status.comm_known=true;
         status.wifi_ready=counters.wifi_ready;
         status.wifi_rssi=counters.wifi_rssi;
@@ -379,6 +396,9 @@ static void publish_status(bool periodic)
         status.communication=(source_lost||layout)?HMI_COMPONENT_DEGRADED:
             live.source==COMM_SOURCE_ALIVE?HMI_COMPONENT_READY:HMI_COMPONENT_STARTING;
     }
+#if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
+    if(status.uptime_known)(void)display_utc_ms(NULL,&status.utc_ms);
+#endif
     if(status.graphics==HMI_COMPONENT_READY){
         const bool degraded=status.registry==HMI_COMPONENT_FAILED||
             status.configuration==HMI_COMPONENT_FAILED||status.communication==HMI_COMPONENT_FAILED||
@@ -858,7 +878,7 @@ void system_manager_start(void)
     if(cabinet && product_ui_load_cabinet(cabinet,cabinet_size))
         ESP_LOGI("hmi","Cabinet inventory loaded from data partition");
     /* Energy chart history survives restarts once UTC is known (#100). */
-    product_ui_bind_energy_history(history_writer_start(trusted_utc_ms));
+    product_ui_bind_energy_history(history_writer_start(display_utc_ms));
 #endif
     restore_dtc_history();
 #if CONFIG_HMI_MAIN_VALVE_CONTROL

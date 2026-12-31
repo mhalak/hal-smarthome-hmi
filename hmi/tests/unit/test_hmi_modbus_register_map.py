@@ -2,6 +2,7 @@
 import json
 import re
 import unittest
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -12,6 +13,24 @@ BLOCKS = {b["id"]: b for b in PLAN["blocks"]}
 
 
 class RegisterMap(unittest.TestCase):
+    def test_panel_utc_wire_contract(self):
+        fixture = ROOT / "shared/fixtures/communication/v1/panel_utc.json"
+        sample = json.loads(fixture.read_text(encoding="utf-8"))
+        dt = datetime.fromisoformat(sample["sample_utc"])
+        seq = sample["sequence"]
+        words = [1, seq, 1, *divmod(int(dt.timestamp()), 65536),
+                 dt.microsecond // 1000, sample["age_ms"], seq]
+        self.assertEqual(words, sample["words"])
+        groups = {g["id"]: g for g in BLOCKS["hmi"]["groups"]}
+        self.assertIn("panel_utc", groups)
+        bank = groups["panel_utc"]
+        self.assertEqual((bank["first"], bank["last"], bank["fc"]),
+                         (sample["address"], sample["address"] + len(words) - 1, "FC16"))
+        self.assertEqual([(f["name"], f["type"]) for f in bank["fields"]],
+                         [("hmi.utc." + key, "u32" if key == "unix_s" else "u16")
+                          for key in ("version", "sequence_begin", "trusted", "unix_s",
+                                      "millis", "age_ms", "sequence_commit")])
+
     def test_dashboard_ownership(self):
         ui = (APP / "gui_framework/product_ui.c").read_text(encoding="utf-8")
         ids = set(re.findall(r'\[\w+_PAGE\]\s*=\s*\{\w+_PAGE,\s*"([a-z0-9_]+)"', ui))

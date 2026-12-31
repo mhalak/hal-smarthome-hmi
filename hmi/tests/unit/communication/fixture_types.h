@@ -19,6 +19,7 @@ struct FxEnergyBank {
     uint8_t payload[2048];
 };
 extern const FxEnergyBank fx_energy[];
+extern const uint16_t fx_utc[8];
 extern const int FX_ENERGY_COUNT;
 const comm_mapping_t *fx_mapping();
 int fx_check_production(const comm_mapping_t *m);

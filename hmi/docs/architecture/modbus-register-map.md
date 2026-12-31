@@ -8,7 +8,7 @@ All addresses are **decimal, zero-based PDU word addresses**, inclusive at both 
 
 | Page ID | Owner | Inclusive reservation | Defined or proposed groups |
 |---:|---|---|---|
-| 0 | HMI services | 0–999 | 0–5 panel status, 900–949 manifest request, 950–982 reply |
+| 0 | HMI services | 0–999 | 0–5 panel status, 100–107 panel UTC, 900–949 manifest request, 950–982 reply |
 | 1 | Energy | 1000–1999 | 1000–1029 legacy bank or 1000–1121 optional v2 |
 | 2 | Cabinet | 2000–2999 | 2000–2019 view, 2020–2039 feedback |
 | 3 | Water | 3000–3999 | 3000–3017 meter and valve, 3100–3126 filters, 3200–3216 softener |
@@ -18,7 +18,7 @@ All addresses are **decimal, zero-based PDU word addresses**, inclusive at both 
 
 The HMI and Cabinet ranges are reserved by design. The other page positions are initial proposals. Unlisted words in a block are reserved exclusively for that owner and have no read or write semantics. In particular **2040–2999 are the 960 expansion words for Cabinet**. Disabling a page retains its block. ID 0 in `hmi.active_page` means no active dashboard, including sleep. The panel owns that field. Settings are a panel overlay. Keep page IDs stable across build options. The UI registration list in [product_ui.c](../../firmware/components/application/gui_framework/product_ui.c) defines the dashboard inventory.
 
-The JSON lists each field at its first word. `existing_layout` reuses an existing relative contract with a proposed absolute placement, `specified` describes the Cabinet design and `proposal` marks new wire fields for review. These states do not imply firmware support. Only use complete payloads accepted by the installed firmware. Site verification and runtime overlap checks remain mandatory.
+The JSON lists each field at its first word. `existing_layout` reuses an existing relative contract with a proposed absolute placement, `specified` describes the Cabinet and panel UTC designs and `proposal` marks new wire fields for review. These states do not imply firmware support. Only use complete payloads accepted by the installed firmware. Site verification and runtime overlap checks remain mandatory.
 
 ## Dashboard contracts
 
@@ -27,6 +27,49 @@ The JSON lists each field at its first word. `existing_layout` reuses an existin
 - **Water, Heating and VRF.** Each proposed summary, filter or softener block is one complete FC16 snapshot. A nonzero opening sequence must match the closing sequence. Apply the existing 16-bit sequence ordering separately per group. Bit `validity_bit` in that group's mask is 1 only for a valid observation. Unused bits are zero. Clear invalid values and ignore their payload. Reject out-of-range or unrepresentable values without narrowing. Treat missing data, loss of feed and expired snapshots as unknown. Use a 30 s freshness limit for these proposed groups. Metadata, history and per-unit extensions can be added later within the owner's block. A setpoint here is an observed value. Relay feedback and physical valve position are distinct. No field grants permission to operate a valve or any other load.
 - **Diagnostics.** Read communication counters and source status from the HMI. The values use [comm_diagnostics_t](../../firmware/components/communication/include/communication_types.h). Treat counters as unsigned, resetting on restart. The GMR directory remains separate.
 - **Cabinet.** The panel implements the view and feedback blocks below. The register plan remains independent of commissioning. Read the 20-word view with FC03 and return all 20 feedback words with one FC16. The adapter rejects FC06 and partial feedback. Telemetry cannot actuate an output.
+
+### Panel UTC v1
+
+The live RTU panel accepts an optional unicast FC16 at **100** with exactly
+eight words. This works with either Energy layout. An existing registry
+mapping anywhere in 100–107 blocks live RTU startup. The controller sends a
+fresh sample when UTC becomes reliable, after reconnecting and every 30 s
+while synchronized. Skip the write when time is unknown. A controller
+without this feature can continue sending dashboard data independently.
+
+| Word | Meaning | Example |
+|---|---|---:|
+| 100 | Format version, exactly 1 | 1 |
+| 101 | Sequence, 1 through 65535, wrapping to 1 | 23 |
+| 102 | Controller has synchronized UTC, exactly 1 | 1 |
+| 103–104 | Unsigned Unix seconds at sampling, high word first | 27447, 38208 |
+| 105 | Fraction of the second in milliseconds, 0 through 999 | 125 |
+| 106 | Sample age at send in milliseconds, 0 through 2000 | 0 |
+| 107 | Same sequence as word 101 | 23 |
+
+The [shared vector](../../../shared/fixtures/communication/v1/panel_utc.json)
+represents 1 January 2027 at 12:00:00.125 UTC. Compute the sample age with
+a monotonic clock. The receiver adds it once. Bus transit time remains
+unmeasured. Both the sample and the adjusted value must fall in 2024–2099.
+
+The panel starts with no UTC after boot. The first valid sample establishes
+the clock. Subsequent timestamps must advance. Use forward sequence
+distances 1–32767 modulo 65536. After 90 s without an accepted time write,
+the controller can restart the sequence. A small negative correction holds
+the display for up to 2 s. A difference exceeding 2 s in either direction
+requires two advancing samples 1–90 s apart that agree within 2 s after
+accounting for elapsed time. The old clock runs until confirmation.
+An address or write shape mismatch returns exception 2. Invalid values,
+replays and unconfirmed jumps return exception 3. Send a newly sampled
+timestamp with a new sequence on the next cycle. An echo acknowledges
+only the accepted time write.
+
+The header displays Zagreb time. Energy history takes one UTC anchor per
+boot. Later corrections leave recorded slots in place. During a link outage
+both clocks advance using local uptime. This input never sets the OS clock,
+refreshes any dashboard, increments a heartbeat or enables commands.
+The controller is responsible for a trustworthy initial sample. A sequence
+and CRC cannot verify the sender or detect stale data across a cold boot.
 
 ### Energy RTU v2
 

@@ -114,6 +114,11 @@ Compiled into every firmware build so the locked CI builds type-check it, but in
 | `t_hb`, `t0`..`t15` | MQTT heartbeat topic and the topic of signal N in production-mapping order (not read by the live-only variant) |
 | `t_energy` | the one MQTT topic of [energy update messages](energy-update-contract.md) (#104); exclusive with `t_hb` and `tN`. The live-only variant uses only this one |
 
+The live RTU profile also accepts the optional [panel UTC block](modbus-register-map.md#panel-utc-v1)
+for either Energy format. The adapter exposes the time anchor with its
+snapshot. The system manager supplies it to the header and Energy history.
+Signal freshness and command authorization keep their own clocks.
+
 Network keys, read only for `transport=mqtt` (all strings; an absent key is "unassigned", a present but malformed or empty one is `setting`):
 
 | Key | Meaning |

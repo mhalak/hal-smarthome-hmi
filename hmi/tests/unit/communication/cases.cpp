@@ -472,6 +472,117 @@ static comm_kv_result_t panel_value(void *ctx, const char *key, char *out, size_
     }
 }
 
+static void panel_clock() {
+    comm_mapping_t mapping = *comm_production_mapping();
+    mapping.rtu_slave_address = 17;
+    mapping.rtu_bank_base = 1000;
+    CommunicationAdapter a;
+    gmr_t *gr = gmr_create(32);
+    CHECK(comm_gmr_bootstrap_energy(gr) == GMR_OK);
+    const comm_config_t rt{COMM_TRANSPORT_MODBUS_RTU, &mapping, 30000, gr};
+    uint8_t frame[80], reply[8]{};
+    auto read = [&](uint64_t now) {
+        comm_live_data_t live{};
+        a.snapshot(now, &live);
+        return comm_panel_utc_ms(live.panel_clock, now);
+    };
+    auto send = [&](uint64_t now, const uint16_t *words, int count=8, uint16_t address=100) {
+        const size_t n = fc16(frame, 17, address, words, count);
+        const size_t len = a.on_rtu_frame(now, frame, n, reply, sizeof reply);
+        if (len == 8 && !std::memcmp(frame, reply, 6)) return 0;
+        CHECK(len == 5 && reply[1] == 0x90);
+        return (int)reply[2];
+    };
+    CHECK(a.start(rt, 0) == COMM_OK);
+    CHECK(send(1, fx_utc) != 0 && !read(1)); // generic bank, no panel addresses
+    a.stop(2);
+    CHECK(a.start_live_rtu(rt, 3) == COMM_OK);
+    CHECK(!read(4));
+    CHECK(send(5, fx_utc, 7) == 2 && send(6, fx_utc, 8, 101) == 2);
+    size_t n = fc6(frame, 17, 100, 1);
+    CHECK(a.on_rtu_frame(7, frame, n, reply, sizeof reply) == 5 && reply[2] == 2);
+    n = fc16(frame, 0, 100, fx_utc, 8);
+    CHECK(!a.on_rtu_frame(8, frame, n, reply, sizeof reply));
+    n = fc16(frame, 17, 100, fx_utc, 8);
+    frame[8] ^= 1;
+    CHECK(!a.on_rtu_frame(9, frame, n, reply, sizeof reply));
+    uint16_t w[8];
+    const uint16_t invalid[] = {2, 0, 0, 100, 0, 1000, 2001, 24};
+    for (int i = 0; i < 8; ++i) {
+        if (i == 4) continue; // all low words are valid with this high word
+        std::memcpy(w, fx_utc, sizeof w);
+        w[i] = invalid[i];
+        CHECK(send(10 + i, w) == 3);
+    }
+    w[1] = w[7] = 0;
+    CHECK(send(19, w) == 3);
+    w[1] = w[7] = 23;
+    w[3] = 65535;
+    CHECK(send(20, w) == 3 && !read(20));
+    constexpr int64_t base = 1798804800125LL;
+    CHECK(send(1000, fx_utc) == 0 && read(1000) == base);
+    CHECK(send(1001, fx_utc) == 3 && !a.source_alive(1001));
+    auto offer = [&](uint64_t now, uint16_t seq, uint16_t seconds, uint16_t age=0) {
+        std::memcpy(w, fx_utc, sizeof w);
+        w[1] = w[7] = seq;
+        w[4] += seconds;
+        w[6] = age;
+        return send(now, w);
+    };
+    CHECK(offer(2000, 23, 1) == 3 && offer(3000, 22, 2) == 3);
+    CHECK(offer(31000, 24, 28, 2000) == 0 && read(31000) == base + 30000);
+    CHECK(offer(61000, 25, 59, 950) == 0); // 50 ms behind, no backward step
+    CHECK(read(61000) == base + 60000 && read(61051) == base + 60001);
+    CHECK(offer(91000, 26, 900) == 3 && read(91000) == base + 89950);
+    CHECK(offer(91001, 27, 901) == 3);
+    CHECK(offer(121000, 28, 800) == 3); // inconsistent second sample
+    CHECK(offer(151000, 29, 830) == 0 && read(151000) == base + 830000);
+    CHECK(read(3751000) == base + 4430000); // an hour without a controller
+    CHECK(offer(3751000, 65535, 4430) == 0 && offer(3781000, 1, 4460) == 0);
+    const auto d = a.diagnostics(3781000);
+    CHECK(!d.heartbeats && !d.updates_accepted && !a.source_alive(3781000));
+    CHECK(!comm_panel_utc_ms({10, base, 0}, 9));
+    CHECK(!comm_panel_utc_ms({10, base, 0}, UINT64_MAX));
+    n = fc16(frame, 17, 1000, fx_energy[0].words, 30);
+    CHECK(a.on_rtu_frame(3781001, frame, n, reply, sizeof reply) == 8);
+    CHECK(a.source_alive(3781002));
+    CHECK(offer(3811000, 2, 4490) == 0);
+    CHECK(!a.source_alive(3811003) && read(3811003) == base + 4490003);
+    a.stop(3811004);
+    CHECK(!read(3811005));
+    mapping.rtu_commit_offset = 121;
+    CHECK(a.start_live_rtu(rt, 3811006) == COMM_OK);
+    CHECK(!read(3811007) && send(3811008, fx_utc) == 0 && read(3811008) == base);
+    CHECK(offer(3841008, 24, 20) == 3 && read(3841008) == base + 30000);
+    CHECK(offer(3871008, 25, 50) == 0 && read(3871008) == base + 50000);
+    a.stop(3871009);
+    mapping.rtu_commit_offset = 29;
+    mapping.mqtt_energy_topic = "test/energy";
+    const comm_config_t mq{COMM_TRANSPORT_MQTT, &mapping, 30000, gr};
+    CHECK(a.start(mq, 3871010, true) == COMM_OK);
+    n = fc16(frame, 17, 100, fx_utc, 8);
+    CHECK(!read(3871011) && !a.on_rtu_frame(3871012, frame, n, reply, sizeof reply));
+    a.stop(3871013);
+
+    // The last word of the clock cannot already belong to a mapped entity.
+    gmr_descriptor_t mapped{};
+    std::strcpy(mapped.name, "test.occupied");
+    std::strcpy(mapped.group, "test");
+    std::strcpy(mapped.owner, "test");
+    mapped.type = GMR_F64;
+    mapped.read_mask = mapped.write_mask = GMR_LOCAL | GMR_TRANSPORT;
+    mapped.modbus_mapped = true;
+    mapped.modbus_address = 107;
+    mapped.modbus_words = 1;
+    mapped.wire_type = GMR_WIRE_U16;
+    gmr_handle_t handle;
+    CHECK(gmr_register(gr, &mapped, &handle) == GMR_OK);
+    mapping.mqtt_energy_topic = nullptr;
+    CHECK(a.start_live_rtu(rt, 3871014) == COMM_ERR_LAYOUT);
+    a.stop(3871015);
+    gmr_destroy(gr);
+}
+
 static void energy_v2_parity() {
     comm_mapping_t r = *comm_production_mapping(), m = r;
     r.rtu_slave_address = 17;
@@ -621,6 +732,7 @@ static void energy_v2_parity() {
 }
 
 int run_cases(const comm_mapping_t *m) {
+    panel_clock();
     energy_v2_parity();
     energy_bank_round_trip();
     config_validation(m); only_selected_transport_exists(m); rtu_coherence_and_framing(m);

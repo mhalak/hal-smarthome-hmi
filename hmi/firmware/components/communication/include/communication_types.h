@@ -86,12 +86,30 @@ typedef struct {
     uint64_t updated_ms;              /* receive time (monotonic ms) of the sample in the registry */
 } comm_signal_t;
 
+/* Wall clock for the header and chart only. It never grants command authority.
+ * A small negative correction pauses the clock until the new reading catches up. */
+typedef struct {
+    uint64_t received_ms;
+    int64_t utc_ms;
+    uint16_t hold_ms;
+} comm_panel_clock_t;
+
+static inline int64_t comm_panel_utc_ms(comm_panel_clock_t clock, uint64_t now_ms)
+{
+    if (clock.utc_ms <= 0 || now_ms < clock.received_ms) return 0;
+    uint64_t elapsed = now_ms - clock.received_ms;
+    if (elapsed < clock.hold_ms) elapsed = clock.hold_ms;
+    if (elapsed > (uint64_t)(INT64_MAX - clock.utc_ms)) return 0;
+    return clock.utc_ms + (int64_t)elapsed;
+}
+
 typedef struct {
     uint16_t mapping_version;
     uint32_t generation;              /* the registry's value generation (low 32 bits) */
     comm_source_state_t source;
     uint8_t count;
     comm_signal_t signals[COMM_MAX_SIGNALS];
+    comm_panel_clock_t panel_clock;
 } comm_live_data_t;
 
 typedef struct {
