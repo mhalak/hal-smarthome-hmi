@@ -30,6 +30,43 @@ static void at(energy_history_t *x,uint64_t slot,double grid,double amps){
 }
 static void view_1h(energy_history_t *x){ assert(energy_history_view(x,ENERGY_SPAN_1H,out)==ENERGY_CHART_POINTS); }
 int main(void){
+    /* Two checkpoints 12 slots apart should change only the new rows.
+     * Exercise both the RAM ring and the on-flash ring wrap points. */
+    energy_history_reset(&h);
+    for(unsigned i=0;i<2300;i++)at(&h,i,(double)i,2.0);
+    assert(energy_history_encode(&h,rec,sizeof rec)==ENERGY_HISTORY_RECORD_BYTES);
+    for(unsigned i=2300;i<2312;i++)at(&h,i,(double)i,2.0);
+    assert(energy_history_encode(&h,copy,sizeof copy)==ENERGY_HISTORY_RECORD_BYTES);
+    unsigned changed=0;
+    for(size_t i=68;i<ENERGY_HISTORY_RECORD_BYTES-4;i+=18)
+        changed+=memcmp(rec+i,copy+i,18)!=0;
+    assert(changed==12);
+    energy_history_reset(&g);
+    energy_history_rebase(&g,2311);
+    assert(energy_history_restore(&g,copy,ENERGY_HISTORY_RECORD_BYTES));
+    view_1h(&g);
+    for(unsigned i=0;i<48;i++)assert(is(out[i].grid,2264+i));
+
+    /* Independent v1 fixture: chronological rows ending with a signed reading. */
+    memset(rec,0,sizeof rec);
+    uint8_t *p=energy_history_put(rec,0x31524845,4);
+    p=energy_history_put(p,1,2);
+    p=energy_history_put(p,1152,2);
+    p=energy_history_put(p,75000,4);
+    energy_history_put(p,2311,8);
+    energy_history_put_f32(rec+ENERGY_HISTORY_RECORD_BYTES-4-18+8,-1200.5f);
+    energy_history_put(rec+ENERGY_HISTORY_RECORD_BYTES-4,
+                       energy_history_crc32(rec,ENERGY_HISTORY_RECORD_BYTES-4),4);
+    energy_history_reset(&g);
+    energy_history_rebase(&g,2311);
+    assert(energy_history_restore(&g,rec,ENERGY_HISTORY_RECORD_BYTES));
+    view_1h(&g);
+    assert(is(out[46].grid,-1200.5f));
+    rec[4]=3;
+    energy_history_put(rec+ENERGY_HISTORY_RECORD_BYTES-4,
+                       energy_history_crc32(rec,ENERGY_HISTORY_RECORD_BYTES-4),4);
+    assert(!energy_history_restore(&g,rec,ENERGY_HISTORY_RECORD_BYTES));
+
     /* Fixed size: header, current slot sums, 1151 completed slots, CRC. */
     assert(ENERGY_HISTORY_RECORD_BYTES==20+48+(ENERGY_HISTORY_SLOTS-1)*18+4);
 
