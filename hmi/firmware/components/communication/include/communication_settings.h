@@ -12,6 +12,7 @@
  *   transport  "modbus_rtu" (default) | "mqtt"        hb_ms  heartbeat timeout, default 30000
  *   rtu_slave  1..247   rtu_base  0..65535   rtu_baud  1200..115200 (standard rates)
  *   rtu_par    "none" | "even" | "odd"
+ *   rtu_energy_v  "1" (default legacy bank) | "2" (complete 122-word Energy FC16 at base 1000)
  *   rtu_dir    optional base address 0..65535 of the read-only registry directory window (#71); absent = off
  *   rtu_mbox   optional manifest mailbox base 0..65535; absent = off; address alone grants no authority (#22)
  *   t_hb       heartbeat topic     t0..t15  signal topics

@@ -9,7 +9,7 @@ All addresses are **decimal, zero-based PDU word addresses**, inclusive at both 
 | Page ID | Owner | Inclusive reservation | Defined or proposed groups |
 |---:|---|---|---|
 | 0 | HMI services | 0–999 | 0–5 panel status, 900–949 manifest request, 950–982 reply |
-| 1 | Energy | 1000–1999 | 1000–1029 existing relative bank |
+| 1 | Energy | 1000–1999 | 1000–1029 legacy bank or 1000–1121 optional v2 |
 | 2 | Cabinet | 2000–2999 | 2000–2019 view, 2020–2039 feedback |
 | 3 | Water | 3000–3999 | 3000–3017 meter and valve, 3100–3126 filters, 3200–3216 softener |
 | 4 | Heating | 4000–4999 | 4000–4014 heat pump summary |
@@ -27,6 +27,40 @@ The JSON lists each field at its first word. `existing_layout` reuses an existin
 - **Water, Heating and VRF.** Each proposed summary, filter or softener block is one complete FC16 snapshot. A nonzero opening sequence must match the closing sequence. Apply the existing 16-bit sequence ordering separately per group. Bit `validity_bit` in that group's mask is 1 only for a valid observation. Unused bits are zero. Clear invalid values and ignore their payload. Reject out-of-range or unrepresentable values without narrowing. Treat missing data, loss of feed and expired snapshots as unknown. Use a 30 s freshness limit for these proposed groups. Metadata, history and per-unit extensions can be added later within the owner's block. A setpoint here is an observed value. Relay feedback and physical valve position are distinct. No field grants permission to operate a valve or any other load.
 - **Diagnostics.** Read communication counters and source status from the HMI. The values use [comm_diagnostics_t](../../firmware/components/communication/include/communication_types.h). Treat counters as unsigned, resetting on restart. The GMR directory remains separate.
 - **Cabinet.** The panel implements the view and feedback blocks below. The register plan remains independent of commissioning. Read the 20-word view with FC03 and return all 20 feedback words with one FC16. The adapter rejects FC06 and partial feedback. Telemetry cannot actuate an output.
+
+### Energy RTU v2
+
+The [alternate layout](../../../shared/config/energy_rtu.v2.json) is opt-in.
+It replaces the legacy Energy bank on a commissioned RTU endpoint. The JSON
+source remains Energy v1. The default 30-word bank and live MQTT profile are
+unchanged. Check controller support before selecting `rtu_energy_v=2` and
+`rtu_base=1000`. Keep the device address and serial settings site-specific.
+The controller must send one FC16 with all 122 registers (253 bytes including
+slave address and CRC). No FC06, split writes or automatic format detection.
+The reserved span includes every consumer slot.
+
+| Word offset | Contents |
+|---|---|
+| 0–28 | Same sequence, source heartbeat, valid mask and 15 readings as v1. |
+| 29 | Invalid mask in the same bit order as the valid mask. Both masks reserve bit 15. Each field is valid, invalid or missing (both bits clear). Zero-fill a nonvalid field. |
+| 30 | `0xE200 + count` for 0–8 consumers, `0xE2FE` for missing, `0xE2FF` for invalid. |
+| 31–32 | Four high power nibbles per word, slot 0 first in bits 15–12 of word 31. |
+| 33–120 | Eight slots of 11 words each, starting at `33 + 11*k` for zero-based slot k. First 10 words contain a unique 1–20 byte printable ASCII name, high byte first, right padded with zero bytes. Last word holds the low 16 power bits. |
+| 121 | Same nonzero sequence as offset 0. |
+
+Power is an unsigned 20-bit value in watts. Values 0–1,000,000 are valid,
+`0xFFFFF` means missing and `0xFFFFE` means invalid. Clear unused slots,
+including their high nibbles. Reject malformed frames as a whole. A complete
+valid frame publishes all 15 readings and eight name/power pairs in one GMR
+generation. A shorter list clears the previous tail. The panel computes age
+from receive time. The controller must withhold expired source data.
+
+Advance the nonzero 16-bit sequence using serial ordering. Duplicate or old
+sequences, mismatched ends and bad fields return exception 3. A refused GMR
+batch returns exception 4 and may be retried with the same sequence. Only a
+successful batch can advance the heartbeat. A repeated heartbeat cannot
+extend the deadline. After expiry use a fresh heartbeat and a complete
+snapshot. The sequence may then restart.
 
 ### Cabinet details
 
@@ -89,13 +123,14 @@ JSON payload saved in a file, run this from the repository root.
 
 ```sh
 python tools/energy_modbus.py sample.json --age-ms 0 --timeout-ms 30000 --sequence 1 --heartbeat 1
+python tools/energy_modbus.py sample.json --age-ms 0 --timeout-ms 30000 --sequence 1 --heartbeat 1 --version 2
 ```
 
 The example counters and age apply only to a new synthetic sample. The tool
 performs no transport I/O. It emits neither a slave ID nor a register address.
 Provide the actual observation age when comparing captured data. No bank
 is emitted for an absent, malformed or expired message. Within a fresh
-message, valid zero sets the corresponding mask bit. Null and invalid fields
+message, valid zero sets the corresponding mask bit. In v1, null and invalid fields
 both clear it and use zero padding. The wire mask cannot distinguish those
 two cases. The separate `invalid` array identifies rejected fields locally.
 A supplied consumer list appears in `unmapped` because the scalar bank has

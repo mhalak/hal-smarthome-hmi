@@ -88,7 +88,11 @@ def energy_banks():
         values=[fx["expect"]["fields"][key] for key in energy_update.FIELDS]
         expected=[num(v.get("value")) for v in values]
         words=",".join(map(str,result["words"]))
-        rows.append("{{"+words+"},{"+",".join(expected)+"}}")
+        extended=energy_modbus.encode(payload,sequence=len(rows)+1,heartbeat=len(rows),
+                                      age_ms=fx["age_ms"],timeout_ms=fx["timeout_ms"],version=2)
+        rows.append("{{%s},{%s},{%s},%d,{%s}}" % (
+            words, ",".join(expected), ",".join(map(str,extended["words"])),
+            len(payload), ",".join(map(str,payload))))
     return "const FxEnergyBank fx_energy[] = {"+",\n".join(rows)+"};\nconst int FX_ENERGY_COUNT = %d;\n"%len(rows)
 
 

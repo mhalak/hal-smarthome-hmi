@@ -5,6 +5,9 @@
 
 #include "communication_adapter.h"
 #include "communication_adapter_c.h"
+#include "communication_gmr.h"
+#include "communication_rtu_framer.h"
+#include "gmr_management.h"
 #include "fixture_types.h"
 
 extern "C" int bridge_consumer_ok(const comm_mapping_t *mapping);
@@ -459,7 +462,136 @@ static void energy_bank_round_trip() {
     a.stop(FX_ENERGY_COUNT + 1);
 }
 
+static void energy_v2_parity() {
+    comm_mapping_t r = *comm_production_mapping(), m = r;
+    r.rtu_slave_address = 17;
+    r.rtu_bank_base = 1000;
+    r.rtu_commit_offset = 121;
+    m.mqtt_energy_topic = "test/energy";
+    gmr_t *gr = gmr_create(32), *gm = gmr_create(32);
+    CHECK(comm_gmr_bootstrap_energy(gr) == GMR_OK && comm_gmr_bootstrap_energy(gm) == GMR_OK);
+    CommunicationAdapter ar, am;
+    const comm_config_t rt = {COMM_TRANSPORT_MODBUS_RTU, &r, 30000, gr};
+    const comm_config_t mq_config = {COMM_TRANSPORT_MQTT, &m, 30000, gm};
+    r.rtu_bank_base = 1001;
+    CHECK(ar.start(rt, 0) == COMM_ERR_LAYOUT);
+    r.rtu_bank_base = 1000;
+    comm_signal_def_t altered[15];
+    std::memcpy(altered, r.signals, sizeof altered);
+    altered[0].reg_offset++;
+    r.signals = altered;
+    CHECK(ar.start(rt, 0) == COMM_ERR_LAYOUT);
+    r.signals = m.signals;
+    CHECK(ar.start(cfg(COMM_TRANSPORT_MODBUS_RTU, &r), 0) == COMM_ERR_GMR); // no consumer slots
+    CHECK(ar.set_rtu_directory_base(1100) == COMM_OK);
+    CHECK(ar.start(rt, 0) == COMM_ERR_LAYOUT);
+    CHECK(ar.set_rtu_directory_base(-1) == COMM_OK);
+    CHECK(ar.start(rt, 0) == COMM_OK);
+    if (!ar.running()) { gmr_destroy(gr); gmr_destroy(gm); return; }
+    CHECK(am.start(mq_config, 0, true) == COMM_OK);
+    am.on_mqtt_connection(0, true);
+    uint64_t now = 0;
+    auto send = [&](const uint16_t *words, int count=122) {
+        uint8_t frame[256], reply[32] = {};
+        const size_t n = fc16(frame, 17, 1000, words, count);
+        comm_rtu_framer_t framer;
+        comm_rtu_framer_init(&framer);
+        const uint8_t *adu = nullptr;
+        size_t length = 0;
+        for (size_t pos = 0; pos < n; pos += 128)
+            comm_rtu_framer_push(&framer, frame + pos, n - pos < 128 ? n - pos : 128);
+        CHECK(comm_rtu_framer_boundary(&framer, &adu, &length) && length == n);
+        const size_t len = ar.on_rtu_frame(now, adu, length, reply, sizeof reply);
+        if (len == 8 && !std::memcmp(frame, reply, 6)) return 0;
+        CHECK(len == 5 && reply[1] == (16 | 0x80));
+        return (int)reply[2];
+    };
+    auto compare = [&]() {
+        for (int h = 1; h <= 31; ++h) {
+            gmr_sample_t a{}, b{};
+            CHECK(gmr_read(gm, GMR_LOCAL, h, now, &a) == GMR_OK);
+            CHECK(gmr_read(gr, GMR_LOCAL, h, now, &b) == GMR_OK);
+            CHECK(a.quality == b.quality && a.type == b.type && a.received_ms == b.received_ms);
+            if (a.quality != GMR_VALID || a.type != b.type) continue;
+            if (a.type == GMR_TEXT) CHECK(!std::strcmp(a.value.text, b.value.text));
+            else CHECK(std::fabs(a.value.f64 - b.value.f64) < 1e-6);
+        }
+    };
+    auto generation = [&]() {
+        gmr_versions_t v{};
+        CHECK(gmr_versions(gr, &v) == GMR_OK);
+        return v.generation;
+    };
+    for (int i = 0; i < FX_ENERGY_COUNT; ++i) {
+        const auto &x = fx_energy[i];
+        now += 100;
+        CHECK(am.on_mqtt_message(now, m.mqtt_energy_topic, x.payload, x.size, false));
+        const auto before = generation();
+        CHECK(send(x.extended) == 0);
+        CHECK(generation() == before + 1);
+        compare();
+    }
+    uint16_t words[122];
+    std::memcpy(words, fx_energy[0].extended, sizeof words);
+    words[0] = words[121] = 100;
+    words[1] = 100;
+    now += 10;
+    CHECK(send(words, 30) == 3);
+    CHECK(send(words, 121) == 3);
+    auto reject = [&](int offset, uint16_t value) {
+        const auto old = words[offset];
+        words[offset] = value;
+        CHECK(send(words) == 3);
+        words[offset] = old;
+        compare();   // the entire previous sample must survive
+    };
+    reject(121, 99); reject(2, 0xFFFF); reject(29, 1);
+    reject(30, 0xE209); reject(30, 0xE303); reject(30, 0xE2FE);
+    reject(33, 0); reject(33, 0x0161); reject(42, 0x4100);
+    reject(120, 1); reject(32, 1);
+    reject(3, 0x7FFF);  // PV exceeds its allowed range
+    const uint16_t low = words[43];
+    words[43] = 0x4241;
+    reject(31, 0xF000); // 1,000,001 W
+    words[43] = low;
+    uint8_t single[8], response[8] = {};
+    CHECK(ar.on_rtu_frame(now, single, fc6(single, 17, 1001, 34), response, sizeof response) == 5);
+    CHECK(response[2] == 3);
+    uint16_t duplicate[122];
+    std::memcpy(duplicate, words, sizeof words);
+    std::memcpy(duplicate + 44, duplicate + 33, 20);
+    CHECK(send(duplicate) == 3);
+    compare();
+    const auto before = generation();
+    const auto beats = ar.diagnostics(now).heartbeats;
+    now -= 20;
+    CHECK(send(words) == 4);   // older than the last registry write
+    now += 20;
+    CHECK(generation() == before && ar.diagnostics(now).heartbeats == beats);
+    compare();
+    CHECK(send(words) == 0);
+    CHECK(am.on_mqtt_message(now, m.mqtt_energy_topic, fx_energy[0].payload, fx_energy[0].size, false));
+    compare();
+    now += 30000;
+    words[1]++;
+    CHECK(send(words) == 3);  // replay cannot renew the source
+    compare();
+    now++;
+    ar.tick(now); am.tick(now);
+    CHECK(st(ar, now, 1) == COMM_STATE_STALE);
+    compare();
+    now++;
+    words[0] = words[121] = 1;
+    reject(1, 100); // unchanged heartbeat cannot revive expired data
+    CHECK(send(words) == 0);
+    CHECK(am.on_mqtt_message(now, m.mqtt_energy_topic, fx_energy[0].payload, fx_energy[0].size, false));
+    compare();
+    ar.stop(now); am.stop(now);
+    gmr_destroy(gr); gmr_destroy(gm);
+}
+
 int run_cases(const comm_mapping_t *m) {
+    energy_v2_parity();
     energy_bank_round_trip();
     config_validation(m); only_selected_transport_exists(m); rtu_coherence_and_framing(m);
     rtu_full_bank_per_sequence(m); expiry_without_snapshot(m); mqtt_session_guard(m);

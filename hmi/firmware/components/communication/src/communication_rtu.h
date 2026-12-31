@@ -11,7 +11,7 @@
  * (FC06/FC16) as whole typed values; see communication_rtu_mapped.h. The bank window is never
  * served by the mapped path, and a mapped entity may not overlap it.
  *
- * Bank layout (offsets relative to rtu_bank_base):
+ * Legacy bank layout (offsets relative to rtu_bank_base):
  *   0 sequence_begin   1 heartbeat   2 validity bitmask   3.. signal data
  *   commit_offset: sequence_commit
  * A transaction is one FULL bank refresh: writing register 0 starts it, then every
@@ -45,6 +45,7 @@ public:
                     size_t length, uint8_t *response, size_t capacity);
 
 private:
+    uint8_t energy_v2(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint16_t *words);
     uint8_t write_registers(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, uint16_t address,
                             const uint16_t *values, int count);
     void try_commit(Core &core, comm_diagnostics_t &diag, uint64_t now_ms);

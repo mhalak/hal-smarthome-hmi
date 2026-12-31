@@ -3,10 +3,9 @@
 #include "communication_presence.h"
 
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
 
-#include "communication_gmr.h"
+#include "communication_energy_slots.h"
 
 namespace smarthome {
 namespace detail {
@@ -80,21 +79,7 @@ void MqttBackend::init(const comm_mapping_t *mapping, const char *named_prefix)
 
 void MqttBackend::bind_consumers(Core &core, uint64_t now_ms)
 {
-    static_assert(2 * (int)COMM_GMR_CONSUMER_SLOTS <= (int)kMaxExtras, "consumer slots fit the extras");
-    static_assert((int)COMM_GMR_CONSUMER_SLOTS == (int)ENERGY_UPDATE_MAX_CONSUMERS, "one slot per list entry");
-    consumers_bound_ = false;
-    if (!map_ || !map_->mqtt_energy_topic || !core.registry()) return;
-    gmr_handle_t handles[2 * COMM_GMR_CONSUMER_SLOTS];
-    gmr_type_t types[2 * COMM_GMR_CONSUMER_SLOTS];
-    for (int k = 0; k < COMM_GMR_CONSUMER_SLOTS; k++)
-        for (int power = 0; power < 2; power++) {
-            char name[GMR_NAME_CAP];
-            snprintf(name, sizeof name, "energy.consumer_%d_%s", k + 1, power ? "power" : "name");
-            const int i = 2 * k + power;
-            types[i] = power ? GMR_F64 : GMR_TEXT;
-            if (gmr_find(core.registry(), GMR_TRANSPORT, name, &handles[i]) != GMR_OK) return;
-        }
-    consumers_bound_ = core.bind_extras(handles, types, 2 * COMM_GMR_CONSUMER_SLOTS, now_ms);
+    consumers_bound_ = map_ && map_->mqtt_energy_topic && bind_energy_consumers(core, now_ms);
 }
 
 bool MqttBackend::on_message(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const char *topic,
@@ -223,30 +208,8 @@ bool MqttBackend::energy_update(Core &core, comm_diagnostics_t &diag, uint64_t n
                                        v.state == ENERGY_UPDATE_MISSING ? COMM_STATE_MISSING : COMM_STATE_INVALID;
         core.report(energy_index_[f], st, st == COMM_STATE_VALID ? v.value : 0.0, now_ms);   /* staged: one batch */
     }
-    if (consumers_bound_) {
-        /* Slot k holds list entry k; slots past the list are missing, and an invalid list (or a
-         * rejected message) makes every slot invalid. Staged into the same batch. */
-        const bool listed = energy_.consumers_state == ENERGY_UPDATE_VALID;
-        const gmr_quality_t list_quality = listed ? GMR_MISSING :
-            energy_.consumers_state == ENERGY_UPDATE_INVALID ? GMR_INVALID : GMR_MISSING;
-        for (int k = 0; k < COMM_GMR_CONSUMER_SLOTS; k++) {
-            if (listed && k < energy_.consumer_count) {
-                const energy_update_consumer_t &c = energy_.consumers[k];
-                gmr_value_t name, power;
-                memset(&name, 0, sizeof name);
-                memset(&power, 0, sizeof power);
-                snprintf(name.text, sizeof name.text, "%s", c.name);
-                power.f64 = c.power.value;
-                const gmr_quality_t q = c.power.state == ENERGY_UPDATE_VALID ? GMR_VALID :
-                                        c.power.state == ENERGY_UPDATE_MISSING ? GMR_MISSING : GMR_INVALID;
-                core.report_extra((size_t)(2 * k), GMR_VALID, &name);
-                core.report_extra((size_t)(2 * k + 1), q, &power);
-            } else {
-                core.report_extra((size_t)(2 * k), list_quality, nullptr);
-                core.report_extra((size_t)(2 * k + 1), list_quality, nullptr);
-            }
-        }
-    }
+    if (consumers_bound_)
+        stage_energy_consumers(core, energy_.consumers_state, energy_.consumer_count, energy_.consumers);
     if (!accepted) {
         diag.mqtt_bad_payload++;
         diag.updates_rejected++;

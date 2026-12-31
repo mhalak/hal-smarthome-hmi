@@ -73,6 +73,20 @@ comm_error_t validate_rtu(const comm_mapping_t &m)
 {
     if (m.rtu_slave_address < 1 || m.rtu_slave_address > 247 || m.rtu_bank_base < 0)
         return COMM_ERR_UNASSIGNED_RTU;
+    if (m.rtu_commit_offset == kEnergyV2Commit) {
+        /* Fixed signals only. Never apply the legacy 64-bit write mask to this layout. */
+        const auto &base = *comm_production_mapping();
+        if (m.rtu_bank_base != kEnergyV2Base || m.signal_count != 15 || m.signal_count != base.signal_count)
+            return COMM_ERR_LAYOUT;
+        for (int i = 0; i < m.signal_count; ++i) {
+            const auto &a = m.signals[i], &b = base.signals[i];
+            if (strcmp(a.id,b.id) || strcmp(a.group,b.group) || a.type != b.type || a.decimals != b.decimals ||
+                a.reg_offset != b.reg_offset || a.word_order != b.word_order || a.validity_bit != b.validity_bit ||
+                a.min != b.min || a.max != b.max || a.max_age_ms != b.max_age_ms)
+                return COMM_ERR_LAYOUT;
+        }
+        return COMM_OK;
+    }
     if (m.rtu_commit_offset <= COMM_BANK_HEADER_REGS || m.rtu_commit_offset >= COMM_MAX_BANK_REGS ||
         m.rtu_bank_base + m.rtu_commit_offset > 0xFFFF)
         return COMM_ERR_LAYOUT;
@@ -317,9 +331,11 @@ void Core::report(int index, comm_signal_state_t reported, double value, uint64_
     s.staged_value = reported == COMM_STATE_VALID ? value : 0.0;
 }
 
-bool Core::flush(uint64_t now_ms)
+bool Core::flush(uint64_t now_ms, bool commit_heartbeat)
 {
     if (!registry_) return true;
+    /* A v2 heartbeat proves liveness only if the entire snapshot is accepted. */
+    const bool live = alive_ || commit_heartbeat;
     enum Plan : uint8_t { kLive, kHold, kPromote };
     gmr_update_t *updates = batch_;
     int index[COMM_MAX_SIGNALS];
@@ -329,7 +345,7 @@ bool Core::flush(uint64_t now_ms)
         const Slot &s = slots_[i];
         gmr_sample_t sample;
         if (s.staged) {
-            if (alive_) {
+            if (live) {
                 plan[n] = kLive;
                 sample = make_sample(mapping_->signals[i], s.staged_state, s.staged_value, now_ms);
             } else {
@@ -338,7 +354,7 @@ bool Core::flush(uint64_t now_ms)
                 plan[n] = kHold;
                 sample = make_sample(mapping_->signals[i], COMM_STATE_STALE, 0.0, now_ms);
             }
-        } else if (alive_ && s.held) {
+        } else if (live && s.held) {
             plan[n] = kPromote;             /* the heartbeat arrived: apply what was waiting for it */
             sample = make_sample(mapping_->signals[i], s.held_state, s.held_value, s.held_ms);
         } else {
@@ -355,11 +371,12 @@ bool Core::flush(uint64_t now_ms)
         const Extra &e = extras_[i];
         if (!e.staged) continue;
         updates[n].handle = e.handle;
-        updates[n].sample = alive_ ? extra_sample(e, e.staged_quality, &e.staged_value, now_ms)
+        updates[n].sample = live ? extra_sample(e, e.staged_quality, &e.staged_value, now_ms)
                                    : extra_sample(e, GMR_STALE, nullptr, now_ms);
         n++;
     }
     const bool ok = write(updates, n);
+    if (ok && commit_heartbeat) heartbeat(now_ms);
     for (size_t i = 0; i < extra_count_; i++) {
         if (ok && extras_[i].staged) extras_[i].has = true;
         extras_[i].staged = false;
