@@ -41,7 +41,8 @@ inline void stage_energy_consumers(Core &core, energy_update_state_t state, int 
             gmr_value_t name, power;
             memset(&name, 0, sizeof name);
             memset(&power, 0, sizeof power);
-            snprintf(name.text, sizeof name.text, "%s", c.name);
+            static_assert(sizeof name.text >= sizeof c.name, "GMR must fit the full Energy name and terminator");
+            memcpy(name.text, c.name, ENERGY_UPDATE_NAME_MAX);  // the next byte stays zero
             power.f64 = c.power.value;
             const gmr_quality_t q = c.power.state == ENERGY_UPDATE_VALID ? GMR_VALID :
                                     c.power.state == ENERGY_UPDATE_MISSING ? GMR_MISSING : GMR_INVALID;

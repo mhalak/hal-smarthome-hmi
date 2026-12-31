@@ -586,6 +586,17 @@ static void energy_v2_parity() {
     CHECK(send(words) == 0);
     CHECK(am.on_mqtt_message(now, m.mqtt_energy_topic, fx_energy[0].payload, fx_energy[0].size, false));
     compare();
+    // Both transports share the GMR writer. Check its limit independently of MQTT.
+    now++;
+    words[0] = words[121] = 2;
+    words[1]++;
+    const char full_name[] = "0123456789ABCDEFGHIJ";
+    for (int i = 0; i < 10; ++i)
+        words[33 + i] = (uint16_t)((full_name[2*i] << 8) | full_name[2*i+1]);
+    CHECK(send(words) == 0);
+    gmr_sample_t name{};
+    CHECK(gmr_read(gr, GMR_LOCAL, COMM_GMR_CONSUMER_FIRST_HANDLE, now, &name) == GMR_OK);
+    CHECK(name.quality == GMR_VALID && !std::memcmp(name.value.text, full_name, sizeof full_name));
     ar.stop(now); am.stop(now);
     gmr_destroy(gr); gmr_destroy(gm);
 }

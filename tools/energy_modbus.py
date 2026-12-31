@@ -40,9 +40,9 @@ def _extended(words, consumers, invalid_mask):
 
 
 def encode(payload, *, sequence, heartbeat, age_ms, timeout_ms, version=1):
+    """Return relative registers and explicit omissions, never a bus frame."""
     if type(version) is not int or version not in (1, 2):
         raise ValueError("unsupported Energy RTU version")
-    """Return relative registers and explicit omissions, never a bus frame."""
     if type(sequence) is not int or not 1<=sequence<=65535:
         raise ValueError("sequence must be 1..65535")
     if type(heartbeat) is not int or not 0<=heartbeat<=65535:

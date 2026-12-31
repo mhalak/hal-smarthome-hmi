@@ -39,7 +39,7 @@ struct Extra {
     gmr_quality_t staged_quality;
     gmr_value_t staged_value;
 };
-enum { kMaxExtras = 16 };
+constexpr int kMaxExtras = 16;
 
 /* Energy RTU v2 is opt-in. Unlike a legacy bank, it is always one FC16. */
 enum { kEnergyV2Base = 1000, kEnergyV2Words = 122, kEnergyV2Commit = kEnergyV2Words - 1 };
