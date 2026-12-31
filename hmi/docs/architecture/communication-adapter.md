@@ -109,6 +109,7 @@ Compiled into every firmware build so the locked CI builds type-check it, but in
 | `transport` | `modbus_rtu` (default) or `mqtt` |
 | `hb_ms` | heartbeat (source) timeout, 1000-600000, default 30000 (the energy contract's 30 s) |
 | `rtu_slave`, `rtu_base` | slave address 1-247 and absolute address of bank register 0 |
+| `rtu_energy_v` | absent or `1` keeps the legacy bank. `2` selects [Energy RTU v2](modbus-register-map.md#energy-rtu-v2) at base 1000. Requires 122 words in one FC16 and all 31 Energy entities. |
 | `rtu_baud`, `rtu_par` | standard baud rate; `none`, `even` or `odd` |
 | `t_hb`, `t0`..`t15` | MQTT heartbeat topic and the topic of signal N in production-mapping order (not read by the live-only variant) |
 | `t_energy` | the one MQTT topic of [energy update messages](energy-update-contract.md) (#104); exclusive with `t_hb` and `tN`. The live-only variant uses only this one |

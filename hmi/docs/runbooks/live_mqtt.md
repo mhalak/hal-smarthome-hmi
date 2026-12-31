@@ -141,6 +141,30 @@ power loss can be missing. Without a clock sync the chart works as before,
 in RAM only, and starts empty after a restart. Erasing the whole flash, or
 the `history` partition, clears the saved chart.
 
+### Incremental history checkpoints
+
+The application still submits a complete snapshot every 15 minutes. Version 2
+keeps the header, running averages, signed readings, phase gaps and event
+trailer. Each closed sample occupies a fixed row selected by its UTC slot
+modulo 1,151. A normal 15-minute advance replaces 12 rows. The reader also
+accepts chronological version 1 records, with or without the event trailer.
+
+The background writer compares 256-byte pages on the dedicated partition.
+It writes changed pages to their alternate keys, yielding between writes,
+then publishes a single 32-byte `energy/chart_idx` record. Its bank bits
+select the committed pages. The loader checks lengths and fingerprints before
+handing the snapshot to the application for CRC validation. The first save
+initializes all pages. Later writes depend on how much the history changed,
+including offline intervals. Flash garbage collection can still cause stalls.
+
+An older firmware sees only its original `energy/chart` record, if present.
+The new writer leaves this key untouched. On re-upgrade, a changed legacy
+record takes precedence over pages based on the earlier snapshot. A missing
+legacy key or one with an invalid NVS type or oversized blob does not hide
+a valid paged chart. Transient storage errors still trigger the boot retry.
+Test rollback with synthetic readings. Check missing samples, signed grid
+power, zero consumption and offline intervals before and after a reboot.
+
 Hardware check (Codex): let the chart fill for at least 20 minutes after
 the log line `Chart history on UTC`, then reset the board and confirm the
 points return (`saved record restored`); power it off for a few minutes and

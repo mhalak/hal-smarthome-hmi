@@ -55,6 +55,12 @@ comm_error_t load_rtu(comm_settings_t *out, comm_kv_get_fn get, void *ctx)
     f = fetch(get, ctx, "rtu_base", v, sizeof v);
     if (f == kBad || (f == kPresent && !parse_uint(v, 65535, &n))) return COMM_ERR_SETTING;
     if (f == kPresent) out->mapping.rtu_bank_base = (int32_t)n;
+    f = fetch(get, ctx, "rtu_energy_v", v, sizeof v);
+    if (f == kBad) return COMM_ERR_SETTING;
+    if (f == kPresent) {
+        if (!strcmp(v, "2")) out->mapping.rtu_commit_offset = smarthome::detail::kEnergyV2Commit;
+        else if (strcmp(v, "1")) return COMM_ERR_SETTING;
+    }
     f = fetch(get, ctx, "rtu_dir", v, sizeof v);
     if (f == kBad || (f == kPresent && !parse_uint(v, 65535, &n))) return COMM_ERR_SETTING;
     if (f == kPresent) out->rtu_directory_base = (int32_t)n;

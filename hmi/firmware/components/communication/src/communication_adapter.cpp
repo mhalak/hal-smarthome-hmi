@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "communication_core.h"
+#include "communication_energy_slots.h"
 #include "communication_manifest_wire.h"
 #include "communication_mqtt.h"
 #include "communication_rtu.h"
@@ -182,6 +183,11 @@ comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t n
     s.diag.transport = config.transport;
     s.mqtt_connected = false;
     if (config.transport == COMM_TRANSPORT_MODBUS_RTU) {
+        if (config.mapping->rtu_commit_offset == detail::kEnergyV2Commit &&
+            !detail::bind_energy_consumers(s.core, now_ms)) {
+            s.core.release();
+            return COMM_ERR_GMR;
+        }
         const detail::MailboxHost host = {&s.manifest, mailbox_request, mailbox_principal};
         s.rtu.init(config.mapping, s.rtu_dir_base, dir_capacity, s.manifest.installed ? s.rtu_mbox_base : -1, &host);   /* default deny */
         s.diag.rtu_initialized = true;

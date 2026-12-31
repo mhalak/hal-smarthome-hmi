@@ -59,6 +59,7 @@
       "last": 1999,
       "allocation": "proposed",
       "reference": "shared/config/communication_signal_mapping.v1.json",
+      "alternate_layout": "shared/config/energy_rtu.v2.json",
       "groups": [
         {
           "id": "telemetry",

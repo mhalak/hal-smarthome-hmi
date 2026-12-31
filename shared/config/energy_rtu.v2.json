@@ -1,0 +1,31 @@
+{
+  "contract": "smarthome.energy.rtu/2",
+  "selection": {"rtu_energy_v": "2", "default": false},
+  "first": 1000,
+  "words": 122,
+  "fc": "FC16",
+  "scalar_layout": "shared/config/communication_signal_mapping.v1.json",
+  "offsets": {
+    "sequence_begin": 0,
+    "heartbeat": 1,
+    "validity_bitmask": 2,
+    "invalid_bitmask": 29,
+    "list_status": 30,
+    "power_high_nibbles": 31,
+    "slots": 33,
+    "sequence_commit": 121
+  },
+  "list": {
+    "tag": "0xE200",
+    "missing": "0xE2FE",
+    "invalid": "0xE2FF",
+    "capacity": 8,
+    "slot_words": 11,
+    "name_bytes": 20,
+    "name_encoding": "printable_ascii_zero_padded",
+    "watts_min": 0,
+    "watts_max": 1000000,
+    "watts_missing": "0xFFFFF",
+    "watts_invalid": "0xFFFFE"
+  }
+}

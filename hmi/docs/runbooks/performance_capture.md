@@ -59,6 +59,13 @@ sequences as well. A partial capture can miss losses and pending records.
 Record visible glitches independently. Time proximity cannot establish
 causation, and a clean count cannot certify the pixels on the panel.
 
+For Energy checkpoints, compare the first full initialization separately from
+at least three later checkpoints. Group the `nvs_history` writes up to and
+including the final 32-byte index. Check the commit result and sum the
+requested bytes. This counts application payload. It excludes NVS metadata,
+erase operations and pauses between writes. Use the same panel settings and
+source cadence, and record visible artifacts independently of DMA mismatches.
+
 ## Interval detail (`HMI_PERF_DETAIL`)
 
 Each `HMI_PERF` line is followed by an `HMI_PERF_DETAIL` line (#114) for the same window:

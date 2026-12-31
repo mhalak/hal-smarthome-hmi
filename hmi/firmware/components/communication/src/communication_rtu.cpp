@@ -1,4 +1,5 @@
 #include "communication_rtu.h"
+#include "communication_energy_slots.h"
 #include "gmr_cabinet.h"
 
 #include <string.h>
@@ -11,6 +12,50 @@ enum { kIllegalFunction = 1, kIllegalAddress = 2, kIllegalValue = 3, kServerFail
 enum { kMaxWriteRegs = COMM_MAX_BANK_REGS };
 
 uint16_t be16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
+
+int64_t raw_value(const comm_signal_def_t &d, const uint16_t *words)
+{
+    const uint16_t w0 = words[d.reg_offset];
+    if (d.type != COMM_SIGNAL_S32 && d.type != COMM_SIGNAL_U32)
+        return d.type == COMM_SIGNAL_S16 ? (int64_t)(int16_t)w0 : (int64_t)w0;
+    const uint16_t w1 = words[d.reg_offset + 1];
+    const uint32_t u = d.word_order == COMM_WORD_HIGH_FIRST ? ((uint32_t)w0 << 16) | w1
+                                                             : ((uint32_t)w1 << 16) | w0;
+    return d.type == COMM_SIGNAL_S32 ? (int64_t)(int32_t)u : (int64_t)u;
+}
+
+/* The eight high nibbles precede the eight name/low-word pairs. Validate
+ * all slots before staging anything, including padding in unused slots. */
+bool decode_consumers(const uint16_t *words, int count, energy_update_consumer_t *items)
+{
+    static_assert(ENERGY_UPDATE_MAX_CONSUMERS == 8 && ENERGY_UPDATE_NAME_MAX == 20,
+                  "Energy RTU v2 has eight fixed 20-byte names");
+    for (int k = 0; k < ENERGY_UPDATE_MAX_CONSUMERS; ++k) {
+        const uint16_t *slot = words + 33 + 11 * k;
+        const uint32_t high = (words[31 + k / 4] >> (12 - 4 * (k % 4))) & 15;
+        const uint32_t watts = (high << 16) | slot[10];
+        auto &item = items[k];
+        bool padding = false;
+        for (int i = 0; i < ENERGY_UPDATE_NAME_MAX; ++i) {
+            const uint8_t ch = (uint8_t)(slot[i / 2] >> (i % 2 ? 0 : 8));
+            if (!ch) padding = true;
+            else if (padding || ch < 32 || ch > 126) return false;
+            item.name[i] = (char)ch;
+        }
+        item.name[ENERGY_UPDATE_NAME_MAX] = 0;
+        if (k >= count) {
+            if (item.name[0] || watts) return false;
+            continue;
+        }
+        if (!item.name[0]) return false;
+        for (int j = 0; j < k; ++j) if (!strcmp(item.name, items[j].name)) return false;
+        if (watts <= 1000000) item.power = {ENERGY_UPDATE_VALID, (double)watts};
+        else if (watts == 0xFFFFF) item.power.state = ENERGY_UPDATE_MISSING;
+        else if (watts == 0xFFFFE) item.power.state = ENERGY_UPDATE_INVALID;
+        else return false;
+    }
+    return true;
+}
 
 size_t seal(uint8_t *buf, size_t n) { return modbus_seal(buf, n); }
 
@@ -50,6 +95,7 @@ void RtuBackend::init(const comm_mapping_t *mapping, int32_t dir_base, uint32_t 
     last_heartbeat_ = last_commit_ = 0;
     loss_epoch_ = 0;
     heartbeat_known_ = committed_before_ = pending_commit_ = false;
+    if (mapping->rtu_commit_offset == kEnergyV2Commit) return;
     /* Registers every transaction must write (the heartbeat register is separate). */
     required_ = (1ull << 0) | (1ull << 2) | (1ull << mapping->rtu_commit_offset);
     for (int i = 0; i < mapping->signal_count; i++) {
@@ -75,23 +121,55 @@ void RtuBackend::try_commit(Core &core, comm_diagnostics_t &diag, uint64_t now_m
     for (int i = 0; i < core.count(); i++) {
         const comm_signal_def_t &d = core.def(i);
         if (!(shadow_[2] & (1u << d.validity_bit))) { core.report(i, COMM_STATE_MISSING, 0.0, now_ms); continue; }
-        int64_t raw;
-        const uint16_t w0 = shadow_[d.reg_offset];
-        if (d.type == COMM_SIGNAL_S32 || d.type == COMM_SIGNAL_U32) {
-            const uint16_t w1 = shadow_[d.reg_offset + 1];
-            const uint32_t u = d.word_order == COMM_WORD_HIGH_FIRST ? ((uint32_t)w0 << 16) | w1
-                                                                     : ((uint32_t)w1 << 16) | w0;
-            raw = d.type == COMM_SIGNAL_S32 ? (int64_t)(int32_t)u : (int64_t)u;
-        } else {
-            raw = d.type == COMM_SIGNAL_S16 ? (int64_t)(int16_t)w0 : (int64_t)w0;
-        }
         double v;
-        const comm_signal_state_t st = decode_raw(d, raw, &v);
+        const comm_signal_state_t st = decode_raw(d, raw_value(d, shadow_), &v);
         core.report(i, st, v, now_ms);
     }
     /* The sequence advances only after the registry accepted the batch (see on_frame). */
     pending_commit_ = true;
     pending_sequence_ = commit;
+}
+
+uint8_t RtuBackend::energy_v2(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint16_t *w)
+{
+    const uint16_t seq = w[0], valid = w[2], invalid = w[29];
+    if (!seq || seq != w[kEnergyV2Commit] || (valid & invalid) || ((valid | invalid) & 0x8000) ||
+        (w[30] & 0xFF00) != 0xE200) return kIllegalValue;
+    if (committed_before_ && (int16_t)(uint16_t)(seq - last_commit_) <= 0) {
+        if (seq == last_commit_) diag.rtu_duplicate_commits++;
+        else diag.rtu_old_sequences++;
+        return kIllegalValue;
+    }
+    const bool heartbeat = !heartbeat_known_ || last_heartbeat_ != w[1];
+    if (!heartbeat && !core.source_alive()) return kIllegalValue;
+    const int code = w[30] & 0xFF;
+    if (code > ENERGY_UPDATE_MAX_CONSUMERS && code < 0xFE) return kIllegalValue;
+    const int count = code >= 0xFE ? 0 : code;
+    energy_update_consumer_t items[ENERGY_UPDATE_MAX_CONSUMERS] = {};
+    if (!decode_consumers(w, count, items)) return kIllegalValue;
+    double values[ENERGY_UPDATE_FIELD_COUNT] = {};
+    for (int i = 0; i < core.count(); ++i) {
+        const auto &d = core.def(i);
+        const int64_t raw = raw_value(d, w);
+        if (valid & (1u << d.validity_bit)) {
+            if (decode_raw(d, raw, &values[i]) != COMM_STATE_VALID) return kIllegalValue;
+        } else if (raw != 0) return kIllegalValue;
+    }
+    for (int i = 0; i < core.count(); ++i) {
+        const unsigned bit = 1u << core.def(i).validity_bit;
+        core.report(i, valid & bit ? COMM_STATE_VALID : invalid & bit ? COMM_STATE_INVALID : COMM_STATE_MISSING,
+                    values[i], now_ms);
+    }
+    stage_energy_consumers(core, code == 0xFE ? ENERGY_UPDATE_MISSING :
+                            code == 0xFF ? ENERGY_UPDATE_INVALID : ENERGY_UPDATE_VALID, count, items);
+    if (!core.flush(now_ms, heartbeat)) return kServerFailure;
+    if (heartbeat) diag.heartbeats++;
+    else diag.heartbeat_repeats++;
+    heartbeat_known_ = committed_before_ = true;
+    last_heartbeat_ = w[1];
+    last_commit_ = seq;
+    diag.updates_accepted++;
+    return 0;
 }
 
 uint8_t RtuBackend::write_registers(Core &core, comm_diagnostics_t &diag, uint64_t now_ms,
@@ -136,7 +214,8 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
     }
 
     const int window_first = map_->rtu_bank_base, window_last = map_->rtu_bank_base + map_->rtu_commit_offset;
-    uint16_t values[kMaxWriteRegs];
+    const bool v2 = map_->rtu_commit_offset == kEnergyV2Commit;
+    uint16_t values[kEnergyV2Words];
     uint16_t address, count;
     if (fc == kFcReadHolding || fc == kFcReadInput) {
         if (n != 8) { diag.rtu_bad_frames++; return 0; }
@@ -175,7 +254,8 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
     } else if (fc == kFcWriteMultiple) {
         if (n < 9) { diag.rtu_bad_frames++; return 0; }
         address = be16(f + 2); count = be16(f + 4);
-        if (count < 1 || count > kMaxWriteRegs || f[6] != 2 * count || n != (size_t)9 + f[6])
+        const bool full_v2 = v2 && address == window_first && count == kEnergyV2Words;
+        if (count < 1 || (count > kMaxWriteRegs && !full_v2) || f[6] != 2 * count || n != (size_t)9 + f[6])
             return exception(resp, slave, fc, kIllegalValue, diag);
         for (int i = 0; i < count; i++) values[i] = be16(f + 7 + 2 * i);
     } else {
@@ -240,6 +320,16 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
         return seal(resp, 6);
     }
     diag.rtu_frames_ok++;
+    if (v2) {
+        const uint8_t error = fc == kFcWriteMultiple && count == kEnergyV2Words
+            ? energy_v2(core, diag, now_ms, values) : (uint8_t)kIllegalValue;
+        if (error) {
+            diag.updates_rejected++;
+            return exception(resp, slave, fc, error, diag);
+        }
+        memcpy(resp, f, 6);
+        return seal(resp, 6);
+    }
     pending_commit_ = false;
     write_registers(core, diag, now_ms, address, values, count);
     /* Registry acceptance is part of the transaction: a refused batch is answered with a Modbus
