@@ -11,7 +11,33 @@ def row(i, us, kind, duration=0, fields="a=0 b=0"):
     return f"UART prefix HMI_EVT id={i} us={us} page=Energy kind={kind} seq=49 dur_us={duration} {fields}"
 
 
+def summary(i=1):
+    return (f"HMI_HISTORY id={i} us=4000000 dur_us=3900000 init=1 retry=0 pages=89 "
+            "bytes=22750 write_us=374000 max_us=18000 slow=1 index=1 result=0 "
+            "omitted=85 refresh_omitted=84 slow_refresh=90 max_refresh_us=40000 dropped=0")
+
+
 class RgbTimelineTests(unittest.TestCase):
+    def test_summary_is_independent_of_event_delivery_and_page_timings(self):
+        data = [summary(), row(1, 200000, "rgb", fields="eof=23 expected=24"),
+                row(2, 4000000, "nvs_history", 4000, "bytes=32 ok=1").replace("seq=49", "seq=1")]
+        result = correlate(data, 0)
+        cycle, = result["history_cycles"]
+        self.assertEqual((cycle["id"], cycle["bytes"], cycle["write_us"]), (1, 22750, 374000))
+        self.assertFalse(result["warnings"])
+        self.assertFalse(result["anomalies"][0]["context"])  # a pause is not a write
+        self.assertEqual(result["event_count"], 2)
+        self.assertEqual(correlate([summary()], 0)["history_cycles"], [cycle])
+
+    def test_summary_loss_bad_line_and_boot_boundary(self):
+        data = [summary(), "HMI_HISTORY id=2", summary(3).replace("dropped=0", "dropped=1")]
+        result = correlate(data, 0)
+        self.assertEqual([x["id"] for x in result["history_cycles"]], [1, 3])
+        self.assertEqual(len(result["warnings"]), 3)
+        for tail in (summary(), "ESP-ROM:esp32s3"):
+            with self.assertRaises(ValueError):
+                correlate([summary(), tail], 0)
+
     def test_intervals_and_signed_distance(self):
         capture = [
             "HMI_RGB seq=13 bad=1 longest=1",

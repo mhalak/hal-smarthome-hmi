@@ -14,13 +14,22 @@ FIELDS = {
 }
 
 
-def parse_event(payload):
+HISTORY_FIELDS = set("id us dur_us init retry pages bytes write_us max_us slow index result "
+                     "omitted refresh_omitted slow_refresh max_refresh_us dropped".split())
+
+
+def parse_fields(payload):
     fields = {}
     for pair in payload.split():
         key, sep, value = pair.partition("=")
         if not sep or key in fields or not re.fullmatch(r"[a-zA-Z0-9_]+", value):
             raise ValueError
         fields[key] = value if key in ("kind", "page") else int(value)
+    return fields
+
+
+def parse_event(payload):
+    fields = parse_fields(payload)
     if set(fields) != {"id", "us", "page", "kind", "seq", "dur_us", *FIELDS[fields["kind"]]}:
         raise ValueError
     return fields
@@ -29,31 +38,42 @@ def parse_event(payload):
 def correlate(lines, window_us):
     if window_us < 0:
         raise ValueError("A nonnegative time window is required")
-    warnings, events = [], []
+    warnings, events, cycles = [], [], []
     for line_no, line in enumerate(lines, 1):
         line = re.sub(r"\x1b\[[\d;]*m", "", line)
-        if events and re.search(r"\b(?:HMI_PANEL|ESP-ROM|System startup: reset reason)", line):
+        if (events or cycles) and re.search(r"\b(?:HMI_PANEL|ESP-ROM|System startup: reset reason)", line):
             raise ValueError(f"Split the capture by boot at line {line_no}")
         if "HMI_EVT_LOSS" in line:
             count = re.search(r"\bdropped=(\d+)", line)
             warnings.append(f"Line {line_no}: device dropped {count[1] if count else '?'} events since boot")
             continue
-        match = re.search(r"\bHMI_EVT\b(.*)", line)
+        match = re.search(r"\b(HMI_EVT|HMI_HISTORY)\b(.*)", line)
         if not match:
             continue
+        history = match[1] == "HMI_HISTORY"
+        records = cycles if history else events
+        label = "history cycle" if history else "event"
         try:
-            event = parse_event(match[1])
+            if history:
+                event = parse_fields(match[2])
+                if (set(event) != HISTORY_FIELDS or event["init"] > 1 or event["retry"] > 1
+                        or event["index"] > 2 or event["id"] >= 1 << 32):
+                    raise ValueError
+            else:
+                event = parse_event(match[2])
         except (ValueError, KeyError):
-            warnings.append(f"Line {line_no}: malformed event")
+            warnings.append(f"Line {line_no}: malformed {label}")
             continue
-        if events:
-            previous = events[-1]["id"]
+        if records:
+            previous = records[-1]["id"]
             if event["id"] != (previous + 1) % (1 << 32):
                 if event["id"] <= previous:
                     raise ValueError(f"Check boot boundary or repeated lines at line {line_no}")
-                warnings.append(f"Line {line_no}: gap after event {previous}")
-        events.append(event)
-    if not events:
+                warnings.append(f"Line {line_no}: gap after {label} {previous}")
+        if history and event["dropped"]:
+            warnings.append(f"Line {line_no}: device dropped {event['dropped']} events during history save")
+        records.append(event)
+    if not events and not cycles:
         raise ValueError("No timeline events found. Aggregate RGB counts alone cannot locate a fault.")
 
     faults = [dict(e, context=[]) for e in events if e["kind"] == "rgb"]
@@ -70,7 +90,8 @@ def correlate(lines, window_us):
             at = fault["us"]
             distance = end - at if end < at else max(0, start - at)
             fault["context"].append(dict(event, distance_us=distance))
-    return {"event_count": len(events), "warnings": warnings, "anomalies": faults}
+    return {"event_count": len(events), "warnings": warnings, "anomalies": faults,
+            "history_cycles": cycles}
 
 
 if __name__ == "__main__":

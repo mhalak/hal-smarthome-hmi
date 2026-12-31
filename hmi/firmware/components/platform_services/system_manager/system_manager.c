@@ -421,6 +421,17 @@ static void publish_status(bool periodic)
  * Drain a bounded number even when rendering is persistently slow. */
 static void log_timeline(void)
 {
+    hmi_history_cycle_t save;
+    if(hmi_timeline_history_pop(&save)){
+        ESP_LOGI("hmi_perf","HMI_HISTORY id=%" PRIu32 " us=%" PRIu64 " dur_us=%" PRIu64
+                 " init=%d retry=%d pages=%" PRIu32 " bytes=%" PRIu32 " write_us=%" PRIu64
+                 " max_us=%" PRIu32 " slow=%" PRIu32 " index=%d result=%" PRIu32
+                 " omitted=%" PRIu32 " refresh_omitted=%" PRIu32 " slow_refresh=%" PRIu32
+                 " max_refresh_us=%" PRIu32 " dropped=%" PRIu32,
+                 save.id,save.us,save.dur_us,save.init,save.retry,save.pages,save.bytes,save.write_us,
+                 save.max_us,save.slow,save.index,save.result,save.omitted,save.refresh_omitted,
+                 save.slow_refresh,save.max_refresh_us,save.dropped);
+    }
     static const struct {const char *name,*a,*b;} labels[]={
         [HMI_EVT_PAGE]={"page","a","b"},
         [HMI_EVT_SLOT]={"slot","steps","utc"},
