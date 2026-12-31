@@ -7,6 +7,8 @@
 #include "communication_adapter_c.h"
 #include "communication_gmr.h"
 #include "communication_rtu_framer.h"
+#include "communication_settings.h"
+#include "hmi_live_config.h"
 #include "gmr_management.h"
 #include "fixture_types.h"
 
@@ -462,6 +464,14 @@ static void energy_bank_round_trip() {
     a.stop(FX_ENERGY_COUNT + 1);
 }
 
+static comm_kv_result_t panel_value(void *ctx, const char *key, char *out, size_t cap) {
+    switch (hmi_live_link_get(static_cast<const hmi_live_link_t *>(ctx), key, out, cap)) {
+    case HMI_LIVE_VALUE_OK: return COMM_KV_OK;
+    case HMI_LIVE_VALUE_ABSENT: return COMM_KV_ABSENT;
+    default: return COMM_KV_ERROR;
+    }
+}
+
 static void energy_v2_parity() {
     comm_mapping_t r = *comm_production_mapping(), m = r;
     r.rtu_slave_address = 17;
@@ -486,7 +496,16 @@ static void energy_v2_parity() {
     CHECK(ar.set_rtu_directory_base(1100) == COMM_OK);
     CHECK(ar.start(rt, 0) == COMM_ERR_LAYOUT);
     CHECK(ar.set_rtu_directory_base(-1) == COMM_OK);
-    CHECK(ar.start(rt, 0) == COMM_OK);
+    // Exercise the same selector, settings loader and telemetry-only entry as the panel.
+    hmi_live_link_t profile{1, 17, 4, 1, 1};
+    comm_settings_t panel{};
+    CHECK(comm_settings_load_live(&panel, panel_value, &profile) == COMM_OK);
+    CHECK(panel.mapping.rtu_commit_offset == 29);
+    profile.energy_version = 2;
+    CHECK(comm_settings_load_live(&panel, panel_value, &profile) == COMM_OK);
+    CHECK(panel.mapping.rtu_commit_offset == 121);
+    panel.config.registry = gr;
+    CHECK(ar.start_live_rtu(panel.config, 0) == COMM_OK);
     if (!ar.running()) { gmr_destroy(gr); gmr_destroy(gm); return; }
     CHECK(am.start(mq_config, 0, true) == COMM_OK);
     am.on_mqtt_connection(0, true);

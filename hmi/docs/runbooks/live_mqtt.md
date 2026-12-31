@@ -4,17 +4,27 @@
 
 Open **Settings → Communication → Modbus**. Leave **Use Modbus RTU** off
 for MQTT. To use the serial link, commission the RS485 pins in the build
-and enter the panel address (1–247), baud rate and parity. Choose
+and enter the panel address (1–247), baud rate and parity. Match **Energy format**
+to the controller. Leave **v1** selected for the existing 30-register bank.
+Select **v2** only when the controller sends the complete 122-register FC16
+frame at 1000, including field quality and consumer slots. Choose
 **Apply source** and restart the panel. **Test Connection** on the
 Modbus tab checks the active Energy heartbeat without transmitting a request.
 The selector refuses to enable RTU when the board pins are missing or reserved.
 
-The separate eight-byte `comm/live_link` record contains the HTR1 tag,
+The separate eight-byte `comm/live_link` record contains the four-byte
+Energy profile tag (HTR1 for v1 or HTR2 for v2),
 RTU selection (0 or 1), slave ID, baud index and parity index. Baud indices
 0–7 select 1200, 2400, 4800, 9600, 19200, 38400, 57600 and 115200. Parity
 indices 0–2 select none, even and odd. The existing MQTT configuration and
 credentials stay intact. A missing selector keeps the previous MQTT startup
-path. A malformed record prevents communication until recovered.
+path. Existing HTR1 records keep their original bytes and select v1.
+Unknown tags and malformed records prevent communication until recovered.
+
+Switching to MQTT retains the selected RTU format for the next switch back.
+Before rolling back to firmware that only understands HTR1, select v1
+with RTU enabled and apply it, then apply MQTT if needed. Check both choices
+before restarting. Older firmware rejects HTR2 even when MQTT is selected.
 
 RTU uses Energy at 1000, the existing Cabinet view and feedback, and
 [Water telemetry](../architecture/water-update-contract.md#live-rtu-input).

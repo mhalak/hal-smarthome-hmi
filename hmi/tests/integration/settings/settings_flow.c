@@ -32,11 +32,30 @@ static void committed(hmi_settings_t value)
     ++commits;
 }
 
-static hmi_storage_result_t empty_read(void *ctx, const char *ns, const char *key,
+static uint8_t selector[8]={'H','T','R','1',0,17,4,1};
+static unsigned link_writes;
+
+static hmi_storage_result_t read_settings(void *ctx, const char *ns, const char *key,
                                        uint8_t *out, size_t cap, size_t *written)
 {
-    (void)ctx; (void)ns; (void)key; (void)out; (void)cap; (void)written;
+    (void)ctx;
+    if(!strcmp(ns,"comm") && !strcmp(key,"live_link")){
+        assert(cap>=sizeof selector);
+        memcpy(out,selector,sizeof selector);
+        *written=sizeof selector;
+        return HMI_STORAGE_OK;
+    }
     return HMI_STORAGE_NOT_FOUND;
+}
+
+static hmi_storage_result_t commit_link(void *ctx,const char *ns,const char *key,
+                                        const uint8_t *data,size_t size)
+{
+    (void)ctx;
+    assert(!strcmp(ns,"comm") && !strcmp(key,"live_link") && size==sizeof selector);
+    memcpy(selector,data,size);
+    ++link_writes;
+    return HMI_STORAGE_OK;
 }
 
 static int scan(bool start, char (*names)[33], size_t capacity)
@@ -76,12 +95,44 @@ static void finish_scan(void)
     lv_timer_handler();
 }
 
+static void check_energy_format(void)
+{
+    lv_obj_t *screen=lv_screen_active();
+    lv_obj_t *title=find_label(screen,"Energy format");
+    assert(title);
+    lv_obj_t *row=lv_obj_get_parent(title);
+    lv_obj_t *format=lv_obj_get_child(row,-1);
+    lv_obj_t *toggle=lv_obj_get_child(row,1);
+    assert(lv_obj_check_type(format,&lv_dropdown_class) && lv_obj_check_type(toggle,&lv_switch_class));
+    lv_obj_update_layout(screen);
+    assert(lv_obj_get_x2(format)<lv_obj_get_content_width(row));
+    assert(lv_dropdown_get_selected(format)==0 && lv_obj_has_state(format,LV_STATE_DISABLED));
+    lv_obj_add_state(toggle,LV_STATE_CHECKED);
+    lv_obj_send_event(toggle,LV_EVENT_VALUE_CHANGED,NULL);
+    assert(!lv_obj_has_state(format,LV_STATE_DISABLED));
+    assert(lv_obj_has_state(lv_obj_get_parent(find_label(screen,"Apply source")),LV_STATE_DISABLED));
+    hmi_live_editor_bind_rtu(true);
+    lv_obj_send_event(toggle,LV_EVENT_VALUE_CHANGED,NULL);
+    lv_dropdown_set_selected(format,1);
+    click("Apply source");
+    assert(link_writes==1 && !memcmp(selector,"HTR2",4) && selector[4]==1);
+    click("Cancel / Back");
+    click("Communication");
+    click("Modbus");
+    assert(lv_dropdown_get_selected(format)==1 && lv_obj_has_state(toggle,LV_STATE_CHECKED));
+    lv_obj_remove_state(toggle,LV_STATE_CHECKED);
+    lv_obj_send_event(toggle,LV_EVENT_VALUE_CHANGED,NULL);
+    click("Apply source");
+    assert(link_writes==2 && !memcmp(selector,"HTR2",4) && !selector[4] && selector[5]==17);
+    hmi_live_editor_bind_rtu(false);
+}
+
 int main(void)
 {
     lv_init();
     lv_display_t *display = lv_display_create(800, 480);
     lv_timer_pause(lv_display_get_refr_timer(display));
-    const hmi_storage_port_t storage = {.read = empty_read};
+    const hmi_storage_port_t storage = {.read = read_settings,.commit=commit_link};
     hmi_live_editor_bind(&storage);
     hmi_live_editor_bind_scanner(scan);
     effective = settings_view_create(committed);
@@ -107,6 +158,7 @@ int main(void)
     click("Modbus");
     assert(find_label(lv_screen_active(), "Use Modbus RTU"));
     assert(find_label(lv_screen_active(), "Apply source"));
+    check_energy_format();
     click("Wi-Fi");
     click("Scan Wi-Fi networks");
     settings_view_dismiss(); /* MANUAL timeout */
