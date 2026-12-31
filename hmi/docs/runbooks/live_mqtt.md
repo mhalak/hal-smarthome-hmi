@@ -30,7 +30,15 @@ RTU uses Energy at 1000, the existing Cabinet view and feedback, and
 [Water telemetry](../architecture/water-update-contract.md#live-rtu-input).
 It does not start Wi-Fi, MQTT, mapped register operations, a manifest
 mailbox or command handlers. Switching back to MQTT is manual and requires
-another restart. The RTU selection does not provide network time or motion.
+another restart. The RTU profile accepts optional
+[panel UTC](../architecture/modbus-register-map.md#panel-utc-v1) from the
+controller at 100–107. It has no motion input.
+
+For a commissioned RTU bench, boot with time writes disabled and verify
+`--:--`. Send a fresh UTC frame, check local time and the first Energy
+history anchor, then pause just the time writes for several minutes. Verify
+that time continues advancing. With dashboard writes paused, time updates
+alone must leave telemetry expired. Restart on MQTT and verify SNTP sync.
 
 ## MQTT setup
 
@@ -292,7 +300,7 @@ MQTT. A broker disconnect hides MQTT. Energy and Water report data age
 separately below the icons. Verify signal transitions, reconnection and
 source expiry on the panel.
 
-The header clock shows Zagreb time (HH:MM) after the first trusted SNTP
+On MQTT the header clock shows Zagreb time (HH:MM) after the first trusted SNTP
 sample and `--:--` before it. It keeps running during a link outage.
 The clock uses CET/CEST for display only. Diagnostics and history keep UTC.
 

@@ -97,9 +97,11 @@ def energy_banks():
 
 
 def fixture_data(mapping, fixtures):
+    utc = json.loads((FIXTURES / "panel_utc.json").read_text(encoding="utf-8"))
     ids = [s["id"] for s in mapping["signals"]]
     parts = ['#include <cstdio>\n#include <cstring>\n#include "fixture_types.h"\n', mapping_source(mapping),energy_banks(),
              production_check_source(json.loads(PRODUCTION_MAPPING.read_text(encoding="utf-8")))]
+    parts.append("const uint16_t fx_utc[8] = {%s};\n" % ",".join(map(str, utc["words"])))
     names = []
     for i, f in enumerate(fixtures):
         parts.append("static const FxEntry fx_entries_%d[] = {\n  %s\n};\n" % (i, ",\n  ".join(entries_source(f, ids))))

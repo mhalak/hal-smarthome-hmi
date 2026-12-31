@@ -43,11 +43,16 @@ public:
     void check_directory(Core &core, comm_diagnostics_t &diag) { directory_.check_layout(core, diag); mailbox_.check_layout(core, diag); }
     MailboxOps &mailbox() { return mailbox_; }
     void telemetry_only() { live_ = true; }
+    static bool clock_window_free(gmr_t *registry);
+    comm_panel_clock_t panel_clock() const { return clock_; }
     void stop_live();
     size_t on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint8_t *frame,
                     size_t length, uint8_t *response, size_t capacity);
 
 private:
+    bool accept_clock(uint64_t now_ms, const uint16_t *words);
+    comm_panel_clock_t clock_{}, candidate_{};
+    uint16_t clock_seq_ = 0, candidate_seq_ = 0;
     uint8_t energy_v2(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint16_t *words);
     uint8_t write_registers(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, uint16_t address,
                             const uint16_t *values, int count);

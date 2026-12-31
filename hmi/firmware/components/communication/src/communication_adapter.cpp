@@ -206,6 +206,7 @@ comm_error_t CommunicationAdapter::start_live_rtu(const comm_config_t &config, u
     if (config.transport != COMM_TRANSPORT_MODBUS_RTU || !config.mapping ||
         config.mapping->rtu_bank_base != 1000 || s.rtu_dir_base >= 0 || s.rtu_mbox_base >= 0 ||
         s.named_prefix[0] || s.manifest.installed) return COMM_ERR_SETTING;
+    if (config.registry && !detail::RtuBackend::clock_window_free(config.registry)) return COMM_ERR_LAYOUT;
     const comm_error_t result = start(config, now_ms);
     if (result == COMM_OK) {
         s.rtu.telemetry_only();
@@ -253,6 +254,8 @@ void CommunicationAdapter::snapshot(uint64_t now_ms, comm_live_data_t *out)
 {
     if (!out) return;
     impl_->core.snapshot(now_ms, out);
+    if (impl_->running && impl_->config.transport == COMM_TRANSPORT_MODBUS_RTU)
+        out->panel_clock = impl_->rtu.panel_clock();
 }
 
 comm_diagnostics_t CommunicationAdapter::diagnostics(uint64_t now_ms) const

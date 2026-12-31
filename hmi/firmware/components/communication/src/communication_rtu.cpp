@@ -10,6 +10,7 @@ namespace {
 enum { kFcReadHolding = 3, kFcReadInput = 4, kFcWriteSingle = 6, kFcWriteMultiple = 16 };
 enum { kIllegalFunction = 1, kIllegalAddress = 2, kIllegalValue = 3, kServerFailure = 4 };
 enum { kMaxWriteRegs = COMM_MAX_BANK_REGS };
+enum { kClockBase = 100, kClockWords = 8 };
 
 uint16_t be16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
 
@@ -77,11 +78,65 @@ uint16_t modbus_crc16(const uint8_t *data, size_t length)
 
 void RtuBackend::stop_live()
 {
+    clock_ = candidate_ = {};
+    clock_seq_ = candidate_seq_ = 0;
 #if HMI_WATER_LIVE
     if (live_) gmr_water_disconnect();
     water_ = {};
 #endif
     live_ = false;
+}
+
+bool RtuBackend::clock_window_free(gmr_t *registry)
+{
+    for (uint16_t address = kClockBase; address < kClockBase + kClockWords; ++address) {
+        gmr_handle_t handle;
+        uint16_t offset;
+        if (gmr_find_by_modbus(registry, GMR_SYSTEM, GMR_ACCESS_READ, address, &handle,
+                               &offset, nullptr, nullptr) != GMR_NOT_FOUND)
+            return false;
+    }
+    return true;
+}
+
+bool RtuBackend::accept_clock(uint64_t now_ms, const uint16_t *w)
+{
+    constexpr int64_t tolerance_ms = 2000;
+    constexpr uint64_t restart_ms = 90000;
+    const uint16_t seq = w[1];
+    if (w[0] != 1 || !seq || w[2] != 1 || w[5] > 999 || w[6] > 2000 || w[7] != seq) return false;
+    const uint32_t seconds = ((uint32_t)w[3] << 16) | w[4];
+    const int64_t utc = (int64_t)seconds * 1000 + w[5] + w[6];
+    if (seconds < 1704067200u || utc >= 4102444800000LL) return false; // 2024..2099 UTC
+    comm_panel_clock_t next{now_ms, utc, 0};
+    if (clock_seq_) {
+        const int64_t expected = comm_panel_utc_ms(clock_, now_ms);
+        if (!expected || utc <= clock_.utc_ms) return false;
+        const auto newer = [seq](uint16_t prev) { return seq != prev && (uint16_t)(seq - prev) < 0x8000; };
+        if (now_ms - clock_.received_ms < restart_ms && !newer(clock_seq_)) return false;
+        const int64_t delta = utc - expected;
+        if (delta < -tolerance_ms || delta > tolerance_ms) {
+            // A large step needs two independent, consistent samples. An isolated
+            // jump leaves the visible clock running from its previous anchor.
+            const int64_t prediction = comm_panel_utc_ms(candidate_, now_ms);
+            const bool recent = prediction && now_ms - candidate_.received_ms <= restart_ms;
+            if (recent && (!newer(candidate_seq_) || now_ms - candidate_.received_ms < 1000))
+                return false;
+            const int64_t difference = utc - prediction;
+            if (!recent || utc <= candidate_.utc_ms ||
+                difference < -tolerance_ms || difference > tolerance_ms) {
+                candidate_ = next;
+                candidate_seq_ = seq;
+                return false;
+            }
+        } else if (delta < 0) {
+            next.hold_ms = (uint16_t)-delta;
+        }
+    }
+    clock_ = next;
+    clock_seq_ = seq;
+    candidate_ = {};
+    return true;
 }
 
 void RtuBackend::init(const comm_mapping_t *mapping, int32_t dir_base, uint32_t capacity, int32_t mailbox_base,
@@ -260,6 +315,17 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
         for (int i = 0; i < count; i++) values[i] = be16(f + 7 + 2 * i);
     } else {
         return exception(resp, slave, fc, kIllegalFunction, diag);
+    }
+    if (live_ && address >= kClockBase && address < kClockBase + kClockWords) {
+        if (fc != kFcWriteMultiple || address != kClockBase || count != kClockWords)
+            return exception(resp, slave, fc, kIllegalAddress, diag);
+        if (!accept_clock(now_ms, values)) {
+            diag.rtu_write_rejected++;
+            return exception(resp, slave, fc, kIllegalValue, diag);
+        }
+        diag.rtu_frames_ok++;
+        memcpy(resp, f, 6);
+        return seal(resp, 6);
     }
     if(address>=GMR_CABINET_VIEW && address<GMR_CABINET_FEEDBACK+GMR_CABINET_WORDS &&
        gmr_cabinet_bound(core.registry())){

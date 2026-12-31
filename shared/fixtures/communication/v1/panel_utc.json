@@ -1,0 +1,8 @@
+{
+  "contract": "smarthome.hmi.panel_utc/1",
+  "address": 100,
+  "sequence": 23,
+  "sample_utc": "2027-01-01T12:00:00.125+00:00",
+  "age_ms": 0,
+  "words": [1, 23, 1, 27447, 38208, 125, 0, 23]
+}

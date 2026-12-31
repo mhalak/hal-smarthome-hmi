@@ -28,6 +28,22 @@
           "last": 5
         },
         {
+          "id": "panel_utc",
+          "first": 100,
+          "fc": "FC16",
+          "status": "specified",
+          "fields": [
+            {"address": 100, "name": "hmi.utc.version", "type": "u16", "note": "Panel display and history clock v1. One FC16 write."},
+            {"address": 101, "name": "hmi.utc.sequence_begin", "type": "u16", "note": "Non-zero serial number."},
+            {"address": 102, "name": "hmi.utc.trusted", "type": "u16", "note": "Exactly 1 when the controller has synchronized UTC."},
+            {"address": 103, "name": "hmi.utc.unix_s", "type": "u32", "unit": "s", "decimals": 0, "note": "UTC at sampling, 2024 through 2099."},
+            {"address": 105, "name": "hmi.utc.millis", "type": "u16", "unit": "ms", "decimals": 0, "note": "Fraction of the sampled second, 0 to 999."},
+            {"address": 106, "name": "hmi.utc.age_ms", "type": "u16", "unit": "ms", "decimals": 0, "note": "Elapsed since sampling at send time, 0 to 2000."},
+            {"address": 107, "name": "hmi.utc.sequence_commit", "type": "u16", "note": "Repeat sequence_begin."}
+          ],
+          "last": 107
+        },
+        {
           "id": "manifest_request",
           "first": 900,
           "fc": "FC16",
