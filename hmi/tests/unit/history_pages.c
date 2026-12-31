@@ -10,7 +10,7 @@ typedef struct { char key[16]; uint8_t bytes[512]; size_t size; } value_t;
 static value_t kv[200],checkpoint[200];
 static size_t used,writes,traffic,cut,pauses;
 static void pause_write(void){pauses++;}
-static bool after,unavailable;
+static bool after,unavailable,malformed_legacy;
 static uint8_t old[SIZE],next[SIZE],got[SIZE],legacy[SIZE];
 static size_t legacy_size;
 static energy_history_t samples;
@@ -28,8 +28,10 @@ static hmi_storage_result_t get(void *ctx,const char *ns,const char *key,uint8_t
     if(unavailable)return HMI_STORAGE_UNAVAILABLE;
     const value_t *v=find(key);
     if(!strcmp(key,"chart")){
+        if(malformed_legacy)return HMI_STORAGE_BAD_RECORD;
         if(!legacy_size)return HMI_STORAGE_NOT_FOUND;
-        assert(legacy_size<=cap);
+        if(legacy_size>cap){*n=legacy_size;return HMI_STORAGE_BUFFER_TOO_SMALL;}
+        assert(legacy_size<=sizeof legacy);
         memcpy(out,legacy,legacy_size);
         *n=legacy_size;
         return HMI_STORAGE_OK;
@@ -81,6 +83,9 @@ int main(void)
 {
     size_t n=0;
     assert(history_pages_load(&port,got,SIZE,&n,&base)==HMI_STORAGE_NOT_FOUND);
+    malformed_legacy=true;
+    assert(history_pages_load(&port,got,SIZE,&n,&base)==HMI_STORAGE_BAD_RECORD);
+    malformed_legacy=false;
     encode(old,2300);
     assert(history_pages_save(&port,old,0,base,NULL)==HMI_STORAGE_BAD_ARGUMENT);
     assert(history_pages_save(&port,old,HISTORY_RECORD_CAP+1,base,NULL)==HMI_STORAGE_BAD_ARGUMENT);
@@ -129,6 +134,23 @@ int main(void)
     assert(history_pages_save(&port,next,SIZE,base,NULL)==HMI_STORAGE_OK);
     check(next);
     assert(!memcmp(old,legacy,SIZE));
+    /* A damaged or missing rollback key must not hide a valid paged chart.
+     * Preserve its fingerprint across another save and a later recovery. */
+    const uint32_t previous_base=base;
+    malformed_legacy=true;
+    check(next);
+    assert(base==previous_base);
+    malformed_legacy=false;
+    legacy_size=HISTORY_RECORD_CAP+1;
+    check(next);
+    legacy_size=0;
+    check(next);
+    assert(base==previous_base);
+    encode(next,2313);
+    assert(history_pages_save(&port,next,SIZE,base,NULL)==HMI_STORAGE_OK);
+    legacy_size=SIZE;
+    check(next);
+    assert(history_pages_load(&port,got,SIZE-1,&n,&base)==HMI_STORAGE_BUFFER_TOO_SMALL);
     /* More than one full day, real trailer changes and wrap on both banks. */
     for(unsigned i=1;i<=104;i++){
         events.count=1;

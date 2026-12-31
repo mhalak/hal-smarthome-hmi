@@ -135,9 +135,11 @@ including offline intervals. Flash garbage collection can still cause stalls.
 
 An older firmware sees only its original `energy/chart` record, if present.
 The new writer leaves this key untouched. On re-upgrade, a changed legacy
-record takes precedence over pages based on the earlier snapshot. Test
-rollback with synthetic readings. Check missing samples, signed grid power,
-zero consumption and offline intervals before and after a reboot.
+record takes precedence over pages based on the earlier snapshot. A missing
+legacy key or one with an invalid NVS type or oversized blob does not hide
+a valid paged chart. Transient storage errors still trigger the boot retry.
+Test rollback with synthetic readings. Check missing samples, signed grid
+power, zero consumption and offline intervals before and after a reboot.
 
 Hardware check (Codex): let the chart fill for at least 20 minutes after
 the log line `Chart history on UTC`, then reset the board and confirm the

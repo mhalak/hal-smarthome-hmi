@@ -58,16 +58,25 @@ static inline hmi_storage_result_t history_pages_load(const hmi_storage_port_t *
     /* Keep chart intact for rollback. If old firmware has since replaced it,
      * ignore pages based on the previous legacy record. */
     size_t old_size=0;
-    const hmi_storage_result_t old=hmi_storage_read(port,"energy","chart",out,cap,&old_size);
-    if(old!=HMI_STORAGE_OK&&old!=HMI_STORAGE_NOT_FOUND)return old;
-    *legacy=history_tag(out,old_size);
+    hmi_storage_result_t old=hmi_storage_read(port,"energy","chart",out,cap,&old_size);
+    if(old==HMI_STORAGE_BUFFER_TOO_SMALL&&old_size>HISTORY_RECORD_CAP)old=HMI_STORAGE_BAD_RECORD;
+    if(old!=HMI_STORAGE_OK&&old!=HMI_STORAGE_NOT_FOUND&&old!=HMI_STORAGE_BAD_RECORD)return old;
+    *legacy=history_tag(out,old==HMI_STORAGE_OK?old_size:0);
     history_index_t idx;
     hmi_storage_result_t r=history_index_read(port,&idx);
-    if(r==HMI_STORAGE_NOT_FOUND||(r==HMI_STORAGE_OK&&history_u32(idx.bytes+8)!=*legacy)){
-        *size=old_size;
+    if(r==HMI_STORAGE_NOT_FOUND){
+        if(old==HMI_STORAGE_OK)*size=old_size;
         return old;
     }
     if(r!=HMI_STORAGE_OK)return r;
+    /* A missing or malformed rollback key cannot supersede committed pages.
+     * Keep its previous tag in case the same legacy record becomes readable. */
+    const uint32_t previous=history_u32(idx.bytes+8);
+    if(old==HMI_STORAGE_OK&&previous!=*legacy){
+        *size=old_size;
+        return old;
+    }
+    *legacy=previous;
     const size_t total=history_u32(idx.bytes+4);
     if(total>cap)return HMI_STORAGE_BUFFER_TOO_SMALL;
     for(size_t pos=0;pos<total;pos+=HISTORY_PAGE_BYTES){
