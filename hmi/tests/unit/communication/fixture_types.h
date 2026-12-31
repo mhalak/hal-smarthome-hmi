@@ -11,7 +11,13 @@ struct FxEntry {
 struct FxFixture { const char *name; uint32_t heartbeat_timeout_ms; int entry_count; const FxEntry *entries; };
 extern const FxFixture fx_fixtures[];
 extern const int FX_FIXTURE_COUNT;
-struct FxEnergyBank { uint16_t words[30]; double expected[15]; };
+struct FxEnergyBank {
+    uint16_t words[30];
+    double expected[15];
+    uint16_t extended[122];
+    size_t size;
+    uint8_t payload[2048];
+};
 extern const FxEnergyBank fx_energy[];
 extern const int FX_ENERGY_COUNT;
 const comm_mapping_t *fx_mapping();

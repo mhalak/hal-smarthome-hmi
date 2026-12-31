@@ -39,7 +39,10 @@ struct Extra {
     gmr_quality_t staged_quality;
     gmr_value_t staged_value;
 };
-enum { kMaxExtras = 16 };
+constexpr int kMaxExtras = 16;
+
+/* Energy RTU v2 is opt-in. Unlike a legacy bank, it is always one FC16. */
+enum { kEnergyV2Base = 1000, kEnergyV2Words = 122, kEnergyV2Commit = kEnergyV2Words - 1 };
 
 class Core {
 public:
@@ -77,7 +80,7 @@ public:
     /* Writes everything staged (and any held report a heartbeat released) as ONE registry batch.
      * False when the registry refused it: nothing changed there, staged reports are dropped, held
      * ones are kept, and the failure is counted. */
-    bool flush(uint64_t now_ms);
+    bool flush(uint64_t now_ms, bool commit_heartbeat = false);
     /* A heartbeat that proved the source is alive. */
     void heartbeat(uint64_t now_ms);
     /* The source or its session is gone: nothing reported so far is fresh any more. */

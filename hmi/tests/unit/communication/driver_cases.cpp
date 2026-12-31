@@ -46,6 +46,11 @@ static void settings() {
     smarthome::CommunicationAdapter a;
     CHECK(a.start(withreg(st.config), 0) == COMM_OK);          // the loaded config is directly usable
     a.stop(0);
+    CHECK(st.mapping.rtu_commit_offset == 29);
+    const Kv extended[] = {{"rtu_slave","17"},{"rtu_base","1000"},{"rtu_baud","19200"},{"rtu_par","even"},{"rtu_energy_v","2"}};
+    CHECK(load(&st, extended) == COMM_OK && st.mapping.rtu_commit_offset == 121);
+    const Kv unknown[] = {{"rtu_slave","17"},{"rtu_base","1000"},{"rtu_baud","19200"},{"rtu_par","even"},{"rtu_energy_v","3"}};
+    CHECK(load(&st, unknown) == COMM_ERR_SETTING);
 
     // Each missing RTU assignment keeps the transport disabled.
     const Kv no_slave[] = {{"rtu_base", "100"}, {"rtu_baud", "9600"}, {"rtu_par", "none"}};
