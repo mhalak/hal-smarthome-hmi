@@ -32,6 +32,7 @@ typedef struct {
 } comm_manifest_owner_t;
 comm_error_t comm_service_prepare_manifest(const comm_manifest_owner_t *owner);
 bool comm_service_running(void);
+bool comm_service_rtu_pins_ready(const int *reserved,size_t count);
 /* Live firmware: asynchronous station scan. Poll with start=false for the result.
  * -2 indicates running, -1 failure, and nonnegative values are SSID counts. */
 bool comm_service_wifi_connected(void);

@@ -1,5 +1,29 @@
 # Live MQTT commissioning for Energy and Water
 
+## Manual source switch
+
+Open **Settings → Communication → Modbus**. Leave **Use Modbus RTU** off
+for MQTT. To use the serial link, commission the RS485 pins in the build
+and enter the panel address (1–247), baud rate and parity. Choose
+**Apply source** and restart the panel. **Test Connection** on the
+Modbus tab checks the active Energy heartbeat without transmitting a request.
+The selector refuses to enable RTU when the board pins are missing or reserved.
+
+The separate eight-byte `comm/live_link` record contains the HTR1 tag,
+RTU selection (0 or 1), slave ID, baud index and parity index. Baud indices
+0–7 select 1200, 2400, 4800, 9600, 19200, 38400, 57600 and 115200. Parity
+indices 0–2 select none, even and odd. The existing MQTT configuration and
+credentials stay intact. A missing selector keeps the previous MQTT startup
+path. A malformed record prevents communication until recovered.
+
+RTU uses Energy at 1000, the existing Cabinet view and feedback, and
+[Water telemetry](../architecture/water-update-contract.md#live-rtu-input).
+It does not start Wi-Fi, MQTT, mapped register operations, a manifest
+mailbox or command handlers. Switching back to MQTT is manual and requires
+another restart. The RTU selection does not provide network time or motion.
+
+## MQTT setup
+
 The CI live variant runs the real telemetry adapter, not the development
 simulator. The device accepts MQTT without a named management prefix. Configure
 broker-side authorization for live telemetry: grant a dedicated subscriber read

@@ -224,6 +224,52 @@
             {"address": 3216, "name": "water.softener.sequence_commit", "type": "u16"}
           ],
           "last": 3216
+        },
+        {
+          "id": "details",
+          "first": 3300,
+          "fc": "FC16",
+          "status": "proposal",
+          "fields": [
+            {"address": 3300, "name": "water.details.sequence_begin", "type": "u16"},
+            {"address": 3301, "name": "water.details.validity_bitmask", "type": "u16"},
+            {"address": 3302, "name": "water.details.filter1_model", "type": "bytes16", "validity_bit": 0},
+            {"address": 3310, "name": "water.details.filter1_due_date", "type": "bytes10", "validity_bit": 1},
+            {"address": 3315, "name": "water.details.filter1_capacity_l", "type": "u32", "validity_bit": 2},
+            {"address": 3317, "name": "water.details.filter1_lifetime_days", "type": "u16", "validity_bit": 3},
+            {"address": 3318, "name": "water.details.filter1_price_cents", "type": "u32", "validity_bit": 4},
+            {"address": 3320, "name": "water.details.filter2_model", "type": "bytes16", "validity_bit": 5},
+            {"address": 3328, "name": "water.details.filter2_due_date", "type": "bytes10", "validity_bit": 6},
+            {"address": 3333, "name": "water.details.filter2_capacity_l", "type": "u32", "validity_bit": 7},
+            {"address": 3335, "name": "water.details.filter2_lifetime_days", "type": "u16", "validity_bit": 8},
+            {"address": 3336, "name": "water.details.filter2_price_cents", "type": "u32", "validity_bit": 9},
+            {"address": 3338, "name": "water.details.filter3_model", "type": "bytes16", "validity_bit": 10},
+            {"address": 3346, "name": "water.details.filter3_due_date", "type": "bytes10", "validity_bit": 11},
+            {"address": 3351, "name": "water.details.filter3_capacity_l", "type": "u32", "validity_bit": 12},
+            {"address": 3353, "name": "water.details.filter3_lifetime_days", "type": "u16", "validity_bit": 13},
+            {"address": 3354, "name": "water.details.filter3_price_cents", "type": "u32", "validity_bit": 14},
+            {"address": 3356, "name": "water.details.softener_state", "type": "u16", "validity_bit": 15},
+            {"address": 3357, "name": "water.details.sequence_commit", "type": "u16"}
+          ],
+          "last": 3357
+        },
+        {
+          "id": "maintenance",
+          "first": 3400,
+          "fc": "FC16",
+          "status": "proposal",
+          "fields": [
+            {"address": 3400, "name": "water.maintenance.sequence_begin", "type": "u16"},
+            {"address": 3401, "name": "water.maintenance.validity_bitmask", "type": "u16"},
+            {"address": 3402, "name": "water.maintenance.row_1", "type": "bytes14", "validity_bit": 0},
+            {"address": 3409, "name": "water.maintenance.row_2", "type": "bytes14", "validity_bit": 1},
+            {"address": 3416, "name": "water.maintenance.row_3", "type": "bytes14", "validity_bit": 2},
+            {"address": 3423, "name": "water.maintenance.row_4", "type": "bytes14", "validity_bit": 3},
+            {"address": 3430, "name": "water.maintenance.row_5", "type": "bytes14", "validity_bit": 4},
+            {"address": 3437, "name": "water.maintenance.row_6", "type": "bytes14", "validity_bit": 5},
+            {"address": 3444, "name": "water.maintenance.sequence_commit", "type": "u16"}
+          ],
+          "last": 3444
         }
       ]
     },

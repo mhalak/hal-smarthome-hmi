@@ -632,6 +632,11 @@ void water_overview_snapshot(const gmr_water_t *w)
     }
     product_service_log_t history={0};
     if(live && service_port)service_port->poll(1,&history);
+    else if(live && w->history.valid && w->history.count<=6){
+        history.valid=true;
+        history.count=w->history.count;
+        memcpy(history.rows,w->history.rows,sizeof history.rows);
+    }
 #ifdef HMI_WATER_FIRST_STAMP
     if(live)apply_first_reading(&data,&history);
 #endif
@@ -1391,7 +1396,7 @@ static void render_overview(const water_display_data_t *d,const product_service_
     if(history_snapshot.valid){
         for(unsigned i=0;i<history_snapshot.count && i<6;i++)history_row(history_snapshot.rows[i]);
         if(!history_snapshot.count)
-            line(log_list,history_snapshot.mask?"No service records":"Log unavailable",MUTED);
+            line(log_list,(!service_port || history_snapshot.mask)?"No service records":"Log unavailable",MUTED);
     }else if(!d->services||!d->service_count)
         line(log_list,service_port?"Log unavailable":"No service records",MUTED);
     else for(size_t i=0;i<d->service_count;i++){

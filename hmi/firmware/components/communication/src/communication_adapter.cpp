@@ -194,9 +194,27 @@ comm_error_t CommunicationAdapter::start(const comm_config_t &config, uint64_t n
     return COMM_OK;
 }
 
+comm_error_t CommunicationAdapter::start_live_rtu(const comm_config_t &config, uint64_t now_ms)
+{
+    Impl &s = *impl_;
+    if (config.transport != COMM_TRANSPORT_MODBUS_RTU || !config.mapping ||
+        config.mapping->rtu_bank_base != 1000 || s.rtu_dir_base >= 0 || s.rtu_mbox_base >= 0 ||
+        s.named_prefix[0] || s.manifest.installed) return COMM_ERR_SETTING;
+    const comm_error_t result = start(config, now_ms);
+    if (result == COMM_OK) {
+        s.rtu.telemetry_only();
+#if HMI_WATER_LIVE
+        // A previous MQTT sample, including its permissions, cannot seed RTU.
+        gmr_water_store(nullptr, now_ms);
+#endif
+    }
+    return result;
+}
+
 bool CommunicationAdapter::stop(uint64_t now_ms)
 {
     Impl &s = *impl_;
+    if (s.running && s.config.transport == COMM_TRANSPORT_MODBUS_RTU) s.rtu.stop_live();
     s.running = false;
     if (s.manifest.owner) s.manifest.wire.stage().revoke(s.manifest.owner);   /* an open apply is recorded, never acknowledged */
     s.manifest.fence++;
@@ -398,6 +416,10 @@ comm_error_t comm_adapter_start_live_mqtt(const comm_config_t *config, uint64_t 
 {
     if (!config) return COMM_ERR_NO_MAPPING;
     return instance().start(*config, now_ms, true);
+}
+comm_error_t comm_adapter_start_live_rtu(const comm_config_t *config, uint64_t now_ms)
+{
+    return config ? instance().start_live_rtu(*config, now_ms) : COMM_ERR_NO_MAPPING;
 }
 bool comm_adapter_stop(uint64_t now_ms) { return instance().stop(now_ms); }
 void comm_adapter_tick(uint64_t now_ms) { instance().tick(now_ms); }

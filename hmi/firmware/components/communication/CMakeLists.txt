@@ -7,7 +7,7 @@ idf_component_register(
          "src/communication_wire.cpp" "src/communication_energy_update.cpp"
          "src/communication_mqtt.cpp" "src/communication_mqtt_session.cpp" "src/communication_rtu.cpp" "src/communication_rtu_mapped.cpp" "src/communication_rtu_directory.cpp" "src/communication_rtu_mailbox.cpp" "src/communication_mqtt_named.cpp" "src/communication_manifest_stage.cpp" "src/communication_manifest_wire.cpp"
          "src/communication_rtu_framer.cpp" "src/communication_settings.cpp"
-         "src/communication_uart.cpp"
+         "src/communication_uart.cpp" "src/communication_water_rtu.cpp"
          "src/gateway_relay.c" "esp/comm_service.c" "esp/comm_mqtt_driver.c"
     INCLUDE_DIRS "include"
     REQUIRES gmr

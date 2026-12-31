@@ -30,6 +30,15 @@ uint16_t modbus_crc16(const uint8_t *data, size_t length)
     return crc;
 }
 
+void RtuBackend::stop_live()
+{
+#if HMI_WATER_LIVE
+    if (live_) gmr_water_disconnect();
+    water_ = {};
+#endif
+    live_ = false;
+}
+
 void RtuBackend::init(const comm_mapping_t *mapping, int32_t dir_base, uint32_t capacity, int32_t mailbox_base,
                       const MailboxHost *mailbox_host)
 {
@@ -153,6 +162,7 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
             diag.rtu_mapped_reads++;
             return seal(resp,3u+2u*count);
         }
+        if (live_) return exception(resp, slave, fc, kIllegalAddress, diag);
         if (directory_.touches(address, count))             /* read-only registry directory (#71) */
             return directory_.read(core, diag, now_ms, slave, fc, address, count, resp, cap);
         if (mailbox_.touches(address, count))               /* manifest mailbox reply window (#22): default deny */
@@ -191,6 +201,20 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
         memcpy(resp,f,6);
         return seal(resp,6);
     }
+#if HMI_WATER_LIVE
+    if (live_ && address >= 3000 && address < 4000) {
+        const uint8_t err = fc == kFcWriteMultiple ? water_.accept(now_ms, address, values, count)
+                                                   : (uint8_t)kIllegalAddress;
+        if (err) {
+            diag.updates_rejected++;
+            return exception(resp, slave, fc, err, diag);
+        }
+        diag.rtu_frames_ok++;
+        diag.updates_accepted++;
+        memcpy(resp, f, 6);
+        return seal(resp, 6);
+    }
+#endif
     if (directory_.touches(address, count)) {                /* the directory window is never writable */
         diag.rtu_access_denied++;
         return exception(resp, slave, fc, kIllegalAddress, diag);
@@ -208,6 +232,7 @@ size_t RtuBackend::on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_m
         return exception(resp, slave, fc, kIllegalAddress, diag);
     }
     if (!inside) {
+        if (live_) return exception(resp, slave, fc, kIllegalAddress, diag);
         diag.rtu_frames_ok++;
         const size_t refused = mapped_.write(core, diag, now_ms, slave, fc, address, values, count, resp, cap);
         if (refused) return refused;

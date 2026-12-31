@@ -52,7 +52,7 @@ static uint64_t now_ms(void) { return (uint64_t)(esp_timer_get_time() / 1000); }
 static void tick_cb(void *arg)
 {
     (void)arg;
-    comm_mqtt_driver_tick();
+    if(s_settings.config.transport==COMM_TRANSPORT_MQTT)comm_mqtt_driver_tick();
     if (xSemaphoreTake(s_lock, pdMS_TO_TICKS(50)) != pdTRUE) return;   /* busy: the next tick follows */
     comm_adapter_tick(now_ms());
     xSemaphoreGive(s_lock);
@@ -258,16 +258,27 @@ static void uart_remove_op(void *ctx, int port)
     uart_driver_delete((uart_port_t)port);
 }
 
-static comm_error_t start_rtu(const int *reserved, size_t reserved_count)
+static comm_uart_params_t rtu_pins(void)
 {
-    const comm_uart_params_t params = {
+    return (comm_uart_params_t){
         .port = CONFIG_HMI_COMM_UART_PORT,
         .tx = CONFIG_HMI_COMM_UART_TX,
         .rx = CONFIG_HMI_COMM_UART_RX,
         .de = CONFIG_HMI_COMM_UART_DE,
-        .baud = s_settings.rtu_baud,
-        .parity = s_settings.rtu_parity,
     };
+}
+
+bool comm_service_rtu_pins_ready(const int *reserved,size_t count)
+{
+    const comm_uart_params_t pins=rtu_pins();
+    return comm_uart_validate_pins(&pins,reserved,count,COMM_CONSOLE_UART)==COMM_OK;
+}
+
+static comm_error_t start_rtu(const int *reserved, size_t reserved_count)
+{
+    comm_uart_params_t params=rtu_pins();
+    params.baud=s_settings.rtu_baud;
+    params.parity=s_settings.rtu_parity;
     const comm_uart_ops_t ops = {NULL, uart_is_installed_op, uart_install_op, uart_configure_op, uart_remove_op};
     /* Validates pins and ownership before the first driver call; deletes only what it installed. */
     comm_error_t err = comm_uart_open(&ops, &params, reserved, reserved_count, COMM_CONSOLE_UART);
@@ -304,7 +315,7 @@ static comm_error_t start_service(const int *reserved_gpios,size_t reserved_coun
 #endif
     comm_error_t err;
 #if defined(CONFIG_HMI_LIVE_TELEMETRY_ONLY) || defined(CONFIG_HMI_GATEWAY_VALVE)
-    err = source ? comm_settings_load_live_mqtt(&s_settings,source,context) : load_settings();
+    err = source ? comm_settings_load_live(&s_settings,source,context) : load_settings();
 #else
     err = s_manifest_prepared ? COMM_OK :
         source ? comm_settings_load(&s_settings,source,context) : load_settings();
@@ -339,7 +350,9 @@ static comm_error_t start_service(const int *reserved_gpios,size_t reserved_coun
     }
     if (err == COMM_OK) {
 #if defined(CONFIG_HMI_LIVE_TELEMETRY_ONLY) || defined(CONFIG_HMI_GATEWAY_VALVE)
-        err = comm_adapter_start_live_mqtt(&s_settings.config, now_ms());
+        err = s_settings.config.transport == COMM_TRANSPORT_MODBUS_RTU ?
+            comm_adapter_start_live_rtu(&s_settings.config, now_ms()) :
+            comm_adapter_start_live_mqtt(&s_settings.config, now_ms());
 #else
         err = comm_adapter_start(&s_settings.config, now_ms());
 #endif

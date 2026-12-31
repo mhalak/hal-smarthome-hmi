@@ -30,7 +30,7 @@ class DiagnosticsTests(unittest.TestCase):
         self.assertIn("out->wifi_rssi=s_wifi_ready?s_rssi:0",driver)
         self.assertIn("status.wifi_rssi=counters.wifi_rssi",manager)
         self.assertIn("status.wifi_ready=counters.wifi_ready",manager)
-        self.assertIn("status.mqtt_connected=counters.connected",manager)
+        self.assertIn("status.mqtt_connected=counters.transport==COMM_TRANSPORT_MQTT && counters.connected",manager)
         self.assertIn("diagnostics_connectivity(diagnostics_global()",gui)
         self.assertIn(".connectivity = &connectivity[page]",gui)
         self.assertIn("hmi_view_header_set_connectivity(&connectivity[i], level, link.mqtt)",gui)

@@ -129,6 +129,8 @@ int main(int argc, char **argv) {
     failures += run_manifest_ingress_cases(m);
     failures += run_rtu_mailbox_cases(m);
     failures += run_energy_live_cases(m);
+    extern int run_water_rtu_cases();
+    failures += run_water_rtu_cases();
     if (failures) { std::fprintf(stderr, "%d failure(s)\n", failures); return 1; }
     std::printf("communication adapter: %d fixtures x 2 transports + hand cases passed\n", FX_FIXTURE_COUNT);
     return 0;

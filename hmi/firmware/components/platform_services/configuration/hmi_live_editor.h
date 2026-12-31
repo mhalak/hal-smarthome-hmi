@@ -65,6 +65,10 @@ typedef hmi_live_test_result_t (*hmi_live_test_fn)(hmi_live_test_t);
 void hmi_live_editor_bind_test(hmi_live_test_fn test);
 hmi_live_test_result_t hmi_live_editor_test(hmi_live_test_t connection);
 void hmi_live_editor_cancel(void);
+hmi_live_config_status_t hmi_live_editor_link(hmi_live_link_t *link);
+void hmi_live_editor_bind_rtu(bool available);
+bool hmi_live_editor_rtu_available(void);
+hmi_record_outcome_t hmi_live_editor_apply_link(const hmi_live_link_t *previous,const hmi_live_link_t *next);
 #ifdef __cplusplus
 }
 #endif

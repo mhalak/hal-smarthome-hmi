@@ -104,6 +104,10 @@ int main(void)
     click("Cancel / Back");
     assert(find_label(lv_screen_active(), "44 s"));
     click("Communication");
+    click("Modbus");
+    assert(find_label(lv_screen_active(), "Use Modbus RTU"));
+    assert(find_label(lv_screen_active(), "Apply source"));
+    click("Wi-Fi");
     click("Scan Wi-Fi networks");
     settings_view_dismiss(); /* MANUAL timeout */
     assert(!settings_view_is_open());

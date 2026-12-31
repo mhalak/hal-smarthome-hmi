@@ -73,6 +73,8 @@ typedef struct {
 comm_error_t comm_settings_load(comm_settings_t *out, comm_kv_get_fn get, void *ctx);
 /* Live telemetry: the broker, and at most the one energy update topic (none = no data yet). */
 comm_error_t comm_settings_load_live_mqtt(comm_settings_t *out, comm_kv_get_fn get, void *ctx);
+/* Explicitly selected live source. No implicit transport or management ingress. */
+comm_error_t comm_settings_load_live(comm_settings_t *out, comm_kv_get_fn get, void *ctx);
 
 /* The MQTT transport additionally needs a network assignment (SSID and broker URI):
  * COMM_OK, or COMM_ERR_NETWORK when it is missing. Checked by the driver before any radio use. */

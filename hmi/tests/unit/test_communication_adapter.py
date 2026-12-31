@@ -266,6 +266,7 @@ class CommunicationAdapterTests(unittest.TestCase):
                                                                TESTS / "manifest_ingress_cases.cpp",
                                                                TESTS / "rtu_mailbox_cases.cpp",
                                                                TESTS / "energy_live_cases.cpp",
+                                                               TESTS / "water_rtu_cases.cpp",
                                                                tmp / "parity_data.cpp",
                                                                tmp / "manifest_data.cpp",
                                                                tmp / "fixture_data.cpp")]

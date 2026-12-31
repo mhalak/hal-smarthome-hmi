@@ -29,6 +29,7 @@
 #include "communication_rtu_directory.h"
 #include "communication_rtu_mailbox.h"
 #include "communication_rtu_mapped.h"
+#include "communication_water_rtu.h"
 
 namespace smarthome {
 namespace detail {
@@ -41,6 +42,8 @@ public:
               const MailboxHost *mailbox_host = nullptr);
     void check_directory(Core &core, comm_diagnostics_t &diag) { directory_.check_layout(core, diag); mailbox_.check_layout(core, diag); }
     MailboxOps &mailbox() { return mailbox_; }
+    void telemetry_only() { live_ = true; }
+    void stop_live();
     size_t on_frame(Core &core, comm_diagnostics_t &diag, uint64_t now_ms, const uint8_t *frame,
                     size_t length, uint8_t *response, size_t capacity);
 
@@ -59,6 +62,10 @@ private:
     MappedOps mapped_;
     DirectoryOps directory_;
     MailboxOps mailbox_;
+    bool live_ = false;
+#if HMI_WATER_LIVE
+    WaterRtu water_;
+#endif
 };
 
 uint16_t modbus_crc16(const uint8_t *data, size_t length);

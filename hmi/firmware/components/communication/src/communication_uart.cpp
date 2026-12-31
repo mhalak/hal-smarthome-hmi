@@ -15,12 +15,10 @@ bool comm_gpio_reserved(int gpio, const int *board_reserved, size_t board_count)
     return false;
 }
 
-comm_error_t comm_uart_open(const comm_uart_ops_t *ops, const comm_uart_params_t *p,
-                            const int *board_reserved, size_t board_count, int console_port)
+comm_error_t comm_uart_validate_pins(const comm_uart_params_t *p,
+                                    const int *board_reserved, size_t board_count, int console_port)
 {
-    if (!ops || !p || !ops->is_installed || !ops->install || !ops->configure || !ops->remove)
-        return COMM_ERR_DRIVER;
-    if (p->tx < 0 || p->rx < 0 || p->de < 0 || p->baud == 0 || p->parity == COMM_PARITY_UNSET)
+    if (!p || p->tx < 0 || p->rx < 0 || p->de < 0)
         return COMM_ERR_UNASSIGNED_RTU;
     if (p->port < 0 || p->port > 2 || p->port == console_port) return COMM_ERR_SETTING;
     if (p->tx == p->rx || p->tx == p->de || p->rx == p->de) return COMM_ERR_SETTING;
@@ -29,6 +27,17 @@ comm_error_t comm_uart_open(const comm_uart_ops_t *ops, const comm_uart_params_t
         comm_gpio_reserved(p->de, board_reserved, board_count))
         return COMM_ERR_SETTING;
 
+    return COMM_OK;
+}
+
+comm_error_t comm_uart_open(const comm_uart_ops_t *ops, const comm_uart_params_t *p,
+                            const int *board_reserved, size_t board_count, int console_port)
+{
+    if (!ops || !p || !ops->is_installed || !ops->install || !ops->configure || !ops->remove)
+        return COMM_ERR_DRIVER;
+    if (p->baud == 0 || p->parity == COMM_PARITY_UNSET) return COMM_ERR_UNASSIGNED_RTU;
+    const auto pins=comm_uart_validate_pins(p,board_reserved,board_count,console_port);
+    if (pins!=COMM_OK) return pins;
     /* Ownership: never install over, reconfigure or delete a driver that is not ours. */
     if (ops->is_installed(ops->ctx, p->port)) return COMM_ERR_DRIVER;
     if (!ops->install(ops->ctx, p->port)) return COMM_ERR_DRIVER;

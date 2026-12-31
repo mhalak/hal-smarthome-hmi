@@ -105,6 +105,21 @@ static void settings() {
         {"mqtt_uri", "mqtt://192.168.1.25:1883"}};
     Store broker_store = {broker_only, sizeof broker_only / sizeof broker_only[0]};
     CHECK(comm_settings_load_live_mqtt(&st, get, &broker_store) == COMM_OK);
+    CHECK(comm_settings_load_live(&st, get, &broker_store) == COMM_OK);
+    CHECK(st.config.transport==COMM_TRANSPORT_MQTT);
+    static comm_settings_t serial;
+    const Kv selected[]={{"transport","modbus_rtu"},{"rtu_base","1000"},{"rtu_slave","17"},
+                         {"rtu_baud","19200"},{"rtu_par","even"},{"rtu_dir","3100"}};
+    Store link={selected,5};
+    CHECK(comm_settings_load_live_mqtt(&serial,get,&link)==COMM_ERR_SETTING);
+    CHECK(comm_settings_load_live(&serial,get,&link)==COMM_OK);
+    CHECK(serial.config.transport==COMM_TRANSPORT_MODBUS_RTU && !serial.net.wifi_ssid[0]);
+    link.count=6;
+    CHECK(comm_settings_load_live(&serial,get,&link)==COMM_ERR_SETTING);
+    link.count=4;
+    CHECK(comm_settings_load_live(&serial,get,&link)==COMM_ERR_UNASSIGNED_RTU);
+    link.count=0;
+    CHECK(comm_settings_load_live(&serial,get,&link)!=COMM_OK);
     CHECK(st.mapping.mqtt_heartbeat_topic == nullptr && st.mapping.mqtt_energy_topic == nullptr && st.signals[0].mqtt_topic == nullptr);
     CHECK(a.start(withreg(st.config), 0, true) == COMM_OK);
     a.stop(0);
