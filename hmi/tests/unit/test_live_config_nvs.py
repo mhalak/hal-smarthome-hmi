@@ -154,8 +154,8 @@ int main(void){
 """
 
 
-# Run the actual startup task up to its first wait. The GUI can still call
-# load during a backoff and must never block or see a partial record.
+# Run the actual startup task. Mode 6 continues through a save after a
+# transient boot failure. No lock or handle may survive a delay.
 WRITER_TEST = r"""
 #include "history_writer.h"
 #include "nvs.h"
@@ -166,6 +166,7 @@ WRITER_TEST = r"""
 static void (*worker)(void *);
 static const product_energy_history_port_t *port;
 static int locked, mode, mounts, delays, erases, handles, reads;
+static int notified, writes, commits, pauses;
 int xTaskCreate(void (*entry)(void *),const char *name,int stack,void *arg,int priority,TaskHandle_t *out){
     (void)name;(void)stack;(void)arg;(void)priority;
     worker=entry;*out=1;return pdPASS;
@@ -177,8 +178,13 @@ int xSemaphoreTake(SemaphoreHandle_t m,unsigned wait){
     locked=1;return pdTRUE;
 }
 int xSemaphoreGive(SemaphoreHandle_t m){assert(m==&locked&&locked);locked=0;return pdTRUE;}
-void xTaskNotifyGive(TaskHandle_t task){(void)task;assert(0);}
+void xTaskNotifyGive(TaskHandle_t task){assert(mode==6&&task==1&&!locked);notified++;}
 void vTaskDelay(unsigned ticks){
+    if(notified){
+        assert(!locked&&!handles&&commits==1&&ticks>=30);
+        pauses++;
+        return;
+    }
     uint8_t out[4];size_t n=0;
     assert(!locked&&!handles&&++delays<=2);
     assert(ticks==(delays==1?1000u:4000u));
@@ -188,15 +194,30 @@ unsigned ulTaskNotifyTake(int clear,unsigned wait){
     assert(clear&&wait==portMAX_DELAY&&!locked&&!handles);
     uint8_t out[4];size_t n=0;
     const product_history_load_t status=port->load(NULL,out,sizeof out,&n);
+    if(mode==6){
+        assert(status==PRODUCT_HISTORY_NONE&&delays==2&&!erases);
+        if(!notified){
+            uint8_t bytes[4]={1,2,3,4};
+            port->save(NULL,bytes,sizeof bytes);
+            memset(bytes,0,sizeof bytes);
+            assert(notified==1);
+            return 1;
+        }
+        assert(reads==4&&writes==2&&commits==2&&pauses==1);
+        exit(0);
+    }
     if(mode<=2)assert(status==PRODUCT_HISTORY_LOADED&&n==4&&!memcmp(out,"good",4));
     else assert(status==PRODUCT_HISTORY_NONE&&!n);
     const int expected=mode<=2?mode:(mode==4?0:2);
-    assert(delays==expected&&mounts==1+expected&&reads==(mode==5?0:mounts));
+    const int legacy_attempts=1+expected;
+    const int index_probes=mode<=2||mode==4;
+    assert(delays==expected&&mounts==legacy_attempts+index_probes);
+    assert(reads==(mode==5?0:legacy_attempts));
     assert(!erases);exit(0);
 }
 esp_err_t nvs_flash_init(void){assert(0);return ESP_FAIL;}
 esp_err_t nvs_flash_init_partition(const char *p){
-    assert(!strcmp(p,"history")&&++mounts<=3);
+    assert(!strcmp(p,"history")&&++mounts<=(mode==6?8:4));
     if(mode==5)return mounts==1?ESP_FAIL:ESP_ERR_NVS_NEW_VERSION_FOUND;
     return ESP_OK;
 }
@@ -205,20 +226,29 @@ esp_err_t nvs_open(const char *ns,nvs_open_mode_t m,nvs_handle_t *h){
     (void)ns;(void)m;(void)h;assert(0);return ESP_FAIL;
 }
 esp_err_t nvs_open_from_partition(const char *p,const char *ns,nvs_open_mode_t m,nvs_handle_t *h){
-    assert(!strcmp(p,"history")&&!strcmp(ns,"energy")&&m==NVS_READONLY&&!handles);
+    assert(!strcmp(p,"history")&&!strcmp(ns,"energy")&&!handles&&!locked);
+    assert(m==NVS_READONLY||(mode==6&&notified&&m==NVS_READWRITE));
     *h=++handles;return ESP_OK;
 }
 esp_err_t nvs_get_blob(nvs_handle_t h,const char *key,void *out,size_t *n){
+    if(!strcmp(key,"chart_idx")){
+        assert(!out&&h==1&&handles==1&&(mode<=2||mode==4||mode==6));
+        return ESP_ERR_NVS_NOT_FOUND;
+    }
     assert(h==1&&handles==1&&!strcmp(key,"chart"));
     if(!out){reads++;*n=4;return mode==4?ESP_ERR_NVS_NOT_FOUND:ESP_OK;}
     assert(*n>=4);*n=4;
-    if(reads<=mode){memcpy(out,"part",4);return ESP_FAIL;}
+    if(reads<=(mode==6?3:mode)){memcpy(out,"part",4);return ESP_FAIL;}
     memcpy(out,"good",4);return ESP_OK;
 }
 esp_err_t nvs_set_blob(nvs_handle_t h,const char *key,const void *data,size_t size){
-    (void)h;(void)key;(void)data;(void)size;assert(0);return ESP_FAIL;
+    assert(mode==6&&notified&&h==1&&handles==1&&!locked&&reads==4);
+    if(!writes)assert(!strcmp(key,"b00")&&size==4&&!memcmp(data,"\1\2\3\4",4));
+    else assert(!strcmp(key,"chart_idx")&&size==32&&pauses==1);
+    writes++;
+    return ESP_OK;
 }
-esp_err_t nvs_commit(nvs_handle_t h){(void)h;assert(0);return ESP_FAIL;}
+esp_err_t nvs_commit(nvs_handle_t h){assert(mode==6&&h==1&&writes>commits);commits++;return ESP_OK;}
 void nvs_close(nvs_handle_t h){assert(h==1&&handles==1);handles--;}
 int main(int argc,char **argv){
     assert(argc==2);mode=atoi(argv[1]);
@@ -275,5 +305,5 @@ def build_and_run(header, test, writer=False, trace=False):
                 str(BSP.parents[1] / "platform_services/logger/include")] if trace else []),
              str(BSP / "storage_nvs.c"), *(writer_inputs(root) if writer else []),
              "-o", str(exe)], check=True)
-        for args in ([(str(mode),) for mode in range(6)] if writer else [()]):
+        for args in ([(str(mode),) for mode in range(7)] if writer else [()]):
             subprocess.run([str(exe), *args], check=True, timeout=10)

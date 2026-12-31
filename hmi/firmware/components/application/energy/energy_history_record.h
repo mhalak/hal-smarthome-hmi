@@ -9,10 +9,11 @@
  * clock (wall-clock UTC slots) puts every slot back in its place, and the time
  * the device was off stays a gap.
  *
- * Record v1, little endian, fixed size ENERGY_HISTORY_RECORD_BYTES:
- *   u32 magic "EHR1", u16 version 1, u16 slots, u32 slot_ms, u64 current slot
+ * Record v1/v2, little endian, fixed size ENERGY_HISTORY_RECORD_BYTES:
+ *   u32 magic "EHR1", u16 version, u16 slots, u32 slot_ms, u64 current slot
  *   6 x (f32 average, u32 sample count): current slot pv, house, grid, phase 1-3
- *   (slots-1) x (f32 pv, house, grid, i16 phase 1-3 deciamperes), oldest first
+ *   (slots-1) x (f32 pv, house, grid, i16 phase 1-3 deciamperes)
+ *   v1 stores oldest first. v2 indexes closed rows by UTC slot modulo slots-1.
  *   u32 CRC-32 (IEEE) of everything before it */
 #include "energy_history.h"
 
@@ -22,7 +23,7 @@ extern "C" {
 
 enum {
     ENERGY_HISTORY_RECORD_MAGIC=0x31524845u,   /* "EHR1" */
-    ENERGY_HISTORY_RECORD_VERSION=1,
+    ENERGY_HISTORY_RECORD_VERSION=2,
     ENERGY_HISTORY_RECORD_HEADER=20,
     ENERGY_HISTORY_RECORD_CURRENT=6*8,
     ENERGY_HISTORY_RECORD_SLOT=3*4+3*2,
@@ -83,6 +84,14 @@ static inline void energy_history_rebase(energy_history_t *h,uint64_t slot)
     h->revision++;
 }
 
+/* Keep unchanged samples at fixed byte offsets across checkpoints, including
+ * after reboot with a different RAM ring head. Avoid unsigned slot underflow. */
+static inline size_t energy_history_row(uint64_t slot,size_t age)
+{
+    const size_t rows=ENERGY_HISTORY_SLOTS-1;
+    return (slot%rows+rows-age)%rows;
+}
+
 /* Writes the record; returns ENERGY_HISTORY_RECORD_BYTES, or 0 when there is
  * nothing recorded yet or cap is too small. */
 static inline size_t energy_history_encode(const energy_history_t *h,uint8_t *out,size_t cap)
@@ -100,13 +109,16 @@ static inline size_t energy_history_encode(const energy_history_t *h,uint8_t *ou
         p=energy_history_put_f32(p,energy_history_average(*current[s]));
         p=energy_history_put(p,current[s]->count,4);
     }
+    uint8_t *rows=p;
     for(size_t age=ENERGY_HISTORY_SLOTS-1;age>=1;age--){
+        p=rows+energy_history_row(h->slot,age)*ENERGY_HISTORY_RECORD_SLOT;
         const size_t i=(h->head+ENERGY_HISTORY_SLOTS-age)%ENERGY_HISTORY_SLOTS;
         p=energy_history_put_f32(p,h->pv[i]);
         p=energy_history_put_f32(p,h->house[i]);
         p=energy_history_put_f32(p,h->grid[i]);
         for(size_t k=0;k<3;k++)p=energy_history_put(p,(uint16_t)h->phase[k][i],2);
     }
+    p=out+ENERGY_HISTORY_RECORD_BYTES-4;
     p=energy_history_put(p,energy_history_crc32(out,(size_t)(p-out)),4);
     return (size_t)(p-out);
 }
@@ -132,8 +144,9 @@ static inline bool energy_history_restore(energy_history_t *h,const uint8_t *in,
     const uint8_t *crc_at=in+n-4;
     if(energy_history_get(&crc_at,4)!=energy_history_crc32(in,n-4))return false;
     const uint8_t *p=in;
-    if(energy_history_get(&p,4)!=ENERGY_HISTORY_RECORD_MAGIC||
-       energy_history_get(&p,2)!=ENERGY_HISTORY_RECORD_VERSION||
+    if(energy_history_get(&p,4)!=ENERGY_HISTORY_RECORD_MAGIC)return false;
+    const uint16_t version=(uint16_t)energy_history_get(&p,2);
+    if((version!=1&&version!=ENERGY_HISTORY_RECORD_VERSION)||
        energy_history_get(&p,2)!=ENERGY_HISTORY_SLOTS||
        energy_history_get(&p,4)!=ENERGY_HISTORY_SLOT_MS)return false;
     const uint64_t saved_slot=energy_history_get(&p,8);
@@ -147,7 +160,9 @@ static inline bool energy_history_restore(energy_history_t *h,const uint8_t *in,
         count[s]=(uint32_t)energy_history_get(&p,4);
     }
     if(delta>=ENERGY_HISTORY_SLOTS)return true;
+    const uint8_t *rows=p;
     for(size_t age=ENERGY_HISTORY_SLOTS-1;age>=1;age--){
+        if(version==2)p=rows+energy_history_row(saved_slot,age)*ENERGY_HISTORY_RECORD_SLOT;
         const float pv=energy_history_get_f32(&p),house=energy_history_get_f32(&p),grid=energy_history_get_f32(&p);
         int16_t phase[3];
         for(size_t k=0;k<3;k++)phase[k]=(int16_t)(uint16_t)energy_history_get(&p,2);
