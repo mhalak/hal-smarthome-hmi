@@ -37,6 +37,7 @@ void gmr_water_store(const gmr_water_t *sample,uint64_t now_ms)
     current.revision=revision;
     current.received_ms=now_ms;
     current.manual_session=0;
+    current.fresh_sections=0;
     if(sample && manual_available(current)){
         if(!continuous && ++last_manual_session==0)++last_manual_session;
         current.manual_session=last_manual_session;
@@ -104,9 +105,28 @@ static gmr_water_t unavailable(gmr_water_state_t state)
     return empty;
 }
 
+/* Only mask the reader's copy. Retained measurements are for display only. */
+static void apply_meter_age(gmr_water_t &view,uint64_t now_ms)
+{
+    if(view.state!=GMR_WATER_LIVE)return;
+    if(now_ms<view.received_ms || now_ms-view.received_ms>GMR_WATER_DISPLAY_MS){
+        view=unavailable(GMR_WATER_STALE);
+        return;
+    }
+    if(!disconnected && gmr_water_control_fresh(&view,now_ms))return;
+    view.state=GMR_WATER_HELD;
+    view.manual_session=0;
+    view.relay=GMR_RELAY_UNKNOWN;
+    view.position=GMR_VALVE_UNKNOWN;
+    view.leak=view.group_leak=GMR_WATER_UNKNOWN;
+    view.protection=GMR_PROTECTION_UNKNOWN;
+    view.gateway={};
+    view.softener.status=GMR_SOFT_NO_STATUS;
+}
+
 /* Readers hold guard. Expiry itself changes the revision so the GUI drops
  * expired rows even when no other packet arrives. */
-static gmr_water_t read_sections(uint64_t now_ms)
+static gmr_water_t read_sections(uint64_t now_ms,bool display)
 {
     if(disconnected)return unavailable(GMR_WATER_INVALID);
     unsigned fresh=0;
@@ -114,10 +134,21 @@ static gmr_water_t read_sections(uint64_t now_ms)
         if((sections&(1u<<i)) && now_ms>=received[i] && now_ms-received[i]<GMR_WATER_SECTION_MS)
             fresh|=1u<<i;
     if(fresh!=visible){ visible=fresh; ++current.revision; }
-    if(!fresh)return unavailable(GMR_WATER_STALE);
     gmr_water_t result{};
-    if(fresh&(1u<<GMR_WATER_METER))result=current;
-    result.state=GMR_WATER_LIVE;
+    const unsigned meter=1u<<GMR_WATER_METER;
+    if(display){
+        /* Don't confuse an absent meter with a sample received at boot (t=0).
+         * Apply the display deadline before restoring other independent groups. */
+        if(sections&meter){
+            result=current;
+            apply_meter_age(result,now_ms);
+        }else result.state=GMR_WATER_WAITING;
+    }else{
+        if(!fresh)return unavailable(GMR_WATER_STALE);
+        if(fresh&meter)result=current;
+        result.state=GMR_WATER_LIVE;
+    }
+    result.fresh_sections=fresh;
     result.revision=current.revision;
     const bool details=fresh&(1u<<GMR_WATER_DETAILS);
     for(unsigned i=0;i<3;i++){
@@ -134,10 +165,10 @@ static gmr_water_t read_sections(uint64_t now_ms)
 gmr_water_t gmr_water_read(uint64_t now_ms)
 {
     std::lock_guard<std::mutex> lock(guard);
-    if(sections)return read_sections(now_ms);
+    if(sections)return read_sections(now_ms,false);
     if(disconnected)return unavailable(GMR_WATER_INVALID);
     if(current.state==GMR_WATER_LIVE &&
-       (now_ms<current.received_ms || now_ms-current.received_ms>=30000))
+       (now_ms<current.received_ms || now_ms-current.received_ms>=GMR_WATER_SECTION_MS))
         return unavailable(GMR_WATER_STALE);
     return current;
 }
@@ -145,19 +176,8 @@ gmr_water_t gmr_water_read(uint64_t now_ms)
 gmr_water_t gmr_water_display_read(uint64_t now_ms)
 {
     std::lock_guard<std::mutex> lock(guard);
-    if(sections)return read_sections(now_ms);
-    if(current.state!=GMR_WATER_LIVE)return current;
-    if(now_ms<current.received_ms || now_ms-current.received_ms>60000)
-        return unavailable(GMR_WATER_STALE);
-    if(!disconnected && gmr_water_control_fresh(&current,now_ms))return current;
-    gmr_water_t held=current;
-    held.state=GMR_WATER_HELD;
-    held.manual_session=0;
-    held.relay=GMR_RELAY_UNKNOWN;
-    held.position=GMR_VALVE_UNKNOWN;
-    held.leak=held.group_leak=GMR_WATER_UNKNOWN;
-    held.protection=GMR_PROTECTION_UNKNOWN;
-    held.gateway={};
-    held.softener.status=GMR_SOFT_NO_STATUS;
-    return held;
+    if(sections)return read_sections(now_ms,true);
+    gmr_water_t view=current;
+    apply_meter_age(view,now_ms);
+    return view;
 }

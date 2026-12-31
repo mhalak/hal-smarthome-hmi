@@ -534,11 +534,14 @@ static void soft_value(char out[24],bool known,double value,const char *unit)
 
 static void show_softener(const gmr_water_t *w)
 {
-    softener=(w->state==GMR_WATER_LIVE || w->state==GMR_WATER_HELD)?w->softener:(gmr_softener_t){0};
+    const bool independent=w->fresh_sections&((1u<<GMR_WATER_SOFTENER)|(1u<<GMR_WATER_DETAILS));
+    softener=(independent || w->state==GMR_WATER_LIVE || w->state==GMR_WATER_HELD)?
+             w->softener:(gmr_softener_t){0};
     lv_obj_t *node=node_states[SOFTENER];
     char salt[24];
     soft_value(salt,softener.valid&GMR_SOFT_SALT,softener.salt_pct,"%");
-    if(w->state==GMR_WATER_STALE || softener.status==GMR_SOFT_OFFLINE)lv_label_set_text(node,"OFFLINE");
+    if((!independent && w->state==GMR_WATER_STALE) || softener.status==GMR_SOFT_OFFLINE)
+        lv_label_set_text(node,"OFFLINE");
     else if(softener.status==GMR_SOFT_FAULT)lv_label_set_text(node,"FAULT");
     else if(softener.status==GMR_SOFT_REGENERATING)lv_label_set_text(node,"REGEN");
     else if(softener.status==GMR_SOFT_HOLIDAY)lv_label_set_text(node,"HOLIDAY");
@@ -549,7 +552,8 @@ static void show_softener(const gmr_water_t *w)
     color(node,alarm?RED:softener.status || (softener.valid&GMR_SOFT_SALT)?BLUE:YELLOW);
 }
 
-static void render_overview(const water_display_data_t *d,const product_service_log_t *history);
+static void render_overview(const water_display_data_t *d,const product_service_log_t *history,
+                            bool filters_held);
 
 #ifdef HMI_WATER_FIRST_STAMP
 static void apply_first_reading(water_display_data_t *data,const product_service_log_t *history)
@@ -608,7 +612,10 @@ void water_overview_snapshot(const gmr_water_t *w)
         .month_m3=reading(w,GMR_WATER_MONTH,w->month_m3),
         .year_m3=reading(w,GMR_WATER_YEAR,w->year_m3),
         .leaks=leaks,.leak_count=live && w->group_leak!=GMR_WATER_UNKNOWN?2:1};
-    if(live || w->state==GMR_WATER_HELD)for(unsigned i=0;i<3;i++){
+    const bool independent_filters=w->fresh_sections&(1u<<GMR_WATER_FILTERS);
+    const bool show_filters=live || water_held || independent_filters ||
+                            (w->fresh_sections&(1u<<GMR_WATER_DETAILS));
+    for(unsigned i=0;show_filters && i<3;i++){
         const gmr_water_filter_t *src=&w->filters[i];
         water_filter_t *dst=&data.filters[i];
         if(src->model[0])dst->cartridge=src->model;
@@ -632,7 +639,8 @@ void water_overview_snapshot(const gmr_water_t *w)
     }
     product_service_log_t history={0};
     if(live && service_port)service_port->poll(1,&history);
-    else if(live && w->history.valid && w->history.count<=6){
+    else if((live || (w->fresh_sections&(1u<<GMR_WATER_HISTORY))) &&
+            w->history.valid && w->history.count<=6){
         history.valid=true;
         history.count=w->history.count;
         memcpy(history.rows,w->history.rows,sizeof history.rows);
@@ -640,7 +648,7 @@ void water_overview_snapshot(const gmr_water_t *w)
 #ifdef HMI_WATER_FIRST_STAMP
     if(live)apply_first_reading(&data,&history);
 #endif
-    render_overview(&data,&history);
+    render_overview(&data,&history,water_held && !independent_filters);
     show_softener(w);
     const char *relay=!live?"UNKNOWN":w->relay==GMR_RELAY_ON?"RELAY ON":
         w->relay==GMR_RELAY_OFF?"RELAY OFF":"UNKNOWN";
@@ -1287,11 +1295,12 @@ void water_overview_render(const water_display_data_t *d)
     gateway=(gmr_valve_gateway_t){0};
     sensors_dry=can_stop=can_disarm=false;
     softener=(gmr_softener_t){0};
-    render_overview(d,NULL);
+    render_overview(d,NULL,false);
     if(hmi_popup_visible(&popup))update_details();
 }
 
-static void render_overview(const water_display_data_t *d,const product_service_log_t *history)
+static void render_overview(const water_display_data_t *d,const product_service_log_t *history,
+                            bool filters_held)
 {
     if(!overview)return;
     const water_display_data_t empty={0};
@@ -1350,7 +1359,7 @@ static void render_overview(const water_display_data_t *d,const product_service_
         const water_filter_t *f=&d->filters[i];
         set_filter_type(i,f->cartridge);
         water_filter_state_t s=water_filter_state(f);
-        if(water_held && s==WATER_FILTER_NORMAL)s=WATER_FILTER_UNKNOWN;
+        if(filters_held && s==WATER_FILTER_NORMAL)s=WATER_FILTER_UNKNOWN;
         const bool overdue=s==WATER_FILTER_OVERDUE;
         lv_obj_set_style_bg_color(filter_card[i],lv_color_hex(overdue?0x502A36:0x1C394F),0);
         lv_obj_set_style_border_color(filter_card[i],lv_color_hex(overdue?0xAB5965:0x305773),0);
@@ -1398,7 +1407,7 @@ static void render_overview(const water_display_data_t *d,const product_service_
         if(!history_snapshot.count)
             line(log_list,(!service_port || history_snapshot.mask)?"No service records":"Log unavailable",MUTED);
     }else if(!d->services||!d->service_count)
-        line(log_list,service_port?"Log unavailable":"No service records",MUTED);
+        line(log_list,history?"Log unavailable":"No service records",MUTED);
     else for(size_t i=0;i<d->service_count;i++){
         lv_obj_t *row=service_row(BLUE);
         const water_service_t *s=&d->services[i];

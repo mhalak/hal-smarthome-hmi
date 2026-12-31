@@ -58,17 +58,21 @@ typedef struct {
     /* Local continuity of permission for a manual action. Never taken from the wire. */
     uint32_t manual_session;
     gmr_water_history_t history;
+    /* Bit i is set for an independently received section i within its TTL.
+     * Zero for whole snapshots. Never supplied by a publisher. */
+    uint8_t fresh_sections;
 } gmr_water_t;
 void gmr_water_store(const gmr_water_t *sample,uint64_t now_ms);
 /* Independently refreshed display data. Sections cannot supply command authority. */
 typedef enum { GMR_WATER_METER, GMR_WATER_FILTERS, GMR_WATER_SOFTENER,
                GMR_WATER_DETAILS, GMR_WATER_HISTORY, GMR_WATER_SECTIONS } gmr_water_section_t;
-enum { GMR_WATER_SECTION_MS=30000 };
+enum { GMR_WATER_FRESH_MS=15000, GMR_WATER_SECTION_MS=30000, GMR_WATER_DISPLAY_MS=60000 };
 void gmr_water_store_section(gmr_water_section_t section,const gmr_water_t *sample,uint64_t now_ms);
 gmr_water_t gmr_water_read(uint64_t now_ms);
 /* Loss revokes authority at once. The presentation reader may still show
  * historical consumption, never an old dry indication or relay position. */
 void gmr_water_disconnect(void);
+/* Display state follows the meter. Fresh auxiliary sections can outlive it. */
 gmr_water_t gmr_water_display_read(uint64_t now_ms);
 /* The Water publisher owns protection. Relay feedback only describes power. */
 static inline bool gmr_water_all_dry(const gmr_water_t *w)
@@ -115,7 +119,7 @@ static inline bool gmr_water_manual_on(const gmr_water_t *w)
 static inline int gmr_water_control_fresh(const gmr_water_t *w,uint64_t now_ms)
 {
     return w && w->state==GMR_WATER_LIVE && now_ms>=w->received_ms &&
-           now_ms-w->received_ms<15000;
+           now_ms-w->received_ms<GMR_WATER_FRESH_MS;
 }
 #ifdef __cplusplus
 }

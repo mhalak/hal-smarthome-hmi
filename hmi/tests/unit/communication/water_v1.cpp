@@ -3,7 +3,42 @@
 #include <cassert>
 #include <cstring>
 #include <string>
+
+static void check_meter_display_freshness()
+{
+    gmr_water_t meter{};
+    meter.valid=GMR_WATER_FLOW|GMR_WATER_TOTAL;
+    meter.flow_lpm=0;
+    meter.total_m3=42;
+    meter.leak=GMR_WATER_DRY;
+    meter.group_leak=GMR_WATER_WET;
+    meter.relay=GMR_RELAY_ON;
+    meter.position=GMR_VALVE_OPEN;
+    meter.protection=GMR_PROTECTION_ARMED;
+    for(bool grouped : {false,true}){
+        if(grouped)gmr_water_store_section(GMR_WATER_METER,&meter,0);
+        else gmr_water_store(&meter,0);
+        auto live=gmr_water_display_read(14999);
+        assert(live.state==GMR_WATER_LIVE && live.relay==GMR_RELAY_ON && live.leak==GMR_WATER_DRY);
+        for(unsigned t : {15000u,29999u,30000u,60000u}){
+            const auto view=gmr_water_display_read(t);
+            assert(view.state==GMR_WATER_HELD && view.received_ms==0);
+            assert(view.valid==meter.valid && view.flow_lpm==0 && view.total_m3==42);
+            assert(view.leak==GMR_WATER_UNKNOWN && view.group_leak==GMR_WATER_UNKNOWN);
+            assert(view.relay==GMR_RELAY_UNKNOWN && view.position==GMR_VALVE_UNKNOWN);
+            assert(view.protection==GMR_PROTECTION_UNKNOWN && !view.manual_session);
+            assert(!gmr_water_control_fresh(&view,t) && !gmr_water_live_request(&view));
+            const auto source=gmr_water_read(t);
+            assert(t<30000 ? source.relay==GMR_RELAY_ON : !source.valid);
+        }
+        const auto expired=gmr_water_display_read(60001);
+        assert(expired.state==GMR_WATER_STALE && !expired.valid && !expired.relay);
+    }
+    gmr_water_disconnect();
+}
+
 int main(){
+    check_meter_display_freshness();
     const std::string base=R"({"v":1,"flow_lpm":0.0,"total_m3":1.234,"today_m3":null,"month_m3":null,"year_m3":null,"mechroom_leak":)";
     comm_mqtt_session_t s{};
     comm_mqtt_session_begin(&s);

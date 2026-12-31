@@ -12,7 +12,8 @@ bits, invalid ranges, partial writes and duplicate or old sequences without
 renewing the last observation. Sequence ordering uses the positive half of
 the 16-bit range and skips zero. After 30 seconds the group expires and the
 next complete frame can restart its counter. A fresh group cannot renew
-another group or the Energy heartbeat.
+another group or the Energy heartbeat. The [display freshness rules](display-freshness.md#independent-water-groups)
+use the meter timestamp for LAST and OFFLINE independently of these group deadlines.
 
 | Start | Words | Contents |
 |---|---:|---|
