@@ -354,7 +354,8 @@ static void refresh_water(bool force)
     if(energy_clock && energy_clock(&now)){
         water=gmr_water_display_read(now);
         if(water.state==GMR_WATER_STALE)warning=61;
-        else if(water.state==GMR_WATER_HELD && now>=water.received_ms+15000)
+        else if(water.state==GMR_WATER_HELD && now>=water.received_ms &&
+                now-water.received_ms>=GMR_WATER_FRESH_MS)
             warning=(unsigned)((now-water.received_ms)/1000);
     }
     hmi_view_header_set_age(&connectivity[WATER_PAGE],warning);

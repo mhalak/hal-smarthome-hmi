@@ -286,6 +286,29 @@ int main(int argc,char **argv)
     strcpy(w.filters[0].model,"PP50M20BB");
     strcpy(w.filters[1].model,"PP5M20BB");
     strcpy(w.filters[2].model,"BL20BB");
+    /* A late meter must not hide independent filter, softener or service data. */
+    gmr_water_t split={.state=GMR_WATER_HELD,.valid=GMR_WATER_FLOW,.flow_lpm=1.5,
+        .fresh_sections=(1u<<GMR_WATER_FILTERS)|(1u<<GMR_WATER_DETAILS)|(1u<<GMR_WATER_HISTORY),
+        .softener={.status=GMR_SOFT_HOLIDAY},.history={.valid=true,.count=1,.rows={"1I202606161200"}}};
+    split.filters[0]=w.filters[2];
+    water_overview_snapshot(&split);
+    lv_obj_update_layout(page);
+    assert(find_text(page,"LAST") && find_text(page,"OK") && find_text(page,"Installed"));
+    split.state=GMR_WATER_STALE;
+    split.valid=0;
+    water_overview_snapshot(&split);
+    lv_obj_update_layout(page);
+    assert(find_text(page,"OFFLINE") && find_text(page,"HOLIDAY") && find_text(page,"OK"));
+    assert(find_text(page,"Installed") && !find_text(page,"DRY"));
+    split.history.count=0;
+    water_overview_snapshot(&split);
+    lv_obj_update_layout(page);
+    assert(find_text(page,"No service records"));
+    split.history.valid=false;
+    split.fresh_sections&=~(1u<<GMR_WATER_HISTORY);
+    water_overview_snapshot(&split);
+    lv_obj_update_layout(page);
+    assert(find_text(page,"Log unavailable") && !find_text(page,"No service records"));
     water_overview_snapshot(&w);
     lv_obj_update_layout(page);
     if(argc>=4)capture(display,argv[2]);
