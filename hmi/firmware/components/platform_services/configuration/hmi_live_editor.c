@@ -12,6 +12,7 @@ static const field_t fields[HMI_LIVE_FIELD_COUNT]={
 static const hmi_storage_port_t *storage;
 static hmi_live_config_t original,draft;
 static bool open,had_record,had_pending;
+static bool rtu_available;
 static _Atomic(hmi_live_scan_fn) scan_networks;
 static _Atomic(hmi_live_test_fn) test_connection;
 static char wifi_baseline[sizeof draft.wifi_pass],mqtt_baseline[sizeof draft.mqtt_pass];
@@ -204,6 +205,19 @@ hmi_live_edit_result_t hmi_live_editor_apply_group(hmi_live_edit_group_t group)
 {
     if((unsigned)group>HMI_LIVE_EDIT_SENSORS)return HMI_LIVE_EDIT_INVALID;
     return apply_group(group,false);
+}
+
+hmi_live_config_status_t hmi_live_editor_link(hmi_live_link_t *link)
+{
+    return open?hmi_live_link_load(storage,link):HMI_LIVE_CONFIG_FAILED;
+}
+void hmi_live_editor_bind_rtu(bool available){rtu_available=available;}
+bool hmi_live_editor_rtu_available(void){return rtu_available;}
+
+hmi_record_outcome_t hmi_live_editor_apply_link(const hmi_live_link_t *previous,const hmi_live_link_t *next)
+{
+    if(!open || !next || (next->rtu && !rtu_available))return HMI_RECORD_BAD_ARGUMENT;
+    return hmi_live_link_save(storage,previous,next);
 }
 
 void hmi_live_editor_bind_scanner(hmi_live_scan_fn scanner)

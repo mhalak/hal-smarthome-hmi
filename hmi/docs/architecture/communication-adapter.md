@@ -4,7 +4,11 @@ Status: core merged in #41; ESP-IDF service and RS485 UART driver merged in #45;
 
 ## Paths
 
-Exactly one path is active, chosen at boot by configuration (`modbus_rtu` or `mqtt`; anything else is a start error, never a silent default). Production default is `modbus_rtu`. There is no failover, no mixing and no switching on timeout.
+Exactly one path is active, chosen at boot by configuration (`modbus_rtu` or `mqtt`).
+The generic production loader defaults to unassigned RTU. The live panel
+retains the saved MQTT profile until Modbus is explicitly selected. See the
+[manual source switch](../runbooks/live_mqtt.md#manual-source-switch).
+An invalid selector blocks startup. A timeout cannot change the active transport.
 
 ```text
 primary:      MQTT broker -> Modbus-MQTT gateway -> PE11 gateway -> RS485 -> HMI RS485 port -+

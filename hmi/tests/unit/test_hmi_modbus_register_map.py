@@ -58,13 +58,22 @@ class RegisterMap(unittest.TestCase):
                     self.assertNotIn(field["name"], names)
                     names.add(field["name"])
                     width = {"u16": 1, "s16": 1, "u32": 2, "s32": 2,
-                             "bytes96": 48, "bytes64": 32}[field["type"]]
+                             "bytes96": 48, "bytes64": 32, "bytes16": 8, "bytes14": 7,
+                             "bytes10": 5}[field["type"]]
                     addr += width
                 self.assertEqual(group["last"], addr - 1)
                 self.assertLessEqual(addr - group["first"], 64)
                 self.assertLessEqual(group["last"], block["last"])
                 prev = group["last"]
         self.assertEqual(next_word, 65536)
+
+    def test_water_wire_contract(self):
+        banks = BLOCKS["water"]["groups"]
+        self.assertEqual([(b["id"], b["first"], b["last"]) for b in banks],
+                         [("summary", 3000, 3017), ("filters", 3100, 3126),
+                          ("softener", 3200, 3216), ("details", 3300, 3357),
+                          ("maintenance", 3400, 3444)])
+        self.assertEqual([f["address"] for f in banks[4]["fields"][2:-1]], list(range(3402,3444,7)))
 
     def test_cabinet_wire_contract(self):
         view, feedback = BLOCKS["cabinet"]["groups"]

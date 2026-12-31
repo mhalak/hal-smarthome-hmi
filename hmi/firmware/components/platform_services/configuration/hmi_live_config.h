@@ -34,6 +34,17 @@ typedef enum {
 typedef enum {
     HMI_LIVE_VALUE_OK=0, HMI_LIVE_VALUE_ABSENT, HMI_LIVE_VALUE_ERROR
 } hmi_live_value_status_t;
+/* HTR1 is independent of the private HLC3 broker record. A missing selector
+ * preserves the existing MQTT commissioning path. Only one driver starts. */
+typedef struct {
+    char tag[4];
+    uint8_t rtu,slave,baud,parity;
+} hmi_live_link_t;
+hmi_live_config_status_t hmi_live_link_load(const hmi_storage_port_t *port,hmi_live_link_t *out);
+hmi_record_outcome_t hmi_live_link_save(const hmi_storage_port_t *port,
+    const hmi_live_link_t *expected,const hmi_live_link_t *candidate);
+hmi_live_value_status_t hmi_live_link_get(const hmi_live_link_t *link,
+    const char *key,char *out,size_t cap);
 bool hmi_live_config_wifi_valid(const hmi_live_config_t *value);
 bool hmi_live_config_mqtt_valid(const hmi_live_config_t *value);
 bool hmi_live_config_sensors_valid(const hmi_live_config_t *value);

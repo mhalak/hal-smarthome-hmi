@@ -229,6 +229,20 @@ extern "C" comm_error_t comm_settings_load_live_mqtt(comm_settings_t *out, comm_
     return result == COMM_OK ? comm_live_mqtt_validate(out) : result;
 }
 
+extern "C" comm_error_t comm_settings_load_live(comm_settings_t *out, comm_kv_get_fn get, void *ctx)
+{
+    char name[16];
+    comm_transport_t source;
+    if (!get || !out || fetch(get,ctx,"transport",name,sizeof name)!=kPresent ||
+        comm_parse_transport(name,&source)!=COMM_OK) return COMM_ERR_TRANSPORT_NAME;
+    if (source==COMM_TRANSPORT_MQTT) return comm_settings_load_live_mqtt(out,get,ctx);
+    const comm_error_t result=comm_settings_load(out,get,ctx);
+    if (result!=COMM_OK) return result;
+    if (out->config.transport!=source || out->mapping.rtu_bank_base!=1000 ||
+        out->rtu_directory_base>=0 || out->rtu_mailbox_base>=0) return COMM_ERR_SETTING;
+    return COMM_OK;
+}
+
 extern "C" comm_error_t comm_live_mqtt_validate(const comm_settings_t *settings)
 {
     if (!settings || settings->config.transport != COMM_TRANSPORT_MQTT ||

@@ -1,5 +1,41 @@
 # Water update v1
 
+## Live RTU input
+
+The [address ledger](../../../shared/config/hmi_modbus_register_map.v1.json)
+defines five independent, read-only telemetry groups. A controller sends a
+complete FC16 write per group, high word first. Each group has a nonzero
+opening sequence, a validity mask and a matching closing sequence. Unset
+bits mean unknown even if the payload is zero. Set bits allow zero, including
+dry sensors and a stopped flow. Booleans must be 0 or 1. Reject unknown mask
+bits, invalid ranges, partial writes and duplicate or old sequences without
+renewing the last observation. Sequence ordering uses the positive half of
+the 16-bit range and skips zero. After 30 seconds the group expires and the
+next complete frame can restart its counter. A fresh group cannot renew
+another group or the Energy heartbeat.
+
+| Start | Words | Contents |
+|---|---:|---|
+| 3000 | 18 | Flow, four volumes, two leak indications, relay, independent valve contact and protection |
+| 3100 | 27 | Litres, age in days and two used percentages per filter. Both criteria can be unavailable. |
+| 3200 | 17 | Softener measurements, observed regeneration settings and holiday flag |
+| 3300 | 58 | Three filter descriptions, limits and prices, plus observed softener state |
+| 3400 | 45 | Up to six maintenance records, newest first |
+
+The last two groups are new proposals for controller integration. Each filter
+description uses 16 bytes for a 1–15 character model padded with zeros, a
+10-byte ISO date, capacity in litres, lifetime in days and price in cents.
+The limits below also apply to RTU. Softener states 1 through 5 mean online,
+offline, regenerating, holiday and fault. Use a clear bit for unknown.
+
+Text uses ASCII, first byte in the high octet. Maintenance rows use the
+14-byte WM1 row format. Each starts with 1I through 3I for installation,
+1R through 3R for replacement or S+ for salt, followed by local YYYYMMDDhhmm.
+Set consecutive bits from bit 0 for the supplied rows. Mask zero is a known
+empty log. Missing or expired data carries no rows. The controller must
+withhold expired source data. Neither the log nor any telemetry flag carries
+permission to issue a command. The MQTT commissioning path remains available.
+
 ## Optional filter telemetry
 
 For each installed cartridge send `filter1_volume_l` (nonnegative litres

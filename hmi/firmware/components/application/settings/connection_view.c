@@ -3,6 +3,7 @@
 #include "product_ui.h"
 #include "hmi_split_keyboard.h"
 #include "hmi_live_editor.h"
+#include <stdio.h>
 #include <string.h>
 
 static lv_obj_t *back_screen;
@@ -14,6 +15,9 @@ static lv_obj_t *communication_title,*communication_tab_bar;
 static lv_obj_t *communication_status,*communication_apply[3],*communication_ticks[2];
 static lv_obj_t *communication_fields[HMI_LIVE_FIELD_COUNT],*wifi_scan_button,*wifi_results;
 static lv_obj_t *mqtt_port,*mqtt_tls;
+static lv_obj_t *source_switch,*source_note,*source_apply,*rtu_slave,*rtu_baud,*rtu_parity;
+static hmi_live_link_t link_saved;
+static hmi_live_config_status_t link_state;
 static lv_timer_t *wifi_scan_timer;
 static lv_timer_t *import_timer;
 static uint32_t import_started;
@@ -59,6 +63,7 @@ static void disable_communication_fields(void)
     editing_enabled=false;
     lv_obj_add_state(mqtt_port,LV_STATE_DISABLED);
     lv_obj_add_state(mqtt_tls,LV_STATE_DISABLED);
+    lv_obj_add_state(source_apply,LV_STATE_DISABLED);
     for(unsigned i=0;i<3;i++)lv_obj_add_state(communication_apply[i],LV_STATE_DISABLED);
     lv_obj_add_state(wifi_scan_button,LV_STATE_DISABLED);
     for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++)
@@ -247,6 +252,10 @@ static void test_communication(lv_event_t *event)
     const hmi_live_test_t connection=(hmi_live_test_t)(uintptr_t)lv_event_get_user_data(event);
     product_ui_note_input();
     hide_communication_keyboard();
+    if(connection==HMI_TEST_MODBUS && communication_restart){
+        lv_label_set_text(communication_status,"Restart HMI to test the saved source.");
+        return;
+    }
     if(connection!=HMI_TEST_MODBUS){
         if(communication_dirty[connection]){
             lv_label_set_text(communication_status,"Apply your changes before testing.");
@@ -263,7 +272,9 @@ static void test_communication(lv_event_t *event)
     }
     const hmi_live_test_result_t result=hmi_live_editor_test(connection);
     lv_label_set_text(communication_status,result==HMI_TEST_UNAVAILABLE?
-        "Test unavailable in this firmware.":
+        "This connection is not active.":
+        connection==HMI_TEST_MODBUS?
+            (result==HMI_TEST_CONNECTED?"Modbus Energy heartbeat received.":"No fresh Modbus Energy heartbeat."):
         connection==HMI_TEST_WIFI?
             (result==HMI_TEST_CONNECTED?"Wi-Fi connected with an IP address.":"Wi-Fi is not connected with an IP address."):
             (result==HMI_TEST_CONNECTED?"MQTT broker connected.":"MQTT broker is not connected."));
@@ -333,6 +344,94 @@ static void start_import(lv_event_t *event)
     lv_obj_add_flag(communication_tab_bar,LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(import_panel,LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(communication_status,"Send one USB configuration within 30 seconds. Cancel to discard.");
+}
+
+static void source_changed(lv_event_t *event)
+{
+    if(event)product_ui_note_input();
+    const bool rtu=lv_obj_has_state(source_switch,LV_STATE_CHECKED);
+    const bool ready=hmi_live_editor_rtu_available();
+    lv_label_set_text(source_note,link_state==HMI_LIVE_CONFIG_FAILED?"Cannot read the saved source.":
+        !rtu?"MQTT uses the saved Wi-Fi and broker settings.":
+        !ready?"RS485 pins are unassigned or reserved in this build.":
+        "Modbus RTU receives telemetry only. Wi-Fi and MQTT stay off.");
+    if(link_state==HMI_LIVE_CONFIG_FAILED || (rtu&&!ready))lv_obj_add_state(source_apply,LV_STATE_DISABLED);
+    else lv_obj_remove_state(source_apply,LV_STATE_DISABLED);
+}
+
+static void apply_source(lv_event_t *event)
+{
+    (void)event;
+    product_ui_note_input();
+    hide_communication_keyboard();
+    if(!communication_open || !editing_enabled || link_state==HMI_LIVE_CONFIG_FAILED)return;
+    hmi_live_link_t next=link_saved;
+    next.rtu=lv_obj_has_state(source_switch,LV_STATE_CHECKED);
+    if(next.rtu){
+        if(!hmi_live_editor_rtu_available())return;
+        const char *p=lv_textarea_get_text(rtu_slave);
+        unsigned id=0;
+        while(*p>='0'&&*p<='9')id=id*10u+(unsigned)(*p++-'0');
+        if(*p || !id || id>247){
+            lv_label_set_text(communication_status,"Enter a Modbus address from 1 to 247.");
+            return;
+        }
+        next.slave=(uint8_t)id;
+        next.baud=(uint8_t)lv_dropdown_get_selected(rtu_baud);
+        next.parity=(uint8_t)lv_dropdown_get_selected(rtu_parity);
+    }
+    const hmi_record_outcome_t result=hmi_live_editor_apply_link(
+        link_state==HMI_LIVE_CONFIG_LOADED?&link_saved:NULL,&next);
+    if(result==HMI_RECORD_NEW){
+        link_saved=next;
+        link_state=HMI_LIVE_CONFIG_LOADED;
+        communication_restart=true;
+        lv_label_set_text(communication_status,next.rtu?"Modbus RTU saved. Restart to switch.":"MQTT saved. Restart to switch.");
+    }else if(result==HMI_RECORD_OLD)lv_label_set_text(communication_status,"Source unchanged. Retry Apply or cancel.");
+    else{
+        link_state=HMI_LIVE_CONFIG_FAILED;
+        source_changed(NULL);
+        lv_label_set_text(communication_status,"Source could not be verified. Reopen settings.");
+    }
+}
+
+static lv_obj_t *link_row(lv_obj_t *section)
+{
+    lv_obj_t *row=container(section,HEADER,LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(row,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(row,8,0);
+    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    return row;
+}
+
+static void create_link_settings(lv_obj_t *section)
+{
+    lv_obj_t *row=link_row(section);
+    label(row,"Use Modbus RTU",TEXT,&lv_font_montserrat_16);
+    source_switch=lv_switch_create(row);
+    lv_obj_set_size(source_switch,78,40);
+    lv_obj_add_event_cb(source_switch,source_changed,LV_EVENT_VALUE_CHANGED,NULL);
+    label(row,"Off = MQTT",MUTED,&lv_font_montserrat_16);
+    row=link_row(section);
+    label(row,"Address",TEXT,&lv_font_montserrat_16);
+    rtu_slave=lv_textarea_create(row);
+    lv_obj_set_size(rtu_slave,88,46);
+    lv_textarea_set_one_line(rtu_slave,true);
+    lv_textarea_set_accepted_chars(rtu_slave,"0123456789");
+    lv_textarea_set_max_length(rtu_slave,3);
+    lv_obj_add_event_cb(rtu_slave,communication_focus,LV_EVENT_CLICKED,NULL);
+    label(row,"Baud",TEXT,&lv_font_montserrat_16);
+    rtu_baud=lv_dropdown_create(row);
+    lv_dropdown_set_options_static(rtu_baud,"1200\n2400\n4800\n9600\n19200\n38400\n57600\n115200");
+    lv_obj_set_width(rtu_baud,140);
+    label(row,"Parity",TEXT,&lv_font_montserrat_16);
+    rtu_parity=lv_dropdown_create(row);
+    lv_dropdown_set_options_static(rtu_parity,"None\nEven\nOdd");
+    lv_obj_set_width(rtu_parity,130);
+    source_note=label(section,"",MUTED,&lv_font_montserrat_16);
+    row=link_row(section);
+    source_apply=action_button(row,"Apply source",174,apply_source,NULL);
+    action_button(row,"Test Connection",180,test_communication,(void *)(uintptr_t)HMI_TEST_MODBUS);
 }
 
 static void create_communication_screen(void)
@@ -435,8 +534,7 @@ static void create_communication_screen(void)
                 action_button(actions,"Test Connection",180,test_communication,(void *)(uintptr_t)section);
         }
     }
-    label(communication_sections[2],"Modbus is unavailable in the live MQTT firmware.",TEXT,&lv_font_montserrat_16);
-    action_button(communication_sections[2],"Test Connection",180,test_communication,(void *)(uintptr_t)HMI_TEST_MODBUS);
+    create_link_settings(communication_sections[2]);
     hmi_split_keyboard_create(&communication_keyboard,communication_screen,192);
 }
 static void open_communication(lv_event_t *event)
@@ -445,6 +543,16 @@ static void open_communication(lv_event_t *event)
     if(!communication_screen)create_communication_screen();
     const hmi_live_config_status_t loaded=hmi_live_editor_begin();
     clear_communication_fields();
+    link_saved=(hmi_live_link_t){0};
+    link_state=hmi_live_editor_link(&link_saved);
+    if(link_saved.rtu)lv_obj_add_state(source_switch,LV_STATE_CHECKED);
+    else lv_obj_remove_state(source_switch,LV_STATE_CHECKED);
+    char address[4]={0};
+    if(link_saved.slave)snprintf(address,sizeof address,"%u",(unsigned)link_saved.slave);
+    lv_textarea_set_text(rtu_slave,address);
+    lv_dropdown_set_selected(rtu_baud,link_saved.baud);
+    lv_dropdown_set_selected(rtu_parity,link_saved.parity);
+    source_changed(NULL);
     lv_obj_remove_state(mqtt_port,LV_STATE_DISABLED);
     lv_obj_remove_state(mqtt_tls,LV_STATE_DISABLED);
     for(unsigned i=0;i<3;i++)lv_obj_remove_state(communication_apply[i],LV_STATE_DISABLED);

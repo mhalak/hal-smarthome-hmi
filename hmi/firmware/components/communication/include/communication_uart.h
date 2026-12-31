@@ -27,6 +27,9 @@ typedef struct {
 /* A GPIO that must never be used: not a GPIO of the ESP32-S3, strapping, USB, flash/PSRAM or
  * the default console pins, or listed in board_reserved (display, touch, I2C, ...). */
 bool comm_gpio_reserved(int gpio, const int *board_reserved, size_t board_count);
+/* Pure preflight shared by the selector and the driver. */
+comm_error_t comm_uart_validate_pins(const comm_uart_params_t *params,
+    const int *board_reserved,size_t board_count,int console_port);
 
 /* Validates everything before the first driver call, then installs and configures.
  *   COMM_ERR_UNASSIGNED_RTU  a pin, the baud rate or the parity is not assigned

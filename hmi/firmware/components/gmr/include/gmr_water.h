@@ -38,6 +38,11 @@ typedef struct {
     gmr_guard_flag_t ready,locked,lock_pending,open_pending,open_permitted,hmi_open_permitted;
 } gmr_valve_gateway_t;
 typedef struct {
+    char rows[6][15];
+    uint8_t count;
+    bool valid;
+} gmr_water_history_t;
+typedef struct {
     gmr_protection_t protection;
     gmr_valve_gateway_t gateway;
     gmr_water_leak_t group_leak;
@@ -52,8 +57,14 @@ typedef struct {
     gmr_softener_t softener;
     /* Local continuity of permission for a manual action. Never taken from the wire. */
     uint32_t manual_session;
+    gmr_water_history_t history;
 } gmr_water_t;
 void gmr_water_store(const gmr_water_t *sample,uint64_t now_ms);
+/* Independently refreshed display data. Sections cannot supply command authority. */
+typedef enum { GMR_WATER_METER, GMR_WATER_FILTERS, GMR_WATER_SOFTENER,
+               GMR_WATER_DETAILS, GMR_WATER_HISTORY, GMR_WATER_SECTIONS } gmr_water_section_t;
+enum { GMR_WATER_SECTION_MS=30000 };
+void gmr_water_store_section(gmr_water_section_t section,const gmr_water_t *sample,uint64_t now_ms);
 gmr_water_t gmr_water_read(uint64_t now_ms);
 /* Loss revokes authority at once. The presentation reader may still show
  * historical consumption, never an old dry indication or relay position. */

@@ -21,10 +21,18 @@
 #include "hmi_usb_import.h"
 /* Keep the boot record (secrets included) off the main task's stack. */
 static hmi_live_config_t live_config;
+static hmi_live_link_t live_link;
 
 static hmi_live_test_result_t test_live_connection(hmi_live_test_t connection)
 {
-    if(connection==HMI_TEST_MODBUS)return HMI_TEST_UNAVAILABLE;
+    if(connection==HMI_TEST_MODBUS){
+        if(!live_link.rtu)return HMI_TEST_UNAVAILABLE;
+        if(!comm_service_running())return HMI_TEST_DISCONNECTED;
+        comm_live_data_t live;
+        comm_service_snapshot(&live);
+        return live.source==COMM_SOURCE_ALIVE?HMI_TEST_CONNECTED:HMI_TEST_DISCONNECTED;
+    }
+    if(live_link.rtu)return HMI_TEST_UNAVAILABLE;
     if(connection==HMI_TEST_WIFI)
         return comm_service_wifi_connected()?HMI_TEST_CONNECTED:HMI_TEST_DISCONNECTED;
     return comm_service_mqtt_broker_connected()?
@@ -32,7 +40,7 @@ static hmi_live_test_result_t test_live_connection(hmi_live_test_t connection)
 }
 static comm_kv_result_t live_value(void *context,const char *key,char *out,size_t cap)
 {
-    switch(hmi_live_config_get(context,key,out,cap)){
+    switch(live_link.rtu?hmi_live_link_get(&live_link,key,out,cap):hmi_live_config_get(context,key,out,cap)){
     case HMI_LIVE_VALUE_OK:return COMM_KV_OK;
     case HMI_LIVE_VALUE_ABSENT:return COMM_KV_ABSENT;
     default:return COMM_KV_ERROR;
@@ -348,7 +356,7 @@ static void publish_status(bool periodic)
         status.wifi_reason=counters.wifi_reason;
         status.join_reason=counters.join_reason;
         status.radio_restarts=counters.radio_restarts;
-        status.mqtt_connected=counters.connected;
+        status.mqtt_connected=counters.transport==COMM_TRANSPORT_MQTT && counters.connected;
         status.transport=counters.transport==COMM_TRANSPORT_MQTT?HMI_DIAG_MQTT:HMI_DIAG_RTU;
         status.source=live.source==COMM_SOURCE_ALIVE?HMI_DIAG_SOURCE_ALIVE:
             live.source==COMM_SOURCE_LOST?HMI_DIAG_SOURCE_LOST:HMI_DIAG_SOURCE_NO_DATA;
@@ -830,13 +838,18 @@ void system_manager_start(void)
 #endif
 #if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
     /* Capture boot configuration before the editor becomes interactive. */
-    const hmi_live_config_status_t loaded=hmi_live_config_load(hmi_storage_comm_nvs(),&live_config);
+    const hmi_live_config_status_t selection=hmi_live_link_load(hmi_storage_comm_nvs(),&live_link);
+    const hmi_live_config_status_t loaded=selection==HMI_LIVE_CONFIG_FAILED?HMI_LIVE_CONFIG_FAILED:
+        live_link.rtu?HMI_LIVE_CONFIG_LOADED:hmi_live_config_load(hmi_storage_comm_nvs(),&live_config);
     if(loaded==HMI_LIVE_CONFIG_LOADED){
         /* One topic feeds every value (#104); a field it leaves out is shown as missing. */
-        const bool energy=live_config.t_energy[0]!=0;
+        const bool energy=live_link.rtu || live_config.t_energy[0]!=0;
         product_ui_configure_energy(energy,energy,energy);
     }
     hmi_live_editor_bind(hmi_storage_comm_nvs());
+    size_t link_count=0;
+    const int *link_reserved=hmi_board_reserved_gpios(&link_count);
+    hmi_live_editor_bind_rtu(comm_service_rtu_pins_ready(link_reserved,link_count));
     hmi_import_bind(hmi_usb_import_read);
 #endif
 #if !CONFIG_HMI_DEVELOPMENT_SIMULATOR
@@ -849,14 +862,16 @@ void system_manager_start(void)
 #endif
     restore_dtc_history();
 #if CONFIG_HMI_MAIN_VALVE_CONTROL
-    product_ui_bind_main_valve(&valve_port);
+    if(!live_link.rtu && selection!=HMI_LIVE_CONFIG_FAILED){
+        product_ui_bind_main_valve(&valve_port);
 #ifdef CONFIG_HMI_HA_REGENERATION
-    product_ui_bind_regeneration(&regen_port);
-    product_ui_bind_maintenance(&service_port);
+        product_ui_bind_regeneration(&regen_port);
+        product_ui_bind_maintenance(&service_port);
 #endif
 #ifdef HMI_CABINET_CONTROL
-    cabinet_bind_relays(&cabinet_port);
+        cabinet_bind_relays(&cabinet_port);
 #endif
+    }
 #endif
 #if CONFIG_IDF_TARGET_ESP32S3 && CONFIG_LCD_RGB_RESTART_IN_VSYNC && CONFIG_HMI_DIAG_LOG_INTERVAL_S > 0
     hmi_rgb_scan.anomaly=hmi_timeline_rgb;
@@ -907,7 +922,7 @@ void system_manager_start(void)
     }
     }else status.communication=HMI_COMPONENT_DISABLED;
 #if (CONFIG_HMI_LIVE_TELEMETRY_ONLY || CONFIG_HMI_GATEWAY_VALVE)
-    hmi_live_editor_bind_scanner(comm_service_wifi_scan);
+    hmi_live_editor_bind_scanner(live_link.rtu?NULL:comm_service_wifi_scan);
     hmi_live_editor_bind_test(test_live_connection);
 #endif
 #endif

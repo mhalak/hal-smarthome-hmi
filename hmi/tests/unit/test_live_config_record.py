@@ -23,13 +23,14 @@ typedef struct {
     size_t size;
     unsigned writes;
     int mode;
+    bool link;
 } fake_t;
 
 static hmi_storage_result_t read_blob(void *ctx, const char *ns, const char *key,
     uint8_t *out, size_t cap, size_t *size)
 {
     fake_t *f = ctx;
-    assert(!strcmp(ns,"comm") && !strcmp(key,"live_config"));
+    assert(!strcmp(ns,"comm") && !strcmp(key,f->link?"live_link":"live_config"));
     if (f->mode == 3) return HMI_STORAGE_UNAVAILABLE;
     if (!f->size) return HMI_STORAGE_NOT_FOUND;
     *size = f->size;
@@ -41,7 +42,7 @@ static hmi_storage_result_t write_blob(void *ctx, const char *ns, const char *ke
     const uint8_t *data, size_t size)
 {
     fake_t *f = ctx;
-    assert(!strcmp(ns,"comm") && !strcmp(key,"live_config"));
+    assert(!strcmp(ns,"comm") && !strcmp(key,f->link?"live_link":"live_config"));
     f->writes++;
     if (f->mode != 1) {
         memcpy(&f->u.data,data,size); f->size = size;
@@ -79,6 +80,35 @@ int main(void)
     hmi_storage_port_t p = {&f,read_blob,write_blob};
     hmi_live_config_t a = valid(), b = a, out = {0};
     char buf[128];
+    fake_t link={.link=true};
+    hmi_storage_port_t lp={&link,read_blob,write_blob};
+    hmi_live_link_t next,prev;
+    assert(hmi_live_link_load(&lp,&next)==HMI_LIVE_CONFIG_ABSENT && !next.rtu);
+    next.rtu=1;
+    assert(hmi_live_link_save(&lp,NULL,&next)==HMI_RECORD_BAD_ARGUMENT && !link.writes);
+    next.slave=248;
+    assert(hmi_live_link_save(&lp,NULL,&next)==HMI_RECORD_BAD_ARGUMENT && !link.writes);
+    next.slave=17; next.baud=4; next.parity=1;
+    assert(hmi_live_link_save(&lp,NULL,&next)==HMI_RECORD_NEW);
+    assert(hmi_live_link_load(&lp,&prev)==HMI_LIVE_CONFIG_LOADED && prev.rtu);
+    assert(hmi_live_link_get(&prev,"transport",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"modbus_rtu"));
+    assert(hmi_live_link_get(&prev,"rtu_base",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"1000"));
+    assert(hmi_live_link_get(&prev,"rtu_slave",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"17"));
+    assert(hmi_live_link_get(&prev,"rtu_par",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"even"));
+    assert(hmi_live_link_get(&prev,"rtu_baud",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"19200"));
+    assert(hmi_live_link_get(&prev,"wifi_pass",buf,sizeof buf)==HMI_LIVE_VALUE_ABSENT);
+    assert(hmi_live_link_get(&prev,"rtu_slave",buf,2)==HMI_LIVE_VALUE_ERROR);
+    next.rtu=0; link.mode=1;
+    assert(hmi_live_link_save(&lp,&prev,&next)==HMI_RECORD_OLD);
+    link.mode=0;
+    assert(hmi_live_link_save(&lp,&prev,&next)==HMI_RECORD_NEW);
+    assert(hmi_live_link_load(&lp,&prev)==HMI_LIVE_CONFIG_LOADED && !prev.rtu && prev.slave==17);
+    assert(hmi_live_link_get(&prev,"transport",buf,sizeof buf)==HMI_LIVE_VALUE_OK && !strcmp(buf,"mqtt"));
+    link.u.raw[0]='X';
+    assert(hmi_live_link_load(&lp,&prev)==HMI_LIVE_CONFIG_FAILED);
+    link.mode=3;
+    assert(hmi_live_link_load(&lp,&prev)==HMI_LIVE_CONFIG_FAILED);
+    assert(!f.writes);
     assert(hmi_live_config_valid(&a));
     char host[128], port[6];
     bool tls = false;
