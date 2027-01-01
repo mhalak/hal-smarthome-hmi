@@ -1,5 +1,5 @@
 #include "connection_view.h"
-#include "ui_widgets.h"
+#include "settings_widgets.h"
 #include "product_ui.h"
 #include "hmi_split_keyboard.h"
 #include "hmi_live_editor.h"
@@ -16,7 +16,7 @@ static lv_obj_t *communication_status,*communication_apply[3],*communication_tic
 static lv_obj_t *communication_fields[HMI_LIVE_FIELD_COUNT],*wifi_scan_button,*wifi_results;
 static lv_obj_t *mqtt_port,*mqtt_tls;
 static lv_obj_t *source_switch,*source_note,*source_apply,*rtu_slave,*rtu_baud,*rtu_parity;
-static lv_obj_t *rtu_energy;
+static lv_obj_t *rtu_options,*rtu_energy,*rtu_test;
 static hmi_live_link_t link_saved;
 static hmi_live_config_status_t link_state;
 static lv_timer_t *wifi_scan_timer;
@@ -33,7 +33,17 @@ static unsigned communication_section;
 static char wifi_networks[16][33];
 static const char *const communication_labels[HMI_LIVE_FIELD_COUNT]={
     "Wi-Fi SSID","Wi-Fi password","Broker address","MQTT username","MQTT password",
-    "MQTT client ID (optional)","Source timeout (ms)","Energy topic"
+    "MQTT client ID","Source timeout (ms)","Energy topic"
+};
+static const char *const communication_hints[HMI_LIVE_FIELD_COUNT]={
+    [HMI_LIVE_WIFI_SSID]="Network the panel joins at startup.",
+    [HMI_LIVE_WIFI_PASS]="Network password, at least 8 characters.",
+    [HMI_LIVE_MQTT_URI]="Broker IP address or hostname, without the port.",
+    [HMI_LIVE_MQTT_USER]="Account name, if the broker requires one.",
+    [HMI_LIVE_MQTT_PASS]="Password for this MQTT account.",
+    [HMI_LIVE_MQTT_CID]="Optional unique name for this panel on the broker.",
+    [HMI_LIVE_HEARTBEAT_MS]="Time until offline after the last update (1000 - 600000 ms).",
+    [HMI_LIVE_TOPIC_ENERGY]="MQTT topic carrying the Energy JSON updates."
 };
 static bool is_secret_field(unsigned i)
 {
@@ -59,12 +69,21 @@ static void clear_communication_fields(void)
     for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++)
         lv_textarea_set_text(communication_fields[i],"");
 }
+static void set_source_editable(bool enabled)
+{
+    lv_obj_t *controls[]={source_switch,rtu_energy,rtu_slave,rtu_baud,rtu_parity};
+    for(unsigned i=0;i<sizeof controls/sizeof controls[0];i++){
+        if(enabled)lv_obj_remove_state(controls[i],LV_STATE_DISABLED);
+        else lv_obj_add_state(controls[i],LV_STATE_DISABLED);
+    }
+}
 static void disable_communication_fields(void)
 {
     editing_enabled=false;
     lv_obj_add_state(mqtt_port,LV_STATE_DISABLED);
     lv_obj_add_state(mqtt_tls,LV_STATE_DISABLED);
     lv_obj_add_state(source_apply,LV_STATE_DISABLED);
+    set_source_editable(false);
     for(unsigned i=0;i<3;i++)lv_obj_add_state(communication_apply[i],LV_STATE_DISABLED);
     lv_obj_add_state(wifi_scan_button,LV_STATE_DISABLED);
     for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++)
@@ -73,6 +92,9 @@ static void disable_communication_fields(void)
 void connection_view_dismiss(void)
 {
     if(!communication_open)return;
+    lv_dropdown_close(rtu_energy);
+    lv_dropdown_close(rtu_baud);
+    lv_dropdown_close(rtu_parity);
     scan_belongs_to_view=false;
     if(import_timer)lv_timer_delete(import_timer);
     import_timer=NULL;
@@ -349,15 +371,24 @@ static void start_import(lv_event_t *event)
 
 static void source_changed(lv_event_t *event)
 {
-    if(event)product_ui_note_input();
+    if(event){
+        product_ui_note_input();
+        hide_communication_keyboard();
+    }
     const bool rtu=lv_obj_has_state(source_switch,LV_STATE_CHECKED);
     const bool ready=hmi_live_editor_rtu_available();
-    if(rtu && link_state!=HMI_LIVE_CONFIG_FAILED)lv_obj_remove_state(rtu_energy,LV_STATE_DISABLED);
-    else lv_obj_add_state(rtu_energy,LV_STATE_DISABLED);
+    set_source_editable(link_state!=HMI_LIVE_CONFIG_FAILED);
+    if(rtu){
+        lv_obj_remove_flag(rtu_options,LV_OBJ_FLAG_HIDDEN);
+        lv_obj_remove_flag(rtu_test,LV_OBJ_FLAG_HIDDEN);
+    }else{
+        lv_obj_add_flag(rtu_options,LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(rtu_test,LV_OBJ_FLAG_HIDDEN);
+    }
     lv_label_set_text(source_note,link_state==HMI_LIVE_CONFIG_FAILED?"Cannot read the saved source.":
-        !rtu?"MQTT uses the saved Wi-Fi and broker settings.":
-        !ready?"RS485 pins are unassigned or reserved in this build.":
-        "Modbus RTU receives telemetry only. Wi-Fi and MQTT stay off.");
+        !rtu?"Off selects MQTT over Wi-Fi. On selects RS485.":
+        !ready?"RS485 pins are unavailable in this build. Turn off for MQTT.":
+        "Receive data via RS485. Wi-Fi and MQTT stay off after restart.");
     if(link_state==HMI_LIVE_CONFIG_FAILED || (rtu&&!ready))lv_obj_add_state(source_apply,LV_STATE_DISABLED);
     else lv_obj_remove_state(source_apply,LV_STATE_DISABLED);
 }
@@ -399,54 +430,73 @@ static void apply_source(lv_event_t *event)
     }
 }
 
-static lv_obj_t *link_row(lv_obj_t *section)
+static lv_obj_t *field_row(lv_obj_t *section)
 {
-    lv_obj_t *row=container(section,HEADER,LV_FLEX_FLOW_ROW);
-    lv_obj_set_size(row,lv_pct(100),LV_SIZE_CONTENT);
-    lv_obj_set_style_pad_all(row,8,0);
-    lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *row=settings_row(section);
+    lv_obj_set_style_pad_ver(row,3,0);
     return row;
+}
+
+static lv_obj_t *field_group(lv_obj_t *parent)
+{
+    lv_obj_t *group=container(parent,BACKGROUND,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_size(group,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_all(group,0,0);
+    lv_obj_set_style_pad_gap(group,4,0);
+    return group;
+}
+
+static lv_obj_t *text_field(lv_obj_t *row,int32_t width)
+{
+    lv_obj_t *field=lv_textarea_create(row);
+    lv_textarea_set_one_line(field,true);
+    lv_obj_set_size(field,width,42);
+    lv_obj_set_style_bg_color(field,lv_color_hex(HEADER),0);
+    lv_obj_set_style_border_color(field,lv_color_hex(BORDER),0);
+    lv_obj_set_style_border_color(field,lv_color_hex(HOUSE),LV_STATE_FOCUSED);
+    lv_obj_set_style_text_color(field,lv_color_hex(TEXT),0);
+    lv_obj_set_style_text_color(field,lv_color_hex(MUTED),LV_PART_TEXTAREA_PLACEHOLDER);
+    lv_obj_set_style_text_font(field,&lv_font_montserrat_16,0);
+    lv_obj_set_style_pad_ver(field,9,0);
+    lv_obj_add_event_cb(field,communication_focus,LV_EVENT_CLICKED,NULL);
+    return field;
 }
 
 static void create_link_settings(lv_obj_t *section)
 {
-    lv_obj_t *row=link_row(section);
-    label(row,"Use Modbus RTU",TEXT,&lv_font_montserrat_16);
+    lv_obj_t *row=field_row(section);
+    source_note=settings_caption(row,"Use Modbus RTU","",false);
     source_switch=lv_switch_create(row);
     lv_obj_set_size(source_switch,78,40);
     lv_obj_add_event_cb(source_switch,source_changed,LV_EVENT_VALUE_CHANGED,NULL);
-    label(row,"Off = MQTT",MUTED,&lv_font_montserrat_16);
-    label(row,"Energy format",TEXT,&lv_font_montserrat_16);
-    rtu_energy=lv_dropdown_create(row);
-    lv_dropdown_set_options_static(rtu_energy,"v1 - 30 words\nv2 - 122 words");
-    lv_obj_set_width(rtu_energy,184);
-    row=link_row(section);
-    label(row,"Address",TEXT,&lv_font_montserrat_16);
-    rtu_slave=lv_textarea_create(row);
-    lv_obj_set_size(rtu_slave,88,46);
-    lv_textarea_set_one_line(rtu_slave,true);
+    rtu_options=field_group(section);
+    row=field_row(rtu_options);
+    settings_caption(row,"Energy format","Match the register layout sent by the controller.",false);
+    rtu_energy=settings_dropdown(row,"v1 - 30 words\nv2 - 122 words",260);
+    row=field_row(rtu_options);
+    settings_caption(row,"Address","Modbus device ID of this panel (1 - 247).",false);
+    rtu_slave=text_field(row,260);
     lv_textarea_set_accepted_chars(rtu_slave,"0123456789");
     lv_textarea_set_max_length(rtu_slave,3);
-    lv_obj_add_event_cb(rtu_slave,communication_focus,LV_EVENT_CLICKED,NULL);
-    label(row,"Baud",TEXT,&lv_font_montserrat_16);
-    rtu_baud=lv_dropdown_create(row);
-    lv_dropdown_set_options_static(rtu_baud,"1200\n2400\n4800\n9600\n19200\n38400\n57600\n115200");
-    lv_obj_set_width(rtu_baud,140);
-    label(row,"Parity",TEXT,&lv_font_montserrat_16);
-    rtu_parity=lv_dropdown_create(row);
-    lv_dropdown_set_options_static(rtu_parity,"None\nEven\nOdd");
-    lv_obj_set_width(rtu_parity,130);
-    source_note=label(section,"",MUTED,&lv_font_montserrat_16);
-    row=link_row(section);
+    row=field_row(rtu_options);
+    settings_caption(row,"Baud","Use the same serial speed as the controller.",false);
+    rtu_baud=settings_dropdown(row,"1200\n2400\n4800\n9600\n19200\n38400\n57600\n115200",260);
+    row=field_row(rtu_options);
+    settings_caption(row,"Parity","Match the controller's serial error check.",false);
+    rtu_parity=settings_dropdown(row,"None\nEven\nOdd",260);
+    row=field_row(section);
     source_apply=action_button(row,"Apply source",174,apply_source,NULL);
-    action_button(row,"Test Connection",180,test_communication,(void *)(uintptr_t)HMI_TEST_MODBUS);
+    rtu_test=action_button(row,"Test Connection",180,test_communication,(void *)(uintptr_t)HMI_TEST_MODBUS);
 }
 
 static void create_communication_screen(void)
 {
     communication_screen=container(NULL,BACKGROUND,LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_all(communication_screen,8,0);
+    lv_obj_set_style_pad_gap(communication_screen,4,0);
     lv_obj_t *header=container(communication_screen,HEADER,LV_FLEX_FLOW_ROW);
     lv_obj_set_size(header,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(header,4,0);
     lv_obj_set_flex_align(header,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
     communication_title=label(header,"Communication Settings",TEXT,&lv_font_montserrat_24);
     lv_obj_set_flex_grow(communication_title,1);
@@ -454,13 +504,16 @@ static void create_communication_screen(void)
     lv_obj_t *tabs=container(communication_screen,HEADER,LV_FLEX_FLOW_ROW);
     communication_tab_bar=tabs;
     lv_obj_set_size(tabs,lv_pct(100),LV_SIZE_CONTENT);
+    lv_obj_set_style_pad_ver(tabs,4,0);
     static const char *const section_names[]={"Wi-Fi","MQTT","Modbus"};
+    static const char *const section_hints[]={"Network access","Broker login","Source and RS485"};
     for(unsigned i=0;i<COMMUNICATION_TAB_COUNT;i++){
-        communication_tabs[i]=action_button(tabs,section_names[i],130,switch_communication_section,(void *)(uintptr_t)i);
+        communication_tabs[i]=action_button(tabs,section_names[i],184,switch_communication_section,(void *)(uintptr_t)i);
+        settings_button_hint(communication_tabs[i],section_hints[i]);
         lv_obj_set_style_bg_color(communication_tabs[i],lv_color_hex(0x225C8B),LV_STATE_CHECKED);
     }
-    action_button(tabs,"USB Import",150,start_import,NULL);
-    communication_status=label(communication_screen,"",MUTED,&lv_font_montserrat_16);
+    settings_button_hint(action_button(tabs,"USB Import",184,start_import,NULL),"Load saved connections");
+    communication_status=label(communication_screen,"",MUTED,&lv_font_montserrat_14);
     lv_obj_set_width(communication_status,lv_pct(100));
     import_panel=container(communication_screen,CARD,LV_FLEX_FLOW_COLUMN);
     lv_obj_set_width(import_panel,lv_pct(100));
@@ -470,72 +523,60 @@ static void create_communication_screen(void)
     lv_obj_set_width(import_preview,lv_pct(100));
     import_apply=action_button(import_panel,"Apply import",180,apply_import,NULL);
     lv_obj_add_flag(import_apply,LV_OBJ_FLAG_HIDDEN);
-    communication_form=container(communication_screen,CARD,LV_FLEX_FLOW_COLUMN);
-    lv_obj_set_width(communication_form,lv_pct(100));
+    communication_form=field_group(communication_screen);
+    lv_obj_set_height(communication_form,0);
     lv_obj_set_flex_grow(communication_form,1);
     lv_obj_add_flag(communication_form,LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_set_scroll_dir(communication_form,LV_DIR_VER);
-    for(unsigned i=0;i<=SENSOR_SECTION;i++){
-        communication_sections[i]=container(communication_form,CARD,LV_FLEX_FLOW_COLUMN);
-        lv_obj_set_size(communication_sections[i],lv_pct(100),LV_SIZE_CONTENT);
-    }
-    wifi_scan_button=action_button(communication_sections[0],"Scan Wi-Fi networks",220,start_wifi_scan,NULL);
+    for(unsigned i=0;i<=SENSOR_SECTION;i++)communication_sections[i]=field_group(communication_form);
+    lv_obj_t *scan=field_row(communication_sections[0]);
+    settings_caption(scan,"Nearby networks","Choose a network to fill in the SSID.",false);
+    wifi_scan_button=action_button(scan,"Scan Wi-Fi networks",220,start_wifi_scan,NULL);
     wifi_results=container(communication_sections[0],CARD,LV_FLEX_FLOW_COLUMN);
     lv_obj_set_size(wifi_results,lv_pct(100),LV_SIZE_CONTENT);
     lv_obj_add_flag(wifi_results,LV_OBJ_FLAG_HIDDEN);
     for(unsigned i=0;i<HMI_LIVE_FIELD_COUNT;i++){
         const unsigned section=i>=HMI_LIVE_HEARTBEAT_MS?SENSOR_SECTION:i>=HMI_LIVE_MQTT_URI?1:0;
-        lv_obj_t *row=container(communication_sections[section],CARD,LV_FLEX_FLOW_ROW);
-        lv_obj_set_size(row,lv_pct(100),LV_SIZE_CONTENT);
-        lv_obj_set_style_pad_all(row,4,0);
-        lv_obj_set_flex_align(row,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-        lv_obj_t *name=label(row,communication_labels[i],TEXT,&lv_font_montserrat_16);
-        if(i==HMI_LIVE_MQTT_URI||i==HMI_LIVE_WIFI_SSID||i==HMI_LIVE_WIFI_PASS){
-            lv_label_set_recolor(name,true);
-            lv_label_set_text_fmt(name,"%s #FF6961 *#",communication_labels[i]);
-        }
-        lv_obj_set_width(name,220);
-        lv_obj_t *field=lv_textarea_create(row);
+        lv_obj_t *row=field_row(communication_sections[section]);
+        settings_caption(row,communication_labels[i],communication_hints[i],
+                         i==HMI_LIVE_MQTT_URI||i==HMI_LIVE_WIFI_SSID||i==HMI_LIVE_WIFI_PASS);
+        if(i==HMI_LIVE_WIFI_SSID || i==HMI_LIVE_MQTT_URI)
+            communication_ticks[i==HMI_LIVE_WIFI_SSID?0:1]=label(row,"",0x63D396,&lv_font_montserrat_16);
+        lv_obj_t *field=text_field(row,364);
         communication_fields[i]=field;
-        lv_obj_set_size(field,0,46);
-        lv_obj_set_flex_grow(field,1);
-        lv_textarea_set_one_line(field,true);
         lv_textarea_set_max_length(field,hmi_live_editor_limit((hmi_live_field_t)i));
         if(is_secret_field(i)){
             lv_textarea_set_password_mode(field,true);
             lv_textarea_set_password_show_time(field,0);
         }
-        lv_obj_add_event_cb(field,communication_focus,LV_EVENT_CLICKED,NULL);
         lv_obj_add_event_cb(field,communication_changed,LV_EVENT_VALUE_CHANGED,(void *)(uintptr_t)i);
-        if(i==HMI_LIVE_TOPIC_ENERGY)lv_textarea_set_placeholder_text(field,"home/hmi/energy");
+        if(i==HMI_LIVE_TOPIC_ENERGY)lv_textarea_set_placeholder_text(field,"hmi/energy");
         if(i==HMI_LIVE_MQTT_URI){
             lv_textarea_set_placeholder_text(field,"192.168.1.25 or broker.local");
-            lv_obj_t *options=container(communication_sections[1],CARD,LV_FLEX_FLOW_ROW);
+            lv_obj_t *options=container(communication_sections[1],BACKGROUND,LV_FLEX_FLOW_ROW);
             lv_obj_set_size(options,lv_pct(100),LV_SIZE_CONTENT);
-            lv_obj_set_style_pad_all(options,4,0);
-            lv_obj_set_flex_align(options,LV_FLEX_ALIGN_START,LV_FLEX_ALIGN_CENTER,LV_FLEX_ALIGN_CENTER);
-            lv_obj_t *port_label=label(options,"Port #FF6961 *#",TEXT,&lv_font_montserrat_16);
-            lv_label_set_recolor(port_label,true);
-            lv_obj_set_width(port_label,220);
-            mqtt_port=lv_textarea_create(options);
-            lv_obj_set_size(mqtt_port,100,46);
-            lv_textarea_set_one_line(mqtt_port,true);
+            lv_obj_set_style_pad_all(options,0,0);
+            lv_obj_set_style_pad_gap(options,4,0);
+            lv_obj_t *port=field_row(options);
+            lv_obj_set_width(port,0);
+            lv_obj_set_flex_grow(port,1);
+            settings_caption(port,"Port","Broker port, usually 1883 or 8883 for TLS.",true);
+            mqtt_port=text_field(port,100);
             lv_textarea_set_accepted_chars(mqtt_port,"0123456789");
             lv_textarea_set_max_length(mqtt_port,5);
-            lv_obj_add_event_cb(mqtt_port,communication_focus,LV_EVENT_CLICKED,NULL);
             lv_obj_add_event_cb(mqtt_port,communication_changed,LV_EVENT_VALUE_CHANGED,(void *)(uintptr_t)i);
-            mqtt_tls=lv_checkbox_create(options);
-            lv_checkbox_set_text(mqtt_tls,"TLS");
-            lv_obj_set_style_text_color(mqtt_tls,lv_color_hex(TEXT),0);
+            lv_obj_t *secure=field_row(options);
+            lv_obj_set_width(secure,0);
+            lv_obj_set_flex_grow(secure,1);
+            settings_caption(secure,"TLS","Encrypt the connection to the broker.",false);
+            mqtt_tls=lv_switch_create(secure);
+            lv_obj_set_size(mqtt_tls,78,42);
             lv_obj_add_event_cb(mqtt_tls,communication_changed,LV_EVENT_VALUE_CHANGED,(void *)(uintptr_t)i);
         }
-        if(i==HMI_LIVE_WIFI_SSID || i==HMI_LIVE_MQTT_URI)
-            communication_ticks[i==HMI_LIVE_WIFI_SSID?0:1]=label(row,"",0x63D396,&lv_font_montserrat_16);
         if(i==HMI_LIVE_WIFI_PASS || i==HMI_LIVE_MQTT_CID || i==HMI_LIVE_TOPIC_ENERGY){
             const hmi_live_edit_group_t group=i==HMI_LIVE_WIFI_PASS?HMI_LIVE_EDIT_WIFI:
                 i==HMI_LIVE_MQTT_CID?HMI_LIVE_EDIT_MQTT:HMI_LIVE_EDIT_SENSORS;
-            lv_obj_t *actions=container(communication_sections[section],CARD,LV_FLEX_FLOW_ROW);
-            lv_obj_set_size(actions,lv_pct(100),LV_SIZE_CONTENT);
+            lv_obj_t *actions=field_row(communication_sections[section]);
             communication_apply[group]=action_button(actions,group==HMI_LIVE_EDIT_WIFI?"Apply Wi-Fi":
                 group==HMI_LIVE_EDIT_MQTT?"Apply MQTT":"Apply Sensors",160,apply_communication,(void *)(uintptr_t)group);
             if(group!=HMI_LIVE_EDIT_SENSORS)
@@ -593,7 +634,7 @@ static void open_communication(lv_event_t *event)
     if(!editing_enabled){
         disable_communication_fields();
         lv_label_set_text(communication_status,"Storage recovery required; editing unavailable.");
-    }else lv_label_set_text(communication_status,sensors?"One MQTT message on this topic carries all energy values.":
+    }else lv_label_set_text(communication_status,sensors?"Energy data over MQTT. Leave the topic blank to disable updates.":
         loaded==HMI_LIVE_CONFIG_LOADED?"Green checks indicate saved settings.":"Set up Wi-Fi and MQTT separately.");
     communication_open=true;
     product_ui_note_input();
@@ -604,6 +645,8 @@ static void open_communication(lv_event_t *event)
 void connection_view_add_actions(lv_obj_t *actions, lv_obj_t *return_screen)
 {
     back_screen=return_screen;
-    action_button(actions,"Communication",180,open_communication,NULL);
-    action_button(actions,"Sensors",130,open_communication,(void *)(uintptr_t)SENSOR_SECTION);
+    settings_button_hint(action_button(actions,"Communication",180,open_communication,NULL),
+                         "Wi-Fi, MQTT and RTU");
+    settings_button_hint(action_button(actions,"Sensors",130,open_communication,(void *)(uintptr_t)SENSOR_SECTION),
+                         "Energy updates");
 }
