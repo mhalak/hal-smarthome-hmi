@@ -5,8 +5,8 @@
 typedef struct {
     uint32_t auto_seconds;
     uint32_t manual_seconds;
-    bool battery_node;          /* Energy: show the stationary battery node */
-    bool solar_node;            /* Energy: show the solar plant (default on) */
+    bool battery_node;          /* Energy: use installed battery telemetry */
+    bool solar_node;            /* Energy: use installed solar telemetry (default on) */
     uint32_t grid_limit_dkw;    /* Energy: grid connection limit, 0.1 kW units */
     uint32_t phase_fuse_a;      /* Energy: fuse per phase in A */
 } hmi_settings_t;

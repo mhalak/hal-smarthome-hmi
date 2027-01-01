@@ -3,7 +3,8 @@
 ## Manual source switch
 
 Open **Settings → Communication → Modbus**. Leave **Use Modbus RTU** off
-for MQTT. To use the serial link, commission the RS485 pins in the build
+for MQTT. Turning it on reveals the serial fields, Energy format and Modbus connection test. Turning it off keeps the saved serial profile available for later use.
+To use the serial link, commission the RS485 pins in the build
 and enter the panel address (1–247), baud rate and parity. Match **Energy format**
 to the controller. Leave **v1** selected for the existing 30-register bank.
 Select **v2** only when the controller sends the complete 122-register FC16

@@ -16,7 +16,7 @@ On PowerShell the same quoted semicolon-separated argument must be passed as a s
 ## Physical acceptance
 
 - At cold boot verify the Energy page, its selected border and the bench SIMULATION - NOT LIVE marker beside the chart title.
-- Toggle **Solar plant** and **Battery storage** independently between Installed and Absent. Apply and reboot. Verify that absent equipment stays grey with Not installed and no arrows. Solar must have no series or day value when absent.
+- In **Energy settings → Installed sources**, try **Grid only**, **Grid + solar**, **Grid + battery** and **Grid + solar + battery**. Apply and reboot. Both icons stay visible. Absent equipment stays grey with **Not installed** and no arrows. Solar has no series or day value when absent. Check that unavailable installed equipment still has a distinct status.
 - Check **Grid connection limit** and reboot retention. Chevron density increases with load, subject to a minimum density for each active span.
 - With both installed, tap the flow area through the four bench cases.
   1. Solar produces 5 kW. The grid exports 1 kW, the battery charges at 1.5 kW and the house consumes 2.5 kW.
